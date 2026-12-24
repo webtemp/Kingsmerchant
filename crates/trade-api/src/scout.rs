@@ -33,7 +33,8 @@ pub struct ScoutCurrency {
     #[serde(default)]
     pub category_api_id: Option<String>,
     /// Computed price, in the requested `ReferenceCurrency`.
-    pub current_price: f64,
+    #[serde(default)]
+    pub current_price: Option<f64>,
     #[serde(default)]
     pub price_logs: Vec<Option<ScoutPriceLog>>,
     #[serde(default)]
@@ -118,7 +119,7 @@ pub fn parse_currency(json: &str, divine_price: Option<f64>) -> Result<ScoutPric
 /// Build a [`ScoutPrice`] from a raw currency (in Exalted), converting to Divine.
 #[must_use]
 pub fn price_from_currency(raw: &ScoutCurrency, divine_price: Option<f64>) -> ScoutPrice {
-    let exalted = raw.current_price;
+    let exalted = raw.current_price.unwrap_or(0.0);
     let divine = divine_price.filter(|d| *d > 0.0).map(|d| exalted / d);
 
     let logs: Vec<&ScoutPriceLog> = raw.price_logs.iter().flatten().collect();
@@ -183,7 +184,8 @@ pub async fn fetch_currency<T: HttpTransport>(
     let resp = ok_or_api_error(resp)?;
     let cur: ScoutCurrency =
         serde_json::from_str(&resp.body).map_err(|e| Error::decode("poe2scout currency", e))?;
-    Ok(Some(cur))
+    // A null price means no recent trades; let the caller fall back to the exchange.
+    Ok(cur.current_price.is_some().then_some(cur))
 }
 
 async fn get<T: HttpTransport>(transport: &T, url: &str) -> Result<HttpResponse, Error> {
@@ -211,6 +213,13 @@ fn ok_or_api_error(resp: HttpResponse) -> Result<HttpResponse, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn null_current_price_parses() {
+        let json = r#"{"ApiId":"x","CurrentPrice":null,"PriceLogs":[null]}"#;
+        let cur: ScoutCurrency = serde_json::from_str(json).unwrap();
+        assert_eq!(cur.current_price, None);
+    }
 
     #[test]
     fn slugify_matches_poe2scout_ids() {

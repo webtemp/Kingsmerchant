@@ -63,4 +63,5 @@ Item {
     flags: [
         "Twice Corrupted",
     ],
+    basic_format: false,
 }

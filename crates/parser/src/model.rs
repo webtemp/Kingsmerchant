@@ -97,6 +97,8 @@ pub struct Item {
     pub unidentified: bool,
     pub fractured: bool,
     pub flags: Vec<String>,
+    // Plain stat lines with no `{ ... }` headers (basic copy): `modifiers` is empty, not absent.
+    pub basic_format: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

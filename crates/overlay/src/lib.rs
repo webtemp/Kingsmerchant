@@ -5,6 +5,7 @@
 #![allow(unsafe_code)]
 
 use std::sync::mpsc::channel;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context as _, Result};
@@ -13,6 +14,7 @@ use smithay_client_toolkit::{
     compositor::CompositorState,
     output::OutputState,
     reexports::calloop::{
+        channel::{channel as loop_channel, Event as ChannelEvent},
         ping::make_ping,
         timer::{TimeoutAction, Timer},
         EventLoop, LoopHandle,
@@ -23,15 +25,18 @@ use smithay_client_toolkit::{
     shell::{wlr_layer::LayerShell, WaylandSurface},
 };
 use wayland_client::{
+    backend::WaylandError,
     globals::registry_queue_init,
     protocol::{wl_keyboard, wl_output, wl_pointer, wl_surface},
-    Connection,
+    Connection, QueueHandle,
 };
 use wayland_protocols::wp::relative_pointer::zv1::client::zwp_relative_pointer_v1;
 
 use ui::{Hotkey, QuickModeApp};
 
-use crate::surface::{Placement, Shared, WinSurface, POPUP_INIT_WIDTH, SETTINGS_WIDTH};
+use crate::surface::{
+    Placement, Shared, WinSurface, POPUP_INIT_WIDTH, SETTINGS_WIDTH, TOAST_WIDTH,
+};
 
 mod handlers;
 mod input_map;
@@ -45,6 +50,18 @@ const ANIMATION_FRAME: Duration = Duration::from_millis(33);
 /// Minimum spacing between input-driven repaints (pointer/keyboard); held at the
 /// same ~30fps cap. Also coalesces high-polling-rate mice.
 const INPUT_FRAME: Duration = Duration::from_millis(33);
+
+const RECREATE_MIN_DELAY: Duration = Duration::from_millis(100);
+const RECREATE_MAX_DELAY: Duration = Duration::from_secs(30);
+const RECREATE_STABLE: Duration = Duration::from_secs(10);
+
+const GL_FAILURE_LIMIT: u32 = 5;
+const GL_FAILURE_WINDOW: Duration = Duration::from_mins(1);
+const POE2_OUTPUT_TTL: Duration = Duration::from_secs(2);
+
+const GAME_POLL: Duration = Duration::from_secs(2);
+const TOAST_DURATION: Duration = Duration::from_secs(4);
+const TOAST_BOTTOM: i32 = 60;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Which {
@@ -155,6 +172,7 @@ pub fn run() -> Result<()> {
         focused: None,
         popup,
         settings,
+        toast: None,
         quick,
         bootstrapping: true,
         exit: false,
@@ -163,6 +181,14 @@ pub fn run() -> Result<()> {
         timer_deadline: None,
         timer_gen: 0,
         last_render_at: None,
+        qh: qh.clone(),
+        recreate_backoff: RECREATE_MIN_DELAY,
+        recreate_armed: false,
+        last_recreate_at: None,
+        gl_failures: 0,
+        gl_failure_since: None,
+        fatal: None,
+        poe2_output_cache: None,
     };
 
     // Pin the surfaces to POE2's monitor before any draw, so the compositor can't
@@ -175,7 +201,7 @@ pub fn run() -> Result<()> {
     event_queue
         .roundtrip(&mut app)
         .context("output roundtrip")?;
-    if let Some(output) = poe2_output(&app.output_state) {
+    if let Some(output) = app.refresh_poe2_output() {
         app.popup
             .pin_to_output(&app.compositor, &app.layer_shell, &qh, Some(&output));
         app.settings
@@ -188,18 +214,42 @@ pub fn run() -> Result<()> {
     }
     app.bootstrapping = false;
 
-    // Wake the idle loop whenever egui requests a repaint (price-check results,
-    // hotkeys, session checks — all land on a worker thread that calls
-    // `request_repaint`). The ping coalesces, so a burst is one wake-up. Wired to
-    // both contexts since the popup and settings panels repaint independently.
+    // Ping only for zero delay, or off-thread so the loop can arm the timer.
     let (repaint_ping, repaint_source) = make_ping().context("create repaint ping")?;
     loop_handle
         .insert_source(repaint_source, |(), (), app| app.on_repaint_request())
         .map_err(|e| anyhow!("insert repaint ping: {e}"))?;
-    for ctx in [&app.popup.egui_ctx, &app.settings.egui_ctx] {
+    let main_thread = std::thread::current().id();
+    for surf in [&app.popup, &app.settings] {
         let ping = repaint_ping.clone();
-        ctx.set_request_repaint_callback(move |_| ping.ping());
+        let wake = Arc::clone(&surf.wake);
+        surf.egui_ctx.set_request_repaint_callback(move |info| {
+            let Some(at) = Instant::now().checked_add(info.delay) else {
+                return;
+            };
+            if wake.request(at)
+                && (info.delay.is_zero() || std::thread::current().id() != main_thread)
+            {
+                ping.ping();
+            }
+        });
+        // Requests made before the callback existed may have shut egui's gate silently.
+        surf.wake.request(Instant::now());
     }
+    repaint_ping.ping();
+
+    let (game_tx, game_rx) = loop_channel();
+    loop_handle
+        .insert_source(game_rx, |event, (), app| {
+            if let ChannelEvent::Msg(()) = event {
+                app.show_toast();
+            }
+        })
+        .map_err(|e| anyhow!("insert game watcher: {e}"))?;
+    std::thread::spawn(move || {
+        wait_until_stable(platform::poe2_window_geometry, GAME_POLL);
+        let _ = game_tx.send(());
+    });
 
     WaylandSource::new(conn.clone(), event_queue)
         .insert(loop_handle)
@@ -208,11 +258,15 @@ pub fn run() -> Result<()> {
     tracing::info!("overlay running (hidden) — Ctrl+C on an item in POE2 to pop it");
     while !app.exit {
         event_loop.dispatch(None, &mut app).context("dispatch")?;
+        app.schedule_wakes();
         // Flush requests queued by renders driven from ping/timer wake-ups (the
         // Wayland source only flushes when it itself runs).
-        app.conn.flush().context("flush wayland")?;
+        match app.conn.flush() {
+            Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+            res => res.context("flush wayland")?,
+        }
     }
-    Ok(())
+    app.fatal.map_or(Ok(()), Err)
 }
 
 /// The `wl_output` whose logical rect contains POE2's window centre, so the
@@ -234,6 +288,19 @@ fn poe2_output(output_state: &OutputState) -> Option<wl_output::WlOutput> {
     None
 }
 
+// The game's window moves and resizes while it starts, so require two matching probes.
+fn wait_until_stable<T: PartialEq>(mut probe: impl FnMut() -> Option<T>, interval: Duration) {
+    let mut last = None;
+    loop {
+        let current = probe();
+        if current.is_some() && current == last {
+            return;
+        }
+        last = current;
+        std::thread::sleep(interval);
+    }
+}
+
 struct App {
     registry_state: RegistryState,
     seat_state: SeatState,
@@ -253,6 +320,7 @@ struct App {
     focused: Option<Which>,
     popup: WinSurface,
     settings: WinSurface,
+    toast: Option<WinSurface>,
     quick: QuickModeApp,
     /// True until the surfaces are pinned to their output at startup; suppresses
     /// drawing (hence GL init) so pinning happens before any painter exists.
@@ -278,13 +346,21 @@ struct App {
     /// When the last paint happened, to throttle the repaint rate (see
     /// [`App::render_throttled`]).
     last_render_at: Option<Instant>,
+    qh: QueueHandle<App>,
+    recreate_backoff: Duration,
+    recreate_armed: bool,
+    last_recreate_at: Option<Instant>,
+    gl_failures: u32,
+    gl_failure_since: Option<Instant>,
+    fatal: Option<anyhow::Error>,
+    poe2_output_cache: Option<(Instant, Option<wl_output::WlOutput>)>,
 }
 
 impl App {
     fn which(&self, surface: &wl_surface::WlSurface) -> Option<Which> {
-        if surface == self.popup.layer.wl_surface() {
+        if !self.popup.closed && surface == self.popup.layer.wl_surface() {
             Some(Which::Popup)
-        } else if surface == self.settings.layer.wl_surface() {
+        } else if !self.settings.closed && surface == self.settings.layer.wl_surface() {
             Some(Which::Settings)
         } else {
             None
@@ -313,7 +389,143 @@ impl App {
     /// `shown_fps=0 fps=17` churn in 0.12.0).
     fn needs_draw(&self, which: Which) -> bool {
         let s = self.surf(which);
-        s.shown || s.last_drawn_shown
+        !s.closed && s.configured && (s.shown || s.last_drawn_shown)
+    }
+
+    fn on_surface_closed(&mut self, which: Which) {
+        tracing::warn!(?which, "layer surface closed by compositor; recreating");
+        if self.focused == Some(which) {
+            self.focused = None;
+        }
+        self.surf_mut(which).mark_closed();
+        self.schedule_recreate();
+    }
+
+    fn schedule_recreate(&mut self) {
+        if self.recreate_armed {
+            return;
+        }
+        if self
+            .last_recreate_at
+            .is_some_and(|t| t.elapsed() >= RECREATE_STABLE)
+        {
+            self.recreate_backoff = RECREATE_MIN_DELAY;
+        }
+        let delay = self.recreate_backoff;
+        self.recreate_backoff = (delay * 2).min(RECREATE_MAX_DELAY);
+        match self
+            .loop_handle
+            .insert_source(Timer::from_duration(delay), |_, (), app| {
+                app.recreate_armed = false;
+                app.recreate_closed();
+                TimeoutAction::Drop
+            }) {
+            Ok(_) => self.recreate_armed = true,
+            Err(e) => tracing::warn!(error = %e, "could not arm surface recreate timer"),
+        }
+    }
+
+    fn recreate_closed(&mut self) {
+        if !self.popup.closed && !self.settings.closed {
+            return;
+        }
+        if self.output_state.outputs().next().is_none() {
+            tracing::info!("no outputs; overlay surfaces wait for one to appear");
+            return;
+        }
+        let output = self.refresh_poe2_output();
+        let App {
+            popup,
+            settings,
+            compositor,
+            layer_shell,
+            qh,
+            ..
+        } = self;
+        for surf in [popup, settings] {
+            if surf.closed {
+                surf.pin_to_output(compositor, layer_shell, qh, output.as_ref());
+            }
+        }
+        self.last_recreate_at = Some(Instant::now());
+        tracing::info!(pinned = output.is_some(), "overlay surfaces recreated");
+    }
+
+    fn refresh_poe2_output(&mut self) -> Option<wl_output::WlOutput> {
+        let output = poe2_output(&self.output_state);
+        self.poe2_output_cache = Some((Instant::now(), output.clone()));
+        output
+    }
+
+    fn poe2_output_cached(&mut self) -> Option<wl_output::WlOutput> {
+        match &self.poe2_output_cache {
+            Some((at, output)) if at.elapsed() < POE2_OUTPUT_TTL => output.clone(),
+            _ => self.refresh_poe2_output(),
+        }
+    }
+
+    fn repin_to_poe2(&mut self, which: Which) {
+        let surf = self.surf(which);
+        if surf.shown || surf.closed {
+            return;
+        }
+        let Some(output) = self.poe2_output_cached() else {
+            return;
+        };
+        if self.surf(which).pinned_output.as_ref() == Some(&output) {
+            return;
+        }
+        tracing::info!(?which, "re-pinning overlay surface to POE2's monitor");
+        if self.focused == Some(which) {
+            self.focused = None;
+        }
+        let App {
+            popup,
+            settings,
+            compositor,
+            layer_shell,
+            qh,
+            ..
+        } = self;
+        let surf = match which {
+            Which::Popup => popup,
+            Which::Settings => settings,
+        };
+        surf.mark_closed();
+        surf.pin_to_output(compositor, layer_shell, qh, Some(&output));
+    }
+
+    fn on_gl_failure(&mut self, which: Which, err: &anyhow::Error) {
+        let now = Instant::now();
+        if self
+            .gl_failure_since
+            .is_none_or(|t| now.saturating_duration_since(t) > GL_FAILURE_WINDOW)
+        {
+            self.gl_failures = 0;
+            self.gl_failure_since = Some(now);
+        }
+        self.gl_failures += 1;
+        tracing::error!(
+            error = %format!("{err:#}"),
+            ?which,
+            failures = self.gl_failures,
+            "overlay GL failed"
+        );
+        if self.gl_failures >= GL_FAILURE_LIMIT {
+            self.fatal = Some(anyhow!(
+                "overlay GL failed {} times in a row; last: {err:#}",
+                self.gl_failures
+            ));
+            self.exit = true;
+            return;
+        }
+        if self.focused == Some(which) {
+            self.focused = None;
+        }
+        let surf = self.surf_mut(which);
+        surf.mark_closed();
+        surf.unmap();
+        self.schedule_recreate();
     }
 
     /// Paint after an input/state change in a Wayland handler (pointer, keyboard,
@@ -323,12 +535,29 @@ impl App {
         self.render_throttled(INPUT_FRAME);
     }
 
-    /// Render in response to a wake-up (repaint ping from a worker thread, or the
-    /// repaint timer continuing an animation), at the [`ANIMATION_FRAME`] rate.
-    /// `pump` runs either way, so a hidden popup still processes hotkeys / results
-    /// and may pop.
+    /// Repaint-ping handler: render if an egui deadline is due, else arm the timer.
     fn on_repaint_request(&mut self) {
-        self.render_throttled(ANIMATION_FRAME);
+        match self.earliest_wake() {
+            Some(at) if at <= Instant::now() => self.render_throttled(ANIMATION_FRAME),
+            Some(_) => self.schedule_wakes(),
+            None => {}
+        }
+    }
+
+    fn earliest_wake(&self) -> Option<Instant> {
+        [self.popup.wake.due(), self.settings.wake.due()]
+            .into_iter()
+            .flatten()
+            .min()
+    }
+
+    fn schedule_wakes(&mut self) {
+        if let Some(at) = self.earliest_wake() {
+            let ready = self
+                .last_render_at
+                .map_or(at, |last| last + ANIMATION_FRAME);
+            self.request_repaint_at(at.max(ready));
+        }
     }
 
     /// Pump channels, then paint every surface that needs it — but no more than
@@ -342,39 +571,8 @@ impl App {
     fn render_throttled(&mut self, min_interval: Duration) {
         // Always pump first so a hidden popup can pop / settings can open / quit
         // is honoured even when nothing is on screen.
+        let cutoff = Instant::now();
         self.pump();
-        // Nothing to draw → stay fully idle (no GL, no timer). `pump` may have
-        // just shown a surface, in which case we fall through and paint it.
-        if !self.needs_draw(Which::Popup) && !self.needs_draw(Which::Settings) {
-            // Keep both egui contexts' repaint bookkeeping alive (without
-            // presenting) so their repaint callback re-arms; otherwise
-            // `repaint_delay` latches at ZERO and the loop goes deaf to every
-            // future ping and the popup can never be popped (see `pump_egui`).
-            let App {
-                popup,
-                settings,
-                conn,
-                compositor,
-                output_state,
-                display,
-                kbd_modifiers,
-                ..
-            } = self;
-            let mut shared = Shared {
-                conn,
-                compositor,
-                output_state,
-                display,
-                kbd_modifiers: *kbd_modifiers,
-            };
-            if let Err(e) = popup.pump_egui(&mut shared) {
-                tracing::warn!(error = %format!("{e:#}"), "popup pump_egui failed");
-            }
-            if let Err(e) = settings.pump_egui(&mut shared) {
-                tracing::warn!(error = %format!("{e:#}"), "settings pump_egui failed");
-            }
-            return;
-        }
         let now = Instant::now();
         if let Some(last) = self.last_render_at {
             let since = now.saturating_duration_since(last);
@@ -384,12 +582,13 @@ impl App {
             }
         }
         self.last_render_at = Some(now);
-        let delay = self.render_due();
+        let delay = self.render_due(cutoff);
         // egui wants to keep animating → schedule the next paint (capped to the
         // animation rate, independent of how snappily input rendered).
         if delay < Duration::MAX {
             self.request_repaint_at(now + delay.max(ANIMATION_FRAME));
         }
+        self.schedule_wakes();
     }
 
     /// Record that a paint is wanted no later than `when`, coalescing to the
@@ -480,6 +679,89 @@ impl App {
         }
     }
 
+    fn is_toast(&self, surface: &wl_surface::WlSurface) -> bool {
+        self.toast
+            .as_ref()
+            .is_some_and(|t| t.layer.wl_surface() == surface)
+    }
+
+    fn show_toast(&mut self) {
+        let ctx = egui::Context::default();
+        ui::configure_style(&ctx);
+        let output = self.refresh_poe2_output();
+        let mut toast = WinSurface::new(
+            &self.compositor,
+            &self.layer_shell,
+            &self.qh,
+            ctx,
+            "kingsmerchant-toast",
+            "toast",
+            TOAST_WIDTH,
+        );
+        if output.is_some() {
+            toast.pin_to_output(
+                &self.compositor,
+                &self.layer_shell,
+                &self.qh,
+                output.as_ref(),
+            );
+        }
+        toast.passive = true;
+        toast.shown = true;
+        self.toast = Some(toast);
+        tracing::info!(pinned = output.is_some(), "game detected; showing toast");
+        let timer = Timer::from_duration(TOAST_DURATION);
+        if let Err(e) = self.loop_handle.insert_source(timer, |_, (), app| {
+            app.hide_toast();
+            TimeoutAction::Drop
+        }) {
+            tracing::warn!(error = %e, "could not arm toast timer");
+            self.hide_toast();
+        }
+    }
+
+    fn hide_toast(&mut self) {
+        if let Some(mut toast) = self.toast.take() {
+            toast.mark_closed();
+        }
+    }
+
+    fn draw_toast(&mut self, cutoff: Instant) -> Duration {
+        let fill = self.quick.overlay_fill();
+        let stroke = self.quick.overlay_stroke();
+        let App {
+            toast,
+            quick,
+            conn,
+            compositor,
+            output_state,
+            display,
+            ..
+        } = self;
+        let Some(toast) = toast.as_mut().filter(|t| t.configured) else {
+            return Duration::MAX;
+        };
+        let mut shared = Shared {
+            conn,
+            compositor,
+            output_state,
+            display,
+            kbd_modifiers: egui::Modifiers::default(),
+            wake_cutoff: cutoff,
+        };
+        let place = Placement::BottomCenter {
+            bottom: TOAST_BOTTOM,
+        };
+        let drawn = toast.draw(&mut shared, TOAST_WIDTH, place, fill, stroke, |ui| {
+            quick.toast_content(ui);
+        });
+        drawn.unwrap_or_else(|e| {
+            tracing::warn!(error = %format!("{e:#}"), "toast draw failed");
+            self.hide_toast();
+            Duration::MAX
+        })
+    }
+
     /// Re-activate the POE2 window after hiding a surface (the compositor won't
     /// hand keyboard focus back on its own). Best-effort, off the UI thread.
     fn refocus_game() {
@@ -497,6 +779,7 @@ impl App {
         self.quick.pump(&self.popup.egui_ctx);
         surface::set_perf_metrics_enabled(self.quick.perf_metrics_enabled());
         if self.quick.take_pop_request() {
+            self.repin_to_poe2(Which::Popup);
             self.popup.shown = true;
             self.settings.shown = false;
         }
@@ -510,6 +793,7 @@ impl App {
             }
         }
         if self.quick.take_settings_request() {
+            self.repin_to_poe2(Which::Settings);
             self.settings.shown = true;
             self.popup.shown = false;
         }
@@ -526,20 +810,65 @@ impl App {
     /// owing a clearing frame after being hidden) and return the soonest delay
     /// egui wants before the next paint. Scheduling and rate-capping are the
     /// caller's job (see [`App::render_throttled`]).
-    fn render_due(&mut self) -> Duration {
+    fn render_due(&mut self, cutoff: Instant) -> Duration {
         let mut delay = Duration::MAX;
         for which in [Which::Popup, Which::Settings] {
             if self.needs_draw(which) {
-                delay = delay.min(self.draw_surface(which));
+                delay = delay.min(self.draw_surface(which, cutoff));
+            } else {
+                self.pump_hidden(which, cutoff);
             }
         }
-        delay
+        delay.min(self.draw_toast(cutoff))
+    }
+
+    // A due undrawn context still needs a pass, else egui's repaint gate stays shut.
+    fn pump_hidden(&mut self, which: Which, cutoff: Instant) {
+        let surf = self.surf(which);
+        if surf.events.is_empty() && surf.wake.due().is_none_or(|d| d > cutoff) {
+            return;
+        }
+        let App {
+            popup,
+            settings,
+            conn,
+            compositor,
+            output_state,
+            display,
+            kbd_modifiers,
+            ..
+        } = self;
+        let surf = match which {
+            Which::Popup => popup,
+            Which::Settings => settings,
+        };
+        let mut shared = Shared {
+            conn,
+            compositor,
+            output_state,
+            display,
+            kbd_modifiers: *kbd_modifiers,
+            wake_cutoff: cutoff,
+        };
+        if let Err(e) = surf.pump_egui(&mut shared) {
+            self.on_gl_failure(which, &e);
+        }
+    }
+
+    fn end_drag(&mut self, which: Which) -> bool {
+        let Some((x, y)) = self.surf_mut(which).end_drag() else {
+            return false;
+        };
+        if which == Which::Popup {
+            self.quick.set_fixed_position(x, y);
+        }
+        true
     }
 
     /// Draw one surface (popup or settings); they differ only in width,
     /// placement, and content closure. Returns the delay egui wants before its
     /// next paint (see [`WinSurface::draw`]).
-    fn draw_surface(&mut self, which: Which) -> Duration {
+    fn draw_surface(&mut self, which: Which, cutoff: Instant) -> Duration {
         // Record the visibility this frame paints, so a hide transition gets
         // exactly one clearing frame and then [`App::needs_draw`] reports idle.
         self.surf_mut(which).last_drawn_shown = self.surf(which).shown;
@@ -569,7 +898,6 @@ impl App {
             output_state,
             display,
             kbd_modifiers,
-            exit,
             ..
         } = self;
         let surf = match which {
@@ -582,18 +910,35 @@ impl App {
             output_state,
             display,
             kbd_modifiers: *kbd_modifiers,
+            wake_cutoff: cutoff,
         };
         let result = surf.draw(&mut shared, want_w, place, fill, stroke, |ui| match which {
             Which::Popup => quick.content(ui),
             Which::Settings => quick.settings_content(ui),
         });
         match result {
-            Ok(delay) => delay,
+            Ok(delay) => {
+                self.gl_failures = 0;
+                self.gl_failure_since = None;
+                delay
+            }
             Err(e) => {
-                tracing::error!(error = %format!("{e:#}"), which = ?which, "surface draw failed");
-                *exit = true;
+                self.on_gl_failure(which, &e);
                 Duration::MAX
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wait_until_stable;
+    use std::time::Duration;
+
+    #[test]
+    fn waits_for_two_matching_probes() {
+        let mut probes = [None, Some(1), None, Some(1), Some(2), Some(2), Some(3)].into_iter();
+        wait_until_stable(|| probes.next().expect("stopped in time"), Duration::ZERO);
+        assert_eq!(probes.next(), Some(Some(3)));
     }
 }

@@ -64,10 +64,10 @@ fn with_opacity(c: Color32, opacity: f32) -> Color32 {
 /// Parse `#rrggbb` / `rrggbb` into an opaque colour; `None` for anything else.
 pub(crate) fn parse_hex(s: &str) -> Option<Color32> {
     let h = s.strip_prefix('#').unwrap_or(s);
-    if h.len() != 6 {
+    if h.len() != 6 || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
-    let byte = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
+    let byte = |i: usize| u8::from_str_radix(h.get(i..i + 2)?, 16).ok();
     Some(Color32::from_rgb(byte(0)?, byte(2)?, byte(4)?))
 }
 
@@ -196,6 +196,13 @@ mod tests {
         assert_eq!(parse_hex("#fff"), None);
         assert_eq!(parse_hex("#gggggg"), None);
         assert_eq!(parse_hex("#e6c25a00"), None);
+    }
+
+    #[test]
+    fn parse_hex_rejects_non_ascii_and_signs_without_panicking() {
+        assert_eq!(parse_hex("#ab€d"), None);
+        assert_eq!(parse_hex("a€bcd"), None);
+        assert_eq!(parse_hex("#+f+f+f"), None);
     }
 
     #[test]

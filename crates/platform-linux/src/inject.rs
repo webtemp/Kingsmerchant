@@ -11,7 +11,7 @@ use evdev::{
     AttributeSet, EventType, InputEvent, Key,
 };
 
-use crate::clipboard::{read_clipboard_text, write_clipboard_text};
+use crate::clipboard::{clipboard_generation, read_clipboard_text, write_clipboard_text};
 
 static DEVICE: OnceLock<Mutex<VirtualDevice>> = OnceLock::new();
 
@@ -32,33 +32,43 @@ const CLIPBOARD_SETTLE: Duration = Duration::from_millis(25);
 /// Open chat, paste `command`, and send it. Blocks ~250ms on the first call
 /// (device setup); ~80ms after. Call off the UI thread.
 pub fn send_chat_command(command: &str) -> Result<()> {
+    let device = device()?;
+    // Held across save → paste → restore so concurrent sends can't interleave on the clipboard.
+    // Recover from a poisoned lock rather than panic forever.
+    let mut device = device
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+
     // Save/restore the user's clipboard so we don't clobber what they copied.
+    let saved_gen = clipboard_generation();
     let saved = read_clipboard_text().ok().flatten();
     write_clipboard_text(command).context("set clipboard for chat paste")?;
 
-    let auto_clear = auto_clears(command);
-    {
-        // Recover from a poisoned lock rather than panic forever.
-        let mut device = device()?
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        thread::sleep(CLIPBOARD_SETTLE);
-        // Fire the sequence with no gaps so POE2 drains it in one input tick and
-        // closes chat before drawing a frame with it open; no pacing sleeps.
-        tap(&mut device, Key::KEY_ENTER)?;
-        if !auto_clear {
-            ctrl_tap(&mut device, Key::KEY_A)?;
-        }
-        ctrl_tap(&mut device, Key::KEY_V)?;
-        tap(&mut device, Key::KEY_ENTER)?;
-    }
+    let sent = paste_and_send(&mut device, command);
 
     // Let POE2 finish reading the pasted selection before restoring the old value.
     thread::sleep(Duration::from_millis(120));
-    if let Some(s) = saved {
+    // A copy made meanwhile (e.g. the next price check) is newer than `saved`; keep it.
+    let copied_since = matches!(
+        (saved_gen, clipboard_generation()),
+        (Some(before), Some(now)) if now != before
+    );
+    if let Some(s) = saved.filter(|_| !copied_since) {
         let _ = write_clipboard_text(&s);
     }
-    Ok(())
+    sent
+}
+
+fn paste_and_send(device: &mut VirtualDevice, command: &str) -> Result<()> {
+    thread::sleep(CLIPBOARD_SETTLE);
+    // Fire the sequence with no gaps so POE2 drains it in one input tick and
+    // closes chat before drawing a frame with it open; no pacing sleeps.
+    tap(device, Key::KEY_ENTER)?;
+    if !auto_clears(command) {
+        ctrl_tap(device, Key::KEY_A)?;
+    }
+    ctrl_tap(device, Key::KEY_V)?;
+    tap(device, Key::KEY_ENTER)
 }
 
 /// Synthesize Ctrl+C into the focused window so POE2 copies the item under the

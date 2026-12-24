@@ -1,14 +1,12 @@
 //! The settings surface. Edits persist on change; startup-only fields are
 //! flagged "restart to apply".
 
-use std::time::Instant;
-
 use egui::{Color32, RichText};
 use egui_phosphor::regular as ph;
 
 use crate::config::Config;
-use crate::model::SessionCheck;
-use crate::{HotkeySlot, QuickModeApp, POESESSID_DEBOUNCE};
+use crate::model::{Msg, SessionCheck};
+use crate::{HotkeySlot, QuickModeApp};
 
 use super::theme::online_dot;
 
@@ -43,6 +41,37 @@ const LOG_LEVELS: &[(&str, &str)] = &[
 const CONTROL_WIDTH: f32 = 140.0;
 
 impl QuickModeApp {
+    fn config_invalid_notice(&mut self, ui: &mut egui::Ui) {
+        let Some(error) = self.config_file.invalid().map(str::to_owned) else {
+            return;
+        };
+        ui.colored_label(
+            Color32::from_rgb(0xff, 0xc8, 0x4b),
+            format!(
+                "{} config.json is invalid — changes here aren't being saved. \
+                 Fix the file, or overwrite it with the current settings.",
+                ph::WARNING
+            ),
+        );
+        ui.label(RichText::new(error).weak().small());
+        if ui
+            .button("Overwrite config.json")
+            .on_hover_text("The invalid file is backed up first")
+            .clicked()
+        {
+            self.settings_note = Some(match self.config_file.save_explicit(&self.config) {
+                Ok(Some(bak)) => {
+                    format!("Saved. The invalid file was backed up to {}", bak.display())
+                }
+                Ok(None) => "Saved.".to_string(),
+                Err(e) => {
+                    tracing::warn!(error = %e, "could not overwrite config");
+                    format!("Could not save: {e:#}")
+                }
+            });
+        }
+    }
+
     /// Render the settings surface body. Call [`pump`](Self::pump) first.
     pub fn settings_content(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
@@ -70,6 +99,7 @@ impl QuickModeApp {
                 .weak()
                 .small(),
         );
+        self.config_invalid_notice(ui);
         ui.separator();
 
         egui::ScrollArea::vertical()
@@ -185,16 +215,10 @@ impl QuickModeApp {
                     {
                         copy_session_id(&sid);
                     }
-                    if ui
+                    let mut paste = ui
                         .button(ph::CLIPBOARD)
                         .on_hover_text("Paste from clipboard")
-                        .clicked()
-                    {
-                        if let Ok(Some(text)) = platform::read_paste_text() {
-                            sid = text.trim().to_string();
-                            edited = true;
-                        }
-                    }
+                        .clicked();
                     // egui 0.29 has no built-in TextEdit context menu, so provide one.
                     resp.context_menu(|ui| {
                         if ui.button("Copy").clicked() {
@@ -208,34 +232,16 @@ impl QuickModeApp {
                             ui.close_menu();
                         }
                         if ui.button("Paste").clicked() {
-                            if let Ok(Some(text)) = platform::read_paste_text() {
-                                sid = text.trim().to_string();
-                                edited = true;
-                            }
+                            paste = true;
                             ui.close_menu();
                         }
                     });
                     if edited {
-                        let trimmed = sid.trim().to_string();
-                        self.config.poesessid = (!trimmed.is_empty()).then(|| trimmed.clone());
-                        // Push live; `set_poesessid` drops a malformed value safely.
-                        self.client.set_poesessid(self.config.poesessid.clone());
+                        self.set_session_id(&sid, &ctx);
                         changed = true;
-                        // Instant format feedback; well-formed also schedules a live check.
-                        match trade_api::poesessid_format(&trimmed) {
-                            trade_api::SessionIdFormat::Empty => {
-                                self.session_status = SessionCheck::Idle;
-                                self.session_check_at = None;
-                            }
-                            trade_api::SessionIdFormat::Malformed => {
-                                self.session_status = SessionCheck::Malformed;
-                                self.session_check_at = None;
-                            }
-                            trade_api::SessionIdFormat::WellFormed => {
-                                self.session_status = SessionCheck::Checking;
-                                self.session_check_at = Some(Instant::now());
-                            }
-                        }
+                    }
+                    if paste {
+                        self.paste_session_id(&ctx);
                     }
                 });
                 ui.label(
@@ -549,10 +555,13 @@ impl QuickModeApp {
                 c |= color_row(ui, "Card background", &mut theme.header_bg);
                 c |= color_row(ui, "Popup background", &mut theme.overlay_fill);
                 c |= color_row(ui, "Popup border", &mut theme.overlay_stroke);
-                if c {
-                    changed = true;
-                    retheme = true;
-                }
+                retheme |= c;
+                // A picker drag changes the colour every frame; save once on release.
+                let pending_id = egui::Id::new("settings-colour-save-pending");
+                let pending = c || ui.data(|d| d.get_temp::<bool>(pending_id).unwrap_or(false));
+                let held = ui.input(|i| i.pointer.any_down());
+                changed |= pending && !held;
+                ui.data_mut(|d| d.insert_temp(pending_id, pending && held));
             });
 
         ui.separator();
@@ -567,14 +576,7 @@ impl QuickModeApp {
         }
 
         if changed {
-            if let Err(e) = self.config.save() {
-                tracing::warn!(error = %e, "could not save config");
-                self.settings_note = Some(format!("Could not save: {e}"));
-            } else if restart {
-                self.settings_note = Some("Realm / log level apply after a restart.".to_string());
-            } else {
-                self.settings_note = None;
-            }
+            self.save_settings(restart);
         }
         // Rebuild the live palette so the overlay paints new colours next frame.
         if retheme {
@@ -586,18 +588,50 @@ impl QuickModeApp {
         } else if requery {
             self.rerun_query(&ctx);
         }
+    }
 
-        // Fire the debounced POESESSID live check once edits settle, requesting
-        // a repaint at the deadline so it runs even if the panel is idle.
-        if let Some(at) = self.session_check_at {
-            let waited = at.elapsed();
-            if waited >= POESESSID_DEBOUNCE {
-                self.session_check_at = None;
-                self.spawn_session_check(&ctx);
-            } else {
-                ctx.request_repaint_after(POESESSID_DEBOUNCE.saturating_sub(waited));
+    fn save_settings(&mut self, restart: bool) {
+        match self.config_file.save_implicit(&self.config) {
+            Err(e) => {
+                tracing::warn!(error = %e, "could not save config");
+                self.settings_note = Some(format!("Could not save: {e}"));
             }
+            Ok(false) => {}
+            Ok(true) if restart => {
+                self.settings_note = Some("Realm / log level apply after a restart.".to_string());
+            }
+            Ok(true) => self.settings_note = None,
         }
+    }
+
+    fn set_session_id(&mut self, sid: &str, ctx: &egui::Context) {
+        let trimmed = sid.trim();
+        self.config.poesessid = (!trimmed.is_empty()).then(|| trimmed.to_string());
+        // Push live; `set_poesessid` drops a malformed value safely.
+        self.client.set_poesessid(self.config.poesessid.clone());
+        // Instant format feedback; well-formed also schedules a live check.
+        self.session_edited(ctx);
+    }
+
+    // Off the UI thread: wl-paste / xclip can take up to ~1s.
+    fn paste_session_id(&mut self, ctx: &egui::Context) {
+        let (tx, ctx, gen) = (self.tx.clone(), ctx.clone(), self.session_gen);
+        self.rt.spawn_blocking(move || {
+            if let Ok(Some(text)) = platform::read_paste_text() {
+                if tx.send((gen, Msg::SessionPaste(text))).is_ok() {
+                    ctx.request_repaint();
+                }
+            }
+        });
+    }
+
+    pub(crate) fn apply_session_paste(&mut self, gen: u64, text: &str, ctx: &egui::Context) {
+        // The field was edited meanwhile; the newer value wins.
+        if gen != self.session_gen {
+            return;
+        }
+        self.set_session_id(text, ctx);
+        self.save_settings(false);
     }
 }
 

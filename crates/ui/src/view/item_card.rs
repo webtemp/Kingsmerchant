@@ -1,6 +1,7 @@
 //! The in-game-style item tooltip card and the per-listing hover-preview card:
 //! one renders a parsed [`parser::Item`], the other the trade API's raw JSON.
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
 
 use egui::{Color32, RichText};
@@ -13,15 +14,16 @@ use super::theme::{affix_blue, frame_color, header_bg, rarity_color};
 const PROP_COLOR: Color32 = Color32::from_rgb(0x8f, 0xb8, 0xd6);
 const META_COLOR: Color32 = Color32::from_rgb(0xa6, 0xa8, 0xb4);
 const FRACTURED_TEXT: Color32 = Color32::from_rgb(0xa2, 0x91, 0x62);
-const CRAFTED_TEXT: Color32 = Color32::from_rgb(0xb4, 0xb4, 0xff);
-const DESECRATED_TEXT: Color32 = Color32::from_rgb(0xd4, 0x84, 0xe0);
+const CRAFTED_TEXT: Color32 = Color32::from_rgb(0x7c, 0xc8, 0xff);
+const ENCHANT_TEXT: Color32 = Color32::from_rgb(0xb4, 0xb4, 0xff);
+const DESECRATED_TEXT: Color32 = Color32::from_rgb(0xb5, 0xe4, 0x09);
 const RUNE_TEXT: Color32 = Color32::from_rgb(0xe6, 0xc2, 0x5a);
 
 /// A small coloured pill: `(label, background, foreground)`.
 type Pill = (&'static str, Color32, Color32);
 
 const IMPLICIT_PILL: Pill = ("implicit", rgb(0x2e, 0x7d, 0x32), rgb(0xe6, 0xff, 0xe6));
-const DESECRATED_PILL: Pill = ("desecrated", rgb(0x6e, 0x24, 0x52), rgb(0xff, 0xcf, 0xf0));
+const DESECRATED_PILL: Pill = ("desecrated", rgb(0x36, 0x4a, 0x08), rgb(0xe2, 0xf7, 0x9a));
 const FRACTURED_PILL: Pill = ("fractured", rgb(0x5a, 0x4a, 0x22), rgb(0xe8, 0xd8, 0xa0));
 const CRAFTED_PILL: Pill = ("crafted", rgb(0x24, 0x3a, 0x6e), rgb(0xcf, 0xe0, 0xff));
 const ENCHANT_PILL: Pill = ("enchant", rgb(0x3a, 0x2e, 0x6e), rgb(0xd8, 0xcf, 0xff));
@@ -82,11 +84,7 @@ pub(super) fn item_card(ui: &mut egui::Ui, item: &Item, icon_url: Option<&str>) 
                 });
                 if let Some(url) = icon_url {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.add(
-                            egui::Image::new(url)
-                                .fit_to_exact_size(egui::vec2(44.0, 44.0))
-                                .rounding(4.0),
-                        );
+                        show_icon(ui, url, 44.0);
                     });
                 }
             });
@@ -374,6 +372,63 @@ fn framed(
     }
 }
 
+#[derive(Clone, Default)]
+struct IconRegistry {
+    seen: HashSet<String>,
+    failed: HashSet<String>,
+}
+
+impl IconRegistry {
+    fn note(&mut self, uri: &str, failed: bool) {
+        if !self.seen.contains(uri) {
+            self.seen.insert(uri.to_string());
+        }
+        if failed && !self.failed.contains(uri) {
+            self.failed.insert(uri.to_string());
+        }
+    }
+
+    fn take_stale(&mut self, keep: &[&str]) -> Vec<String> {
+        let failed = std::mem::take(&mut self.failed);
+        let mut stale = Vec::new();
+        self.seen.retain(|uri| {
+            let keeping = !failed.contains(uri) && keep.contains(&uri.as_str());
+            if !keeping {
+                stale.push(uri.clone());
+            }
+            keeping
+        });
+        stale
+    }
+}
+
+fn show_icon(ui: &mut egui::Ui, uri: &str, size: f32) {
+    ui.add(
+        egui::Image::new(uri)
+            .fit_to_exact_size(egui::vec2(size, size))
+            .rounding(4.0),
+    );
+    let ctx = ui.ctx();
+    let failed = ctx
+        .try_load_image(uri, egui::load::SizeHint::default())
+        .is_err();
+    ctx.data_mut(|d| {
+        d.get_temp_mut_or_default::<IconRegistry>(egui::Id::NULL)
+            .note(uri, failed);
+    });
+}
+
+/// Drop every icon the UI has shown except `keep`, plus any that failed to load, so they refetch.
+pub(crate) fn retain_icons(ctx: &egui::Context, keep: &[&str]) {
+    let stale = ctx.data_mut(|d| {
+        d.get_temp_mut_or_default::<IconRegistry>(egui::Id::NULL)
+            .take_stale(keep)
+    });
+    for uri in &stale {
+        ctx.forget_image(uri);
+    }
+}
+
 fn badge(ui: &mut egui::Ui, (label, bg, fg): Pill) {
     pill(ui, label, bg, fg);
 }
@@ -424,7 +479,8 @@ impl ModCat {
     fn text_color(self) -> Color32 {
         match self {
             ModCat::Fractured => FRACTURED_TEXT,
-            ModCat::Crafted | ModCat::Enchant => CRAFTED_TEXT,
+            ModCat::Crafted => CRAFTED_TEXT,
+            ModCat::Enchant => ENCHANT_TEXT,
             ModCat::Desecrated => DESECRATED_TEXT,
             ModCat::Rune => RUNE_TEXT,
             ModCat::Implicit | ModCat::Explicit => affix_blue(),
@@ -480,8 +536,10 @@ pub(super) fn item_preview(item: &serde_json::Value) -> ItemPreview {
         ("scourgeMods", ModCat::Explicit),
     ] {
         if let Some(arr) = item.get(key).and_then(serde_json::Value::as_array) {
-            for line in arr.iter().filter_map(mod_line_text) {
-                mods.push((cat, line));
+            for entry in arr {
+                if let Some(line) = mod_line_text(entry) {
+                    mods.push((flagged_cat(entry).unwrap_or(cat), line));
+                }
             }
         }
     }
@@ -511,6 +569,19 @@ pub(super) fn item_preview(item: &serde_json::Value) -> ItemPreview {
         sockets,
         mods,
     }
+}
+
+// trade2 keeps fractured/crafted/desecrated mods in `explicitMods`, marked only by `flags`.
+fn flagged_cat(entry: &serde_json::Value) -> Option<ModCat> {
+    let flags = entry.get("flags")?;
+    [
+        ("fractured", ModCat::Fractured),
+        ("desecrated", ModCat::Desecrated),
+        ("crafted", ModCat::Crafted),
+    ]
+    .into_iter()
+    .find(|(key, _)| flags.get(key).and_then(serde_json::Value::as_bool) == Some(true))
+    .map(|(_, cat)| cat)
 }
 
 /// Extract one mod line from a `*Mods` entry, accepting both object and string forms.
@@ -584,11 +655,7 @@ fn render_item_preview(ui: &mut egui::Ui, item: &ItemPreview) {
             ui.horizontal(|ui| {
                 if let Some(icon) = &item.icon {
                     // Fit (not stretch) into a ≤48px box, preserving aspect ratio.
-                    ui.add(
-                        egui::Image::new(icon)
-                            .fit_to_exact_size(egui::vec2(48.0, 48.0))
-                            .rounding(4.0),
-                    );
+                    show_icon(ui, icon, 48.0);
                     ui.add_space(6.0);
                 }
                 ui.vertical(|ui| {
@@ -673,7 +740,10 @@ fn clean_mod_markup(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{clean_mod_markup, ellipsize, item_card, item_preview, ModCat};
+    use super::{
+        clean_mod_markup, ellipsize, item_card, item_preview, retain_icons, show_icon,
+        IconRegistry, ModCat,
+    };
 
     /// Headless render: confirms the mod stat text reaches the paint output.
     #[test]
@@ -765,6 +835,30 @@ mod tests {
     }
 
     #[test]
+    fn preview_categorises_explicit_mods_by_flags() {
+        let json = serde_json::json!({
+            "explicitMods": [
+                {"description": "fractured", "flags": {"fractured": true, "forgemarked": true}},
+                {"description": "desecrated", "flags": {"desecrated": true}},
+                {"description": "crafted", "flags": {"crafted": true}},
+                {"description": "other flag", "flags": {"forgemarked": true}},
+                {"description": "plain"}
+            ]
+        });
+        let cats: Vec<ModCat> = item_preview(&json).mods.iter().map(|m| m.0).collect();
+        assert_eq!(
+            cats,
+            [
+                ModCat::Fractured,
+                ModCat::Desecrated,
+                ModCat::Crafted,
+                ModCat::Explicit,
+                ModCat::Explicit
+            ]
+        );
+    }
+
+    #[test]
     fn strips_fetch_text_markup() {
         assert_eq!(
             clean_mod_markup("+162 to [Evasion] Rating"),
@@ -780,5 +874,53 @@ mod tests {
         );
         assert_eq!(clean_mod_markup("no markup here"), "no markup here");
         assert_eq!(clean_mod_markup("oops [unclosed"), "oops [unclosed");
+    }
+
+    #[test]
+    fn icon_registry_keeps_reused_icons_and_drops_the_rest() {
+        let mut reg = IconRegistry::default();
+        for uri in ["a.png", "b.png", "c.png"] {
+            reg.note(uri, false);
+        }
+        reg.note("b.png", false);
+        let mut stale = reg.take_stale(&["b.png", "d.png"]);
+        stale.sort();
+        assert_eq!(stale, ["a.png", "c.png"]);
+        assert!(reg.take_stale(&["b.png"]).is_empty());
+    }
+
+    #[test]
+    fn icon_registry_drops_failed_icons_even_when_reused() {
+        let mut reg = IconRegistry::default();
+        reg.note("ok.png", false);
+        reg.note("bad.png", true);
+        assert_eq!(reg.take_stale(&["ok.png", "bad.png"]), ["bad.png"]);
+        assert!(reg.take_stale(&["ok.png", "bad.png"]).is_empty());
+    }
+
+    #[test]
+    fn rendered_icons_are_tracked_and_failures_flagged() {
+        let ctx = egui::Context::default();
+        egui_extras::install_image_loaders(&ctx);
+        let mut corrupt_png = b"\x89PNG\r\n\x1a\n".to_vec();
+        corrupt_png.extend_from_slice(b"not really a png");
+        ctx.include_bytes("bytes://corrupt.png", corrupt_png);
+        for _ in 0..3 {
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    show_icon(ui, "bytes://corrupt.png", 44.0);
+                });
+            });
+        }
+        let reg = ctx.data(|d| d.get_temp::<IconRegistry>(egui::Id::NULL));
+        let reg = reg.expect("registry created by rendering an icon");
+        assert!(reg.seen.contains("bytes://corrupt.png"));
+        assert!(reg.failed.contains("bytes://corrupt.png"));
+
+        retain_icons(&ctx, &["bytes://corrupt.png"]);
+        let reg = ctx
+            .data(|d| d.get_temp::<IconRegistry>(egui::Id::NULL))
+            .expect("registry persists");
+        assert!(reg.seen.is_empty() && reg.failed.is_empty());
     }
 }

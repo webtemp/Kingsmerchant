@@ -177,4 +177,5 @@ Item {
     flags: [
         "Hinekora's Lock",
     ],
+    basic_format: false,
 }

@@ -1,7 +1,9 @@
-//! Rate-limit bucket tracking from `X-Rate-Limit-*` headers.
+//! Rate-limit bucket tracking from `X-Rate-Limit-*` headers, one state per policy.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
+
+const MAX_WAIT: Duration = Duration::from_hours(1);
 
 /// One advertised limit: at most `max` requests per `window`, else `penalty` ban.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -11,15 +13,26 @@ pub struct Bucket {
     pub penalty: Duration,
 }
 
-/// Tracks request history against advertised buckets to compute safe wait times.
+#[derive(Debug)]
+struct Tracked {
+    rule: String,
+    bucket: Bucket,
+    unseen: VecDeque<(Instant, u32)>,
+}
+
+#[derive(Debug, Default)]
+struct Policy {
+    buckets: Vec<Tracked>,
+    hits: VecDeque<Instant>,
+    penalty_until: Option<Instant>,
+}
+
+/// Tracks request history per `X-Rate-Limit-Policy`, keyed by route until the policy is known.
 #[derive(Debug, Default)]
 pub struct RateLimiter {
-    buckets: Vec<Bucket>,
-    /// Timestamps of requests we've sent, oldest first.
-    hits: VecDeque<Instant>,
-    /// Hard wait imposed by a server-side penalty / `Retry-After`.
+    routes: HashMap<String, String>,
+    policies: HashMap<String, Policy>,
     penalty_until: Option<Instant>,
-    policy: Option<String>,
 }
 
 impl RateLimiter {
@@ -27,122 +40,288 @@ impl RateLimiter {
         Self::default()
     }
 
-    pub fn buckets(&self) -> &[Bucket] {
-        &self.buckets
+    pub fn buckets(&self, key: &str) -> Vec<Bucket> {
+        self.policies
+            .get(self.target(key))
+            .map(|p| p.buckets.iter().map(|t| t.bucket).collect())
+            .unwrap_or_default()
     }
 
-    pub fn policy(&self) -> Option<&str> {
-        self.policy.as_deref()
+    pub fn policy(&self, key: &str) -> Option<&str> {
+        self.routes.get(key).map(String::as_str)
     }
 
-    /// Fold a response's rate-limit headers into our state.
-    pub fn observe(&mut self, headers: &[(String, String)], now: Instant) {
-        if let Some(policy) = header(headers, "x-rate-limit-policy") {
-            self.policy = Some(policy.to_string());
+    /// Fold a response's rate-limit headers into the state of `key`'s policy.
+    pub fn observe(&mut self, key: &str, headers: &[(String, String)], now: Instant) {
+        if let Some(name) = header(headers, "x-rate-limit-policy")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            self.route(key, name);
         }
+        let policy = self.policy_mut(key);
 
         let rules: Vec<String> = header(headers, "x-rate-limit-rules")
             .map(|v| {
                 v.split(',')
-                    .map(|s| s.trim().to_string())
+                    .map(|s| s.trim().to_ascii_lowercase())
                     .filter(|s| !s.is_empty())
                     .collect()
             })
             .unwrap_or_default();
 
         let mut buckets = Vec::new();
-        let mut max_penalty = Duration::ZERO;
-        for rule in &rules {
-            let lower = rule.to_ascii_lowercase();
-            if let Some(spec) = header(headers, &format!("x-rate-limit-{lower}")) {
-                buckets.extend(parse_buckets(spec));
+        let mut penalty = Duration::ZERO;
+        for rule in rules {
+            let states = header(headers, &format!("x-rate-limit-{rule}-state"))
+                .map(parse_triples)
+                .unwrap_or_default();
+            for &(_, _, active) in &states {
+                penalty = penalty.max(active);
             }
-            if let Some(state) = header(headers, &format!("x-rate-limit-{lower}-state")) {
-                for (_, _, penalty) in parse_state(state) {
-                    max_penalty = max_penalty.max(penalty);
+            let Some(spec) = header(headers, &format!("x-rate-limit-{rule}")) else {
+                continue;
+            };
+            for bucket in parse_buckets(spec) {
+                let unseen = policy
+                    .buckets
+                    .iter_mut()
+                    .find(|t| t.rule == rule && t.bucket.window == bucket.window)
+                    .map(|t| std::mem::take(&mut t.unseen))
+                    .unwrap_or_default();
+                let mut tracked = Tracked {
+                    rule: rule.clone(),
+                    bucket,
+                    unseen,
+                };
+                if let Some(&(count, _, _)) = states.iter().find(|s| s.1 == bucket.window) {
+                    tracked.seed(&policy.hits, count, now);
                 }
+                buckets.push(tracked);
             }
         }
         if !buckets.is_empty() {
-            self.buckets = buckets;
+            policy.buckets = buckets;
         }
 
         if let Some(retry) = header(headers, "retry-after").and_then(parse_retry_after) {
-            max_penalty = max_penalty.max(retry);
+            penalty = penalty.max(retry);
         }
+        extend(&mut policy.penalty_until, now, penalty);
+        policy.prune(now);
+    }
 
-        if max_penalty > Duration::ZERO {
-            let until = now + max_penalty;
-            self.penalty_until = Some(match self.penalty_until {
-                Some(existing) if existing > until => existing,
-                _ => until,
-            });
+    pub fn try_acquire(&mut self, key: &str, now: Instant) -> Result<(), Duration> {
+        let wait = self.delay_for(key, now);
+        if !wait.is_zero() {
+            return Err(wait);
+        }
+        self.on_request(key, now);
+        Ok(())
+    }
+
+    pub fn on_request(&mut self, key: &str, now: Instant) {
+        let policy = self.policy_mut(key);
+        policy.hits.push_back(now);
+        policy.prune(now);
+    }
+
+    pub fn release(&mut self, key: &str, at: Instant) {
+        let hits = &mut self.policy_mut(key).hits;
+        if let Some(i) = hits.iter().rposition(|&t| t == at) {
+            hits.remove(i);
         }
     }
 
-    pub fn on_request(&mut self, now: Instant) {
-        self.hits.push_back(now);
-        self.prune(now);
-    }
-
-    /// Impose a hard cooldown (e.g. after a Cloudflare bot-check), extending any
-    /// existing penalty rather than shortening it.
+    /// Impose a hard cooldown on every route (e.g. after a Cloudflare bot-check).
     pub fn penalize(&mut self, now: Instant, cooldown: Duration) {
-        let until = now + cooldown;
-        self.penalty_until = Some(match self.penalty_until {
-            Some(existing) if existing > until => existing,
-            _ => until,
-        });
+        extend(&mut self.penalty_until, now, cooldown);
     }
 
-    /// How long to wait before the next request is safe; `ZERO` means fire now.
+    pub fn back_off(&mut self, key: &str, now: Instant, cooldown: Duration) {
+        extend(&mut self.policy_mut(key).penalty_until, now, cooldown);
+    }
+
+    /// How long to wait before the next `key` request is safe; `ZERO` means fire now.
+    pub fn delay_for(&self, key: &str, now: Instant) -> Duration {
+        let global = remaining(self.penalty_until, now);
+        self.policies
+            .get(self.target(key))
+            .map_or(global, |p| global.max(p.delay(now)))
+    }
+
+    /// The longest wait any route currently faces.
     pub fn delay_before_next(&self, now: Instant) -> Duration {
-        let mut wait = Duration::ZERO;
-
-        if let Some(until) = self.penalty_until {
-            if until > now {
-                wait = wait.max(until - now);
-            }
-        }
-
-        for bucket in &self.buckets {
-            let window_start = now.checked_sub(bucket.window).unwrap_or(now);
-            let in_window: Vec<Instant> = self
-                .hits
-                .iter()
-                .copied()
-                .filter(|&t| t > window_start)
-                .collect();
-            let count = in_window.len() as u32;
-            if count >= bucket.max {
-                let to_expire = (count - bucket.max + 1) as usize;
-                let ready = in_window[to_expire - 1] + bucket.window;
-                if ready > now {
-                    wait = wait.max(ready - now);
-                }
-            }
-        }
-
-        wait
+        self.policies
+            .values()
+            .map(|p| p.delay(now))
+            .fold(remaining(self.penalty_until, now), Duration::max)
     }
 
-    /// Drop hits older than the widest window.
+    pub fn penalty_until(&self, now: Instant) -> Option<Instant> {
+        self.policies
+            .values()
+            .map(|p| p.penalty_until)
+            .fold(self.penalty_until, Option::max)
+            .filter(|&t| t > now)
+    }
+
+    fn target<'a>(&'a self, key: &'a str) -> &'a str {
+        self.routes.get(key).map_or(key, String::as_str)
+    }
+
+    fn policy_mut(&mut self, key: &str) -> &mut Policy {
+        let name = self.target(key).to_string();
+        self.policies.entry(name).or_default()
+    }
+
+    fn route(&mut self, key: &str, name: &str) {
+        if self.routes.get(key).is_some_and(|n| n == name) {
+            return;
+        }
+        let first = self
+            .routes
+            .insert(key.to_string(), name.to_string())
+            .is_none();
+        if first {
+            if let Some(provisional) = self.policies.remove(key) {
+                self.policies
+                    .entry(name.to_string())
+                    .or_default()
+                    .absorb(provisional);
+            }
+        }
+    }
+}
+
+impl Policy {
+    fn delay(&self, now: Instant) -> Duration {
+        self.buckets
+            .iter()
+            .map(|t| t.delay(&self.hits, now))
+            .fold(remaining(self.penalty_until, now), Duration::max)
+    }
+
     fn prune(&mut self, now: Instant) {
-        let max_window = self
+        let horizon = self
             .buckets
             .iter()
-            .map(|b| b.window)
+            .map(|t| t.bucket.window)
             .max()
-            .unwrap_or(Duration::ZERO);
-        if let Some(cutoff) = now.checked_sub(max_window) {
-            while let Some(&front) = self.hits.front() {
-                if front <= cutoff {
-                    self.hits.pop_front();
-                } else {
-                    break;
-                }
+            .unwrap_or(MAX_WAIT);
+        if let Some(cutoff) = now.checked_sub(horizon) {
+            while self.hits.front().is_some_and(|&t| t <= cutoff) {
+                self.hits.pop_front();
             }
         }
+        for tracked in &mut self.buckets {
+            if let Some(cutoff) = now.checked_sub(tracked.bucket.window) {
+                tracked.unseen.retain(|&(at, _)| at > cutoff);
+            }
+        }
+    }
+
+    fn absorb(&mut self, other: Policy) {
+        for tracked in &mut self.buckets {
+            for &hit in &other.hits {
+                tracked.discount(hit);
+            }
+        }
+        self.hits.extend(other.hits);
+        self.hits.make_contiguous().sort_unstable();
+        if self.buckets.is_empty() {
+            self.buckets = other.buckets;
+        }
+        if let Some(until) = other.penalty_until {
+            if self.penalty_until.is_none_or(|t| t < until) {
+                self.penalty_until = Some(until);
+            }
+        }
+    }
+}
+
+impl Tracked {
+    fn live(&self, at: Instant, now: Instant) -> bool {
+        now.checked_sub(self.bucket.window)
+            .is_none_or(|start| at > start)
+    }
+
+    fn seed(&mut self, hits: &VecDeque<Instant>, server: u32, now: Instant) {
+        let known = hits.iter().filter(|&&t| self.live(t, now)).count() as u64
+            + self
+                .unseen
+                .iter()
+                .filter(|&&(t, _)| self.live(t, now))
+                .map(|&(_, n)| u64::from(n))
+                .sum::<u64>();
+        let missing = u64::from(server).saturating_sub(known);
+        if missing > 0 {
+            self.unseen
+                .push_back((now, u32::try_from(missing).unwrap_or(u32::MAX)));
+        }
+    }
+
+    // A seed taken after `hit` may already count it.
+    fn discount(&mut self, hit: Instant) {
+        let Some(i) = self
+            .unseen
+            .iter()
+            .position(|&(at, _)| at >= hit && self.live(hit, at))
+        else {
+            return;
+        };
+        self.unseen[i].1 -= 1;
+        if self.unseen[i].1 == 0 {
+            self.unseen.remove(i);
+        }
+    }
+
+    fn delay(&self, hits: &VecDeque<Instant>, now: Instant) -> Duration {
+        let mut events: Vec<(Instant, u64)> = hits
+            .iter()
+            .filter(|&&t| self.live(t, now))
+            .map(|&t| (t, 1))
+            .chain(
+                self.unseen
+                    .iter()
+                    .filter(|&&(t, _)| self.live(t, now))
+                    .map(|&(t, n)| (t, u64::from(n))),
+            )
+            .collect();
+        let total: u64 = events.iter().map(|e| e.1).sum();
+        let max = u64::from(self.bucket.max);
+        if total < max {
+            return Duration::ZERO;
+        }
+        events.sort_unstable_by_key(|e| e.0);
+        let mut excess = total - max + 1;
+        for (at, n) in events {
+            if n >= excess {
+                return at
+                    .checked_add(self.bucket.window)
+                    .map_or(MAX_WAIT, |ready| {
+                        ready.saturating_duration_since(now).min(MAX_WAIT)
+                    });
+            }
+            excess -= n;
+        }
+        Duration::ZERO
+    }
+}
+
+fn remaining(until: Option<Instant>, now: Instant) -> Duration {
+    until.map_or(Duration::ZERO, |t| t.saturating_duration_since(now))
+}
+
+fn extend(slot: &mut Option<Instant>, now: Instant, wait: Duration) {
+    if wait.is_zero() {
+        return;
+    }
+    let Some(until) = now.checked_add(wait.min(MAX_WAIT)) else {
+        return;
+    };
+    if slot.is_none_or(|t| t < until) {
+        *slot = Some(until);
     }
 }
 
@@ -153,38 +332,34 @@ fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
         .map(|(_, v)| v.as_str())
 }
 
-fn parse_buckets(spec: &str) -> Vec<Bucket> {
+fn parse_triples(spec: &str) -> Vec<(u32, Duration, Duration)> {
     spec.split(',')
         .filter_map(|part| {
             let mut it = part.split(':');
-            let max = it.next()?.trim().parse().ok()?;
-            let window = it.next()?.trim().parse::<u64>().ok()?;
-            let penalty = it.next()?.trim().parse::<u64>().ok()?;
-            Some(Bucket {
-                max,
-                window: Duration::from_secs(window),
-                penalty: Duration::from_secs(penalty),
-            })
+            let first = it.next()?.trim().parse().ok()?;
+            let window = secs(it.next()?)?;
+            let penalty = secs(it.next()?)?.min(MAX_WAIT);
+            Some((first, window, penalty))
         })
         .collect()
 }
 
-fn parse_state(spec: &str) -> Vec<(u32, Duration, Duration)> {
-    spec.split(',')
-        .filter_map(|part| {
-            let mut it = part.split(':');
-            let hits = it.next()?.trim().parse().ok()?;
-            let window = it.next()?.trim().parse::<u64>().ok()?;
-            let penalty = it.next()?.trim().parse::<u64>().ok()?;
-            Some((
-                hits,
-                Duration::from_secs(window),
-                Duration::from_secs(penalty),
-            ))
+fn parse_buckets(spec: &str) -> Vec<Bucket> {
+    parse_triples(spec)
+        .into_iter()
+        .filter(|&(max, window, _)| max > 0 && !window.is_zero())
+        .map(|(max, window, penalty)| Bucket {
+            max,
+            window,
+            penalty,
         })
         .collect()
+}
+
+fn secs(value: &str) -> Option<Duration> {
+    value.trim().parse().ok().map(Duration::from_secs)
 }
 
 fn parse_retry_after(value: &str) -> Option<Duration> {
-    value.trim().parse::<u64>().ok().map(Duration::from_secs)
+    secs(value).map(|d| d.min(MAX_WAIT))
 }

@@ -49,6 +49,8 @@ pub(crate) enum Msg {
     Scout(Box<Result<Option<ScoutPrice>, String>>),
     Teleport(Result<(), String>),
     SessionChecked(SessionStatus),
+    ClipboardRead(Result<Option<String>, String>),
+    SessionPaste(String),
 }
 
 /// What the Settings panel shows beside the POESESSID field.

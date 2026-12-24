@@ -1,6 +1,11 @@
 //! Persistent settings at `$XDG_CONFIG_HOME/kingsmerchant/config.json`.
 
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use anyhow::Context as _;
 
 use serde::{Deserialize, Serialize};
 
@@ -134,28 +139,51 @@ impl Config {
             .any(|p| lower.contains(&p.to_lowercase()))
     }
 
-    /// `~/.config/kingsmerchant/config.json` (honouring `XDG_CONFIG_HOME`).
+    /// `~/.config/kingsmerchant/config.json` (honouring `XDG_CONFIG_HOME`; `%APPDATA%` on Windows).
     pub fn path() -> PathBuf {
-        let base = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| {
-                let home = std::env::var_os("HOME")
-                    .map(PathBuf::from)
-                    .unwrap_or_default();
-                home.join(".config")
-            });
-        base.join("kingsmerchant").join("config.json")
+        base_dir("XDG_CONFIG_HOME", "APPDATA", ".config")
+            .join("kingsmerchant")
+            .join("config.json")
     }
 
-    /// Load from disk (defaults on missing/invalid), written back to seed/backfill the file.
-    pub fn load() -> Self {
-        let path = Self::path();
-        let config = Self::load_no_write();
-        if let Err(e) = config.save() {
+    /// `~/.cache/kingsmerchant/definitions` (honouring `XDG_CACHE_HOME`; `%LOCALAPPDATA%` on Windows).
+    pub fn definitions_cache_dir() -> PathBuf {
+        base_dir("XDG_CACHE_HOME", "LOCALAPPDATA", ".cache")
+            .join("kingsmerchant")
+            .join("definitions")
+    }
+
+    /// Load from disk (defaults when missing), written back to seed/backfill the file.
+    /// `Err` on an invalid file, which is backed up (never clobbering an older backup) and left untouched.
+    pub fn load() -> anyhow::Result<Self> {
+        Self::load_from(&Self::path())
+    }
+
+    fn load_from(path: &Path) -> anyhow::Result<Self> {
+        let config = match Self::read_from(path) {
+            Ok(found) => found.unwrap_or_default(),
+            Err(e) => {
+                match backup_file(path) {
+                    Ok(bak) => tracing::error!(
+                        path = %path.display(),
+                        backup = %bak.display(),
+                        error = %format!("{e:#}"),
+                        "config.json is invalid; using defaults in memory and not overwriting it"
+                    ),
+                    Err(be) => tracing::error!(
+                        path = %path.display(),
+                        error = %format!("{e:#}"),
+                        backup_error = %format!("{be:#}"),
+                        "config.json is invalid and could not be backed up; using defaults in memory"
+                    ),
+                }
+                return Err(e);
+            }
+        };
+        if let Err(e) = config.save_to(path) {
             tracing::warn!(path = %path.display(), error = %e, "could not write config");
         }
-        config
+        Ok(config)
     }
 
     /// Clamp hand-edited values into their valid ranges.
@@ -169,32 +197,280 @@ impl Config {
 
     pub fn load_no_write() -> Self {
         let path = Self::path();
-        let mut config = match std::fs::read_to_string(&path) {
-            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
-                tracing::warn!(path = %path.display(), error = %e, "invalid config on reload; using defaults");
-                Config::default()
-            }),
-            Err(_) => Config::default(),
+        Self::read_from(&path)
+            .unwrap_or_else(|e| {
+                tracing::error!(path = %path.display(), error = %format!("{e:#}"), "invalid config; using defaults");
+                None
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn read_from(path: &Path) -> anyhow::Result<Option<Self>> {
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
         };
+        Self::parse(path, &bytes).map(Some)
+    }
+
+    pub(crate) fn parse(path: &Path, bytes: &[u8]) -> anyhow::Result<Self> {
+        let mut config: Config =
+            serde_json::from_slice(bytes).with_context(|| format!("parsing {}", path.display()))?;
         config.normalize();
-        config
+        Ok(config)
     }
 
     /// Write back to disk via a temp file + atomic rename (so readers never see a truncated file).
-    pub fn save(&self) -> anyhow::Result<()> {
-        let path = Self::path();
+    pub fn save(&self) -> anyhow::Result<Option<PathBuf>> {
+        self.save_to(&Self::path())
+    }
+
+    fn save_to(&self, path: &Path) -> anyhow::Result<Option<PathBuf>> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
+        let backup = match Self::read_from(path) {
+            Ok(_) => None,
+            Err(_) => Some(backup_file(path).context("backing up the invalid config.json")?),
+        };
         let json = serde_json::to_string_pretty(self)?;
         let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-        std::fs::write(&tmp, json)?;
-        if let Err(e) = std::fs::rename(&tmp, &path) {
+        let written =
+            write_private(&tmp, json.as_bytes(), false).and_then(|()| std::fs::rename(&tmp, path));
+        if let Err(e) = written {
             let _ = std::fs::remove_file(&tmp);
             return Err(e.into());
         }
-        Ok(())
+        record_own_write(path, json.as_bytes());
+        Ok(backup)
     }
+}
+
+fn base_dir(xdg_var: &str, windows_var: &str, home_subdir: &str) -> PathBuf {
+    let var = |name: &str| {
+        std::env::var_os(name)
+            .map(PathBuf::from)
+            .filter(|p| !p.as_os_str().is_empty())
+    };
+    let home = || {
+        var("HOME")
+            .or_else(|| var("USERPROFILE"))
+            .map(|h| h.join(home_subdir))
+    };
+    var(xdg_var)
+        .or_else(|| cfg!(windows).then(|| var(windows_var)).flatten())
+        .or_else(home)
+        .unwrap_or_else(|| PathBuf::from(home_subdir))
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct OwnWrite {
+    seq: u64,
+    hash: Option<u64>,
+}
+
+static OWN_WRITES: Mutex<BTreeMap<PathBuf, OwnWrite>> = Mutex::new(BTreeMap::new());
+
+fn own_writes() -> MutexGuard<'static, BTreeMap<PathBuf, OwnWrite>> {
+    OWN_WRITES.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn content_hash(bytes: &[u8]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn record_own_write(path: &Path, bytes: &[u8]) {
+    let mut writes = own_writes();
+    let entry = writes.entry(path.to_path_buf()).or_default();
+    entry.seq += 1;
+    entry.hash = Some(content_hash(bytes));
+}
+
+pub(crate) fn own_write_seq(path: &Path) -> u64 {
+    own_writes().get(path).map_or(0, |w| w.seq)
+}
+
+pub(crate) fn is_own_write(path: &Path, bytes: &[u8]) -> bool {
+    own_writes()
+        .get(path)
+        .is_some_and(|w| w.hash == Some(content_hash(bytes)))
+}
+
+// A newer save than `seq` keeps its hash.
+pub(crate) fn forget_own_write(path: &Path, seq: u64) {
+    if let Some(write) = own_writes().get_mut(path).filter(|w| w.seq == seq) {
+        write.hash = None;
+    }
+}
+
+// `POE_LEAGUE` / `POE_REALM`: applied in memory for this run, never written to disk.
+#[derive(Debug, Default)]
+pub(crate) struct EnvOverrides {
+    league: Option<String>,
+    realm: Option<String>,
+}
+
+impl EnvOverrides {
+    pub(crate) fn from_env() -> Self {
+        let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+        EnvOverrides {
+            league: var("POE_LEAGUE"),
+            realm: var("POE_REALM"),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct ConfigFile {
+    path: PathBuf,
+    invalid: Option<String>,
+    overrides: EnvOverrides,
+    disk_league: String,
+    disk_realm: Option<String>,
+}
+
+impl ConfigFile {
+    pub(crate) fn new(path: PathBuf) -> Self {
+        ConfigFile {
+            path,
+            invalid: None,
+            overrides: EnvOverrides::default(),
+            disk_league: String::new(),
+            disk_realm: None,
+        }
+    }
+
+    pub(crate) fn with_overrides(mut self, overrides: EnvOverrides) -> Self {
+        self.overrides = overrides;
+        self
+    }
+
+    pub(crate) fn league_overridden(&self) -> bool {
+        self.overrides.league.is_some()
+    }
+
+    // Turns a config read from disk into the effective one, remembering the shadowed values.
+    pub(crate) fn apply_overrides(&mut self, config: &mut Config) {
+        if let Some(league) = &self.overrides.league {
+            self.disk_league = std::mem::replace(&mut config.league, league.clone());
+        }
+        if let Some(realm) = &self.overrides.realm {
+            self.disk_realm = config.realm.replace(realm.clone());
+        }
+    }
+
+    pub(crate) fn wrote_since(&self, seq: u64) -> bool {
+        own_write_seq(&self.path) != seq
+    }
+
+    // An override the user has since changed in-app is dropped, so their pick persists.
+    fn on_disk(&mut self, config: &Config) -> Config {
+        let mut disk = config.clone();
+        match &self.overrides.league {
+            Some(league) if *league == config.league => disk.league.clone_from(&self.disk_league),
+            Some(_) => self.overrides.league = None,
+            None => {}
+        }
+        match &self.overrides.realm {
+            Some(realm) if config.realm.as_ref() == Some(realm) => {
+                disk.realm.clone_from(&self.disk_realm);
+            }
+            Some(_) => self.overrides.realm = None,
+            None => {}
+        }
+        disk
+    }
+
+    pub(crate) fn invalid(&self) -> Option<&str> {
+        self.invalid.as_deref()
+    }
+
+    pub(crate) fn set_invalid(&mut self, error: Option<String>) {
+        self.invalid = error;
+    }
+
+    pub(crate) fn save_implicit(&mut self, config: &Config) -> anyhow::Result<bool> {
+        let disk = self.on_disk(config);
+        if self.invalid.is_some() {
+            return Ok(false);
+        }
+        if let Err(e) = Config::read_from(&self.path) {
+            let error = format!("{e:#}");
+            tracing::warn!(%error, "config.json is invalid; keeping the change in memory only");
+            self.invalid = Some(error);
+            forget_own_write(&self.path, own_write_seq(&self.path));
+            return Ok(false);
+        }
+        disk.save_to(&self.path)?;
+        Ok(true)
+    }
+
+    pub(crate) fn save_explicit(&mut self, config: &Config) -> anyhow::Result<Option<PathBuf>> {
+        let backup = self.on_disk(config).save_to(&self.path)?;
+        self.invalid = None;
+        Ok(backup)
+    }
+}
+
+fn backup_file(path: &Path) -> anyhow::Result<PathBuf> {
+    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    let prefix = format!(
+        "{}.bak",
+        path.file_name().unwrap_or_default().to_string_lossy()
+    );
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with(&prefix)
+                && std::fs::read(entry.path()).is_ok_and(|b| b == bytes)
+            {
+                return Ok(entry.path());
+            }
+        }
+    }
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    for n in 0..1000 {
+        let name = if n == 0 {
+            format!("{prefix}-{secs}")
+        } else {
+            format!("{prefix}-{secs}-{n}")
+        };
+        let candidate = path.with_file_name(name);
+        match write_private(&candidate, &bytes, true) {
+            Ok(()) => return Ok(candidate),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => {
+                let _ = std::fs::remove_file(&candidate);
+                return Err(e).with_context(|| format!("writing {}", candidate.display()));
+            }
+        }
+    }
+    anyhow::bail!("no free backup name next to {}", path.display())
+}
+
+fn write_private(path: &Path, bytes: &[u8], new: bool) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true);
+    if new {
+        opts.create_new(true);
+    } else {
+        opts.create(true).truncate(true);
+    }
+    // Owner-only: the file holds the POESESSID.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    let mut file = opts.open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
 }
 
 #[cfg(test)]
@@ -242,5 +518,268 @@ mod tests {
         assert_eq!(normalized(999, 50).cache_ttl_secs, DEFAULT_CACHE_TTL_SECS);
         assert_eq!(normalized(30, 0).filter_min_percent, 1);
         assert_eq!(normalized(30, 250).filter_min_percent, 100);
+    }
+
+    fn scratch_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "kingsmerchant-config-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create scratch dir");
+        dir
+    }
+
+    #[test]
+    fn missing_file_seeds_defaults() {
+        let dir = scratch_dir("missing");
+        let path = dir.join("config.json");
+        assert!(Config::read_from(&path)
+            .expect("missing is not an error")
+            .is_none());
+        let cfg = Config::load_from(&path).expect("missing → defaults");
+        assert_eq!(cfg.hotkey_quick, "Ctrl+C");
+        assert!(Config::read_from(&path).expect("seeded").is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn valid_file_is_loaded_and_backfilled() {
+        let dir = scratch_dir("valid");
+        let path = dir.join("config.json");
+        std::fs::write(&path, r#"{"poesessid":"abc","hotkey_quick":"F9"}"#).expect("write");
+        let cfg = Config::load_from(&path).expect("valid");
+        assert_eq!(cfg.poesessid.as_deref(), Some("abc"));
+        assert_eq!(cfg.hotkey_quick, "F9");
+        let on_disk = std::fs::read_to_string(&path).expect("read back");
+        assert!(on_disk.contains("trade_status"), "backfilled: {on_disk}");
+        assert!(backups(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn backups(dir: &Path) -> Vec<(String, String)> {
+        let mut found: Vec<_> = std::fs::read_dir(dir)
+            .expect("list dir")
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("config.json.bak")
+            })
+            .map(|e| {
+                (
+                    e.file_name().to_string_lossy().into_owned(),
+                    std::fs::read_to_string(e.path()).expect("read backup"),
+                )
+            })
+            .collect();
+        found.sort();
+        found
+    }
+
+    const BROKEN: &str = r#"{"poesessid":"0123456789abcdef0123456789abcdef","hotkey_quick":"F9",}"#;
+
+    #[test]
+    fn invalid_file_is_backed_up_and_never_overwritten() {
+        let dir = scratch_dir("invalid");
+        let path = dir.join("config.json");
+        std::fs::write(&path, BROKEN).expect("write");
+
+        assert!(Config::read_from(&path).is_err());
+        assert!(Config::load_from(&path).is_err());
+        assert_eq!(std::fs::read_to_string(&path).expect("original"), BROKEN);
+        let found = backups(&dir);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].0.starts_with("config.json.bak-"), "{found:?}");
+        assert_eq!(found[0].1, BROKEN);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn repeated_broken_startups_never_clobber_a_backup() {
+        let dir = scratch_dir("restarts");
+        let path = dir.join("config.json");
+        std::fs::write(dir.join("config.json.bak"), "legacy").expect("legacy backup");
+        std::fs::write(&path, BROKEN).expect("write");
+        assert!(Config::load_from(&path).is_err());
+        assert!(Config::load_from(&path).is_err());
+        assert_eq!(backups(&dir).len(), 2, "same bytes reuse the backup");
+
+        let second = r#"{"hotkey_quick":"F10""#;
+        std::fs::write(&path, second).expect("write");
+        assert!(Config::load_from(&path).is_err());
+        let found = backups(&dir);
+        let contents: Vec<&str> = found.iter().map(|(_, c)| c.as_str()).collect();
+        assert_eq!(found.len(), 3, "{found:?}");
+        assert!(contents.contains(&"legacy"));
+        assert!(contents.contains(&BROKEN));
+        assert!(contents.contains(&second));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_over_invalid_file_backs_it_up_first() {
+        let dir = scratch_dir("save-invalid");
+        let path = dir.join("config.json");
+        std::fs::write(&path, BROKEN).expect("write");
+        let bak = Config::default()
+            .save_to(&path)
+            .expect("save")
+            .expect("backup made");
+        assert_eq!(std::fs::read_to_string(bak).expect("backup"), BROKEN);
+        assert!(Config::read_from(&path).expect("now valid").is_some());
+
+        assert!(Config::default().save_to(&path).expect("save").is_none());
+        assert_eq!(backups(&dir).len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn implicit_save_is_blocked_while_invalid() {
+        let dir = scratch_dir("implicit");
+        let path = dir.join("config.json");
+        let moved = Config {
+            fixed_x: 777,
+            ..Config::default()
+        };
+
+        let mut file = ConfigFile::new(path.clone());
+        file.set_invalid(Some("startup parse error".to_string()));
+        assert!(!file.save_implicit(&moved).expect("skipped"));
+        assert!(!path.exists());
+
+        let mut file = ConfigFile::new(path.clone());
+        std::fs::write(&path, BROKEN).expect("write");
+        assert!(!file.save_implicit(&moved).expect("skipped"));
+        assert!(file.invalid().is_some(), "broken file on disk is detected");
+        assert_eq!(std::fs::read_to_string(&path).expect("untouched"), BROKEN);
+        assert!(backups(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn explicit_save_backs_up_and_clears_invalid() {
+        let dir = scratch_dir("explicit");
+        let path = dir.join("config.json");
+        std::fs::write(&path, BROKEN).expect("write");
+        let mut file = ConfigFile::new(path.clone());
+        file.set_invalid(Some("parse error".to_string()));
+
+        let bak = file
+            .save_explicit(&Config::default())
+            .expect("saved")
+            .expect("backup made");
+        assert_eq!(std::fs::read_to_string(bak).expect("backup"), BROKEN);
+        assert!(file.invalid().is_none());
+
+        let moved = Config {
+            fixed_x: 777,
+            ..Config::default()
+        };
+        assert!(file.save_implicit(&moved).expect("saved"));
+        let on_disk = Config::read_from(&path).expect("valid").expect("exists");
+        assert_eq!(on_disk.fixed_x, 777);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saved_config_and_backup_are_owner_only() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = scratch_dir("perms");
+        let path = dir.join("config.json");
+        std::fs::write(&path, BROKEN).expect("write");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+        let bak = Config::default()
+            .save_to(&path)
+            .expect("save")
+            .expect("backup made");
+        let mode = |p: &Path| std::fs::metadata(p).expect("stat").permissions().mode() & 0o777;
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(mode(&bak), 0o600);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn own_saves_are_recognised_by_content() {
+        let dir = scratch_dir("own-write");
+        let path = dir.join("config.json");
+        let mut file = ConfigFile::new(path.clone());
+        let before = own_write_seq(&path);
+        assert!(file.save_implicit(&Config::default()).expect("saved"));
+        assert!(file.wrote_since(before));
+        let seq = own_write_seq(&path);
+        assert!(!file.wrote_since(seq));
+
+        let ours = std::fs::read(&path).expect("read");
+        assert!(is_own_write(&path, &ours));
+        let external = r#"{"hotkey_quick":"F9"}"#;
+        std::fs::write(&path, external).expect("external edit");
+        assert!(!is_own_write(&path, external.as_bytes()));
+        assert!(!is_own_write(&dir.join("other.json"), &ours));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn overridden(dir: &Path) -> (PathBuf, ConfigFile, Config) {
+        let path = dir.join("config.json");
+        std::fs::write(&path, r#"{"league":"Disk League","league_pinned":true}"#).expect("write");
+        let mut file = ConfigFile::new(path.clone()).with_overrides(EnvOverrides {
+            league: Some("Env League".to_string()),
+            realm: Some("sony".to_string()),
+        });
+        let mut config = Config::read_from(&path).expect("valid").expect("exists");
+        file.apply_overrides(&mut config);
+        (path, file, config)
+    }
+
+    #[test]
+    fn env_overrides_are_never_persisted() {
+        let dir = scratch_dir("env-overrides");
+        let (path, mut file, mut config) = overridden(&dir);
+        assert_eq!(config.league, "Env League");
+        assert_eq!(config.realm.as_deref(), Some("sony"));
+
+        config.fixed_x = 777;
+        assert!(file.save_implicit(&config).expect("saved"));
+        file.save_explicit(&config).expect("saved");
+        let on_disk = Config::read_from(&path).expect("valid").expect("exists");
+        assert_eq!(on_disk.fixed_x, 777);
+        assert_eq!(on_disk.league, "Disk League");
+        assert_eq!(on_disk.realm, None);
+        assert_eq!(config.league, "Env League", "memory keeps the override");
+
+        let mut reloaded = on_disk;
+        file.apply_overrides(&mut reloaded);
+        assert_eq!(reloaded.league, "Env League");
+        assert_eq!(reloaded.realm.as_deref(), Some("sony"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn in_app_pick_replaces_the_env_override() {
+        let dir = scratch_dir("env-pick");
+        let (path, mut file, mut config) = overridden(&dir);
+        config.league = "Picked".to_string();
+        config.realm = None;
+        assert!(file.save_implicit(&config).expect("saved"));
+        let mut on_disk = Config::read_from(&path).expect("valid").expect("exists");
+        assert_eq!(on_disk.league, "Picked");
+        assert_eq!(on_disk.realm, None);
+        assert!(!file.league_overridden());
+        file.apply_overrides(&mut on_disk);
+        assert_eq!(on_disk.league, "Picked");
+        assert_eq!(on_disk.realm, None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn non_utf8_file_is_an_error_not_defaults() {
+        let dir = scratch_dir("binary");
+        let path = dir.join("config.json");
+        std::fs::write(&path, [0xff, 0xfe, 0x00]).expect("write");
+        assert!(Config::read_from(&path).is_err());
+        assert!(Config::load_from(&path).is_err());
+        assert_eq!(std::fs::read(&path).expect("original"), [0xff, 0xfe, 0x00]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,18 +1,21 @@
 //! OS-thread watchers feeding the UI: the global-hotkey watcher and the config hot-reload watcher.
 
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use platform::{HotkeyBindings, HotkeyControl};
 
-use crate::config::Config;
+use crate::config::{self, Config};
 use crate::model::{item_hash, normalize_item_text};
 use crate::{Hotkey, CLIPBOARD_TIMEOUT, POLL_INTERVAL};
 
 /// Debounce window for chat macros (swallows duplicate events from multiple event-kbd nodes).
 const MACRO_DEBOUNCE: Duration = Duration::from_millis(300);
+
+const CONFIG_DEBOUNCE: Duration = Duration::from_millis(200);
 
 /// A live handle to the running hotkey watcher: rebindable bindings + the POE2-focus gate.
 #[derive(Clone)]
@@ -76,6 +79,8 @@ pub fn spawn_hotkey_watcher(ctx: egui::Context, tx: Sender<Hotkey>) -> HotkeyHan
         {
             std::thread::spawn(platform::warm_up_injection);
         }
+        // Starts the XFixes owner watch now so the first press has a baseline.
+        let _ = platform::clipboard_generation();
         // The last item we showed, so we only accept a clipboard that actually changed.
         let last_seen = Arc::new(Mutex::new(platform::read_clipboard_text().unwrap_or(None)));
         // Debounce duplicate device-node echoes (slot 0 = F5, 1 = F2).
@@ -122,6 +127,8 @@ pub fn spawn_hotkey_watcher(ctx: egui::Context, tx: Sender<Hotkey>) -> HotkeyHan
                 }
                 // Price-check combo: focus check + clipboard poll run off-thread.
                 HotkeyEvent::QuickCopy => {
+                    // Taken on the press, before POE2 can copy, so a later owner change is this copy.
+                    let baseline = platform::clipboard_generation();
                     let (tx, ctx, last, require_focus, control) = (
                         tx.clone(),
                         ctx.clone(),
@@ -138,18 +145,19 @@ pub fn spawn_hotkey_watcher(ctx: egui::Context, tx: Sender<Hotkey>) -> HotkeyHan
                         // keyboard focus, so a synth Ctrl+C sent afterwards lands on the
                         // overlay instead of POE2. Only runs for hotkeys rebound off Ctrl+C;
                         // a Ctrl+C hotkey already copied via the user's own keypress.
-                        if control.snapshot().quick_needs_synthetic_copy() {
+                        let synthetic = control.snapshot().quick_needs_synthetic_copy();
+                        if synthetic {
                             if let Err(e) = platform::copy_item_under_cursor() {
                                 tracing::warn!(error = %format!("{e:#}"), "synthetic copy failed");
                             }
+                            let _ = tx.send(Hotkey::CopyStarted);
+                            ctx.request_repaint();
                         }
-                        // Pop the popup now (focus confirmed), before the clipboard poll.
-                        let _ = tx.send(Hotkey::CopyStarted);
-                        ctx.request_repaint();
+                        // With a native Ctrl+C, popping now steals focus before POE2 copies.
 
                         let prev = last.lock().expect("last_seen lock").clone();
                         let start = Instant::now();
-                        let outcome = if let Some(text) = wait_for_item(prev.as_deref()) {
+                        let outcome = if let Some(text) = wait_for_item(prev.as_deref(), baseline) {
                             tracing::info!(
                                 elapsed_ms = start.elapsed().as_millis(),
                                 hash = item_hash(&text),
@@ -167,6 +175,7 @@ pub fn spawn_hotkey_watcher(ctx: egui::Context, tx: Sender<Hotkey>) -> HotkeyHan
                 }
             }
         }
+        tracing::error!("hotkey event stream closed; global hotkeys are disabled until restart");
     });
 
     handle
@@ -186,12 +195,7 @@ pub fn spawn_config_watcher(ctx: egui::Context, tx: Sender<Hotkey>) {
     let file_name = path.file_name().map(std::ffi::OsStr::to_os_string);
 
     std::thread::spawn(move || {
-        // Coalesce the several events editors fire per save; seed the timer in the past.
-        let last = Mutex::new(
-            Instant::now()
-                .checked_sub(Duration::from_secs(1))
-                .unwrap_or_else(Instant::now),
-        );
+        let (events_tx, events) = channel();
         let handler = move |res: notify::Result<notify::Event>| {
             let Ok(event) = res else { return };
             // Only our file, and only content-changing events.
@@ -199,27 +203,13 @@ pub fn spawn_config_watcher(ctx: egui::Context, tx: Sender<Hotkey>) {
                 .paths
                 .iter()
                 .any(|p| p.file_name().map(std::ffi::OsStr::to_os_string) == file_name);
-            if !touches_config
-                || !matches!(
+            if touches_config
+                && matches!(
                     event.kind,
                     notify::EventKind::Modify(_) | notify::EventKind::Create(_)
                 )
             {
-                return;
-            }
-            {
-                let mut l = last.lock().expect("config-watch debounce lock");
-                if l.elapsed() < Duration::from_millis(200) {
-                    return;
-                }
-                *l = Instant::now();
-            }
-            // Let the writer finish flushing before we read.
-            std::thread::sleep(Duration::from_millis(60));
-            let config = Config::load_no_write();
-            tracing::info!("config.json changed → reloading");
-            if tx.send(Hotkey::ConfigReloaded(Box::new(config))).is_ok() {
-                ctx.request_repaint();
+                let _ = events_tx.send(());
             }
         };
         let mut watcher = match notify::recommended_watcher(handler) {
@@ -234,23 +224,72 @@ pub fn spawn_config_watcher(ctx: egui::Context, tx: Sender<Hotkey>) {
             return;
         }
         tracing::info!(dir = %dir.display(), "watching config.json for changes");
-        loop {
-            std::thread::park();
-        }
+        debounce_trailing(&events, CONFIG_DEBOUNCE, || {
+            if let Some(reload) = read_config_change(&path) {
+                if tx.send(Hotkey::ConfigReloaded(Box::new(reload))).is_ok() {
+                    ctx.request_repaint();
+                }
+            }
+        });
     });
 }
 
-/// Poll the clipboard until it holds a parseable POE2 item *different* from the
-/// last-shown one — i.e. POE2 actually copied the newly-hovered item. On timeout
-/// return `None` (→ retry hint) rather than the stale last item, so a failed copy
-/// never silently shows the previous item.
-fn wait_for_item(last_seen: Option<&str>) -> Option<String> {
+fn debounce_trailing(events: &Receiver<()>, quiet: Duration, mut fire: impl FnMut()) {
+    while events.recv().is_ok() {
+        while events.recv_timeout(quiet).is_ok() {}
+        fire();
+    }
+}
+
+// `None` when there is nothing to apply: the file vanished, or it holds our own last save.
+fn read_config_change(path: &Path) -> Option<(Result<Config, String>, u64)> {
+    let seq = config::own_write_seq(path);
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            tracing::warn!("config.json vanished; keeping current settings");
+            return None;
+        }
+        Err(e) => {
+            let error = format!("reading {}: {e}", path.display());
+            tracing::error!(%error, "config.json is unreadable; keeping current settings");
+            config::forget_own_write(path, seq);
+            return Some((Err(error), seq));
+        }
+    };
+    if config::is_own_write(path, &bytes) {
+        tracing::debug!("config.json change is our own save; not reloading");
+        return None;
+    }
+    config::forget_own_write(path, seq);
+    match Config::parse(path, &bytes) {
+        Ok(config) => {
+            tracing::info!("config.json changed → reloading");
+            Some((Ok(config), seq))
+        }
+        Err(e) => {
+            let error = format!("{e:#}");
+            tracing::error!(%error, "config.json is invalid; keeping current settings");
+            Some((Err(error), seq))
+        }
+    }
+}
+
+/// Poll the clipboard until it holds a parseable POE2 item that is a fresh copy:
+/// different text, or the same text re-copied (clipboard owner changed since `baseline`).
+/// On timeout return `None` (→ retry hint) so a failed copy never silently shows the old item.
+fn wait_for_item(last_seen: Option<&str>, baseline: Option<u64>) -> Option<String> {
     let deadline = Instant::now() + CLIPBOARD_TIMEOUT;
     let last = last_seen.map(normalize_item_text);
     loop {
+        // Generation before text: a recopy only counts once the read follows it.
+        let recopied = matches!(
+            (baseline, platform::clipboard_generation()),
+            (Some(base), Some(gen)) if gen > base
+        );
         if let Ok(Some(text)) = platform::read_clipboard_text() {
             if parser::parse_item(&text).is_ok()
-                && last.as_deref() != Some(normalize_item_text(&text).as_str())
+                && (recopied || last.as_deref() != Some(normalize_item_text(&text).as_str()))
             {
                 return Some(text);
             }
@@ -259,5 +298,150 @@ fn wait_for_item(last_seen: Option<&str>) -> Option<String> {
             return None;
         }
         std::thread::sleep(POLL_INTERVAL);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    #[test]
+    fn debounce_fires_once_after_the_last_event() {
+        let (tx, rx) = channel();
+        for _ in 0..5 {
+            tx.send(()).expect("send");
+        }
+        let sender = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            tx.send(()).expect("send");
+        });
+        let quiet = Duration::from_millis(100);
+        let start = Instant::now();
+        let mut fired = Vec::new();
+        debounce_trailing(&rx, quiet, || fired.push(start.elapsed()));
+        sender.join().expect("sender");
+        assert_eq!(fired.len(), 2, "one reload per burst: {fired:?}");
+        assert!(fired[0] >= quiet, "fires after the quiet period: {fired:?}");
+    }
+
+    #[test]
+    fn own_saves_are_skipped_and_external_edits_reloaded() {
+        let dir = std::env::temp_dir().join(format!("kingsmerchant-watch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let path = dir.join("config.json");
+        assert!(read_config_change(&path).is_none(), "missing file");
+
+        let mut file = config::ConfigFile::new(path.clone());
+        assert!(file.save_implicit(&Config::default()).expect("saved"));
+        assert!(read_config_change(&path).is_none(), "our own save");
+
+        std::fs::write(&path, r#"{"hotkey_quick":"F9"}"#).expect("external edit");
+        let (reloaded, seq) = read_config_change(&path).expect("external edit reloads");
+        assert_eq!(reloaded.expect("valid").hotkey_quick, "F9");
+        assert!(!file.wrote_since(seq));
+        assert!(file.save_implicit(&Config::default()).expect("saved"));
+        assert!(
+            file.wrote_since(seq),
+            "a save after the read makes it stale"
+        );
+
+        std::fs::write(&path, "{").expect("broken edit");
+        assert!(read_config_change(&path).expect("reported").0.is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn saved_config(name: &str) -> (PathBuf, config::ConfigFile, Vec<u8>) {
+        let dir =
+            std::env::temp_dir().join(format!("kingsmerchant-watch-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let path = dir.join("config.json");
+        let mut file = config::ConfigFile::new(path.clone());
+        assert!(file.save_implicit(&Config::default()).expect("saved"));
+        assert!(read_config_change(&path).is_none(), "our own save");
+        let saved = std::fs::read(&path).expect("read");
+        (path, file, saved)
+    }
+
+    fn remove_scratch(path: &Path) {
+        let _ = std::fs::remove_dir_all(path.parent().expect("scratch dir"));
+    }
+
+    #[test]
+    fn restoring_our_bytes_after_a_broken_edit_reloads() {
+        let (path, mut file, saved) = saved_config("break-restore");
+        std::fs::write(&path, "{").expect("broken edit");
+        let (broken, _) = read_config_change(&path).expect("reported");
+        file.set_invalid(broken.err());
+        assert!(!file.save_implicit(&Config::default()).expect("blocked"));
+
+        std::fs::write(&path, &saved).expect("restore");
+        let (restored, seq) = read_config_change(&path).expect("restore reloads");
+        assert!(!file.wrote_since(seq));
+        file.set_invalid(restored.err());
+        assert!(file.save_implicit(&Config::default()).expect("saved"));
+        assert!(read_config_change(&path).is_none(), "our own save again");
+        remove_scratch(&path);
+    }
+
+    #[test]
+    fn restoring_our_bytes_after_a_valid_edit_reloads() {
+        let (path, file, saved) = saved_config("edit-restore");
+        std::fs::write(&path, r#"{"hotkey_quick":"F9"}"#).expect("external edit");
+        let (edited, _) = read_config_change(&path).expect("edit reloads");
+        assert_eq!(edited.expect("valid").hotkey_quick, "F9");
+
+        std::fs::write(&path, &saved).expect("restore");
+        let (restored, seq) = read_config_change(&path).expect("restore reloads");
+        assert!(!file.wrote_since(seq));
+        assert_eq!(
+            restored.expect("valid").hotkey_quick,
+            Config::default().hotkey_quick
+        );
+        remove_scratch(&path);
+    }
+
+    #[test]
+    fn restoring_our_bytes_after_an_unreadable_file_reloads() {
+        let (path, _file, saved) = saved_config("unreadable-restore");
+        std::fs::remove_file(&path).expect("remove");
+        std::fs::create_dir(&path).expect("directory in its place");
+        assert!(read_config_change(&path).expect("reported").0.is_err());
+
+        std::fs::remove_dir(&path).expect("remove");
+        std::fs::write(&path, &saved).expect("restore");
+        assert!(read_config_change(&path).expect("reloads").0.is_ok());
+        remove_scratch(&path);
+    }
+
+    #[test]
+    fn restore_reloads_when_only_a_blocked_save_saw_the_broken_file() {
+        let (path, mut file, saved) = saved_config("blocked-save");
+        std::fs::write(&path, "{").expect("broken edit");
+        assert!(!file.save_implicit(&Config::default()).expect("blocked"));
+        std::fs::write(&path, &saved).expect("restore");
+        assert!(read_config_change(&path).expect("reloads").0.is_ok());
+        remove_scratch(&path);
+    }
+
+    #[test]
+    fn a_save_after_the_seq_was_sampled_is_still_ours() {
+        let (path, mut file, _) = saved_config("newer-save");
+        let sampled = config::own_write_seq(&path);
+        let moved = Config {
+            fixed_x: 777,
+            ..Config::default()
+        };
+        assert!(file.save_implicit(&moved).expect("saved"));
+        config::forget_own_write(&path, sampled);
+        assert!(file.wrote_since(sampled));
+        assert!(read_config_change(&path).is_none(), "newer save is ours");
+
+        config::forget_own_write(&path, config::own_write_seq(&path));
+        assert!(read_config_change(&path).is_some(), "current seq clears it");
+        remove_scratch(&path);
     }
 }

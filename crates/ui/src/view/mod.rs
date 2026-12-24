@@ -8,15 +8,19 @@ mod item_card;
 mod listings;
 mod settings;
 pub(crate) mod theme;
+mod toast;
 
 pub(crate) use actions::run_chat_macro;
+pub(crate) use item_card::retain_icons;
+
+use std::time::Instant;
 
 use egui::{Color32, RichText};
 use egui_phosphor::regular as ph;
 use trade_api::build_detailed_query;
 
 use crate::model::{Phase, PriceMode, View};
-use crate::{QuickModeApp, FILTER_DEBOUNCE};
+use crate::{CopyStatus, QuickModeApp, FILTER_DEBOUNCE};
 
 use item_card::item_card;
 use listings::show_results;
@@ -52,6 +56,7 @@ impl QuickModeApp {
             });
         });
         ui.add_space(4.0);
+        self.config_invalid_banner(ui);
 
         // View toggle (Item ⇄ Text); pricing is driven by Ctrl+C / the filters.
         ui.horizontal(|ui| {
@@ -66,8 +71,7 @@ impl QuickModeApp {
                     .button(format!("{} Read clipboard", ph::CLIPBOARD))
                     .clicked()
                 {
-                    self.read_clipboard();
-                    self.start_price_check(&ctx);
+                    self.read_clipboard(&ctx);
                 }
             });
         });
@@ -135,18 +139,26 @@ impl QuickModeApp {
         let mut open_trade: Option<String> = None;
         let mut teleport: Option<String> = None;
         match self.mode {
-            PriceMode::Exchange => self.exchange_content(ui, &ctx, &mut copied, &mut open_trade),
+            PriceMode::Exchange => {
+                if let Phase::Failed(e) = &self.phase {
+                    ui.colored_label(Color32::from_rgb(0xff, 0x6b, 0x6b), e);
+                } else {
+                    self.exchange_content(ui, &ctx, &mut copied, &mut open_trade);
+                }
+            }
             PriceMode::Item => {
                 // Filter panel; edits re-run the search after a debounce, "Apply now" is immediate.
                 {
                     ui.add_space(6.0);
                     let apply_now = self.filter_panel(ui);
+                    let due = self.filter_changed_at + FILTER_DEBOUNCE;
                     let debounced = self.filter_dirty
-                        && self.filter_changed_at.elapsed() >= FILTER_DEBOUNCE
+                        && Instant::now() >= due
                         && !matches!(self.phase, Phase::Loading);
                     if apply_now || debounced {
-                        self.filter_dirty = false;
                         self.rerun_query(&ctx);
+                    } else if self.filter_dirty {
+                        self.wake_at(&ctx, due);
                     }
                 }
                 ui.add_space(6.0);
@@ -174,7 +186,7 @@ impl QuickModeApp {
             }
         }
         if let Some(label) = copied {
-            self.copy_status = Some(label);
+            self.copy_status = Some(CopyStatus::Sent(label));
         }
         if let Some(url) = open_trade {
             match platform::open_url(&url) {
@@ -191,32 +203,51 @@ impl QuickModeApp {
             self.close_requested = true;
         }
 
-        if let Some(status) = &self.copy_status {
-            ui.add_space(4.0);
-            ui.colored_label(
-                Color32::from_rgb(0x4c, 0xd1, 0x37),
-                format!("{} Sent {status} to POE2", ph::CHECK_CIRCLE),
-            );
+        match &self.copy_status {
+            Some(CopyStatus::Sent(what)) => {
+                ui.add_space(4.0);
+                ui.colored_label(
+                    Color32::from_rgb(0x4c, 0xd1, 0x37),
+                    format!("{} Sent {what} to POE2", ph::CHECK_CIRCLE),
+                );
+            }
+            Some(CopyStatus::Failed(error)) => {
+                ui.add_space(4.0);
+                ui.colored_label(
+                    Color32::from_rgb(0xff, 0x6b, 0x6b),
+                    format!("{} {error}", ph::WARNING),
+                );
+            }
+            None => {}
         }
     }
 
-    /// Warn, above results, when the session is missing/expired so the listings
-    /// are anonymous — i.e. no hideout teleport, and the user should re-enter
-    /// their POESESSID. Silent when the session is valid.
+    /// Warn, above results, when they were fetched without a usable session, so
+    /// the listings are anonymous — i.e. no hideout teleport, and the user should
+    /// re-enter their POESESSID. Reflects the session at fetch time, not now.
     pub(crate) fn anonymous_results_banner(&self, ui: &mut egui::Ui) {
-        if !self.session_anonymous() {
+        let Some(reason) = self.results_anonymous else {
             return;
-        }
-        let reason = if self.config.poesessid.is_none() {
-            "not set"
-        } else {
-            "expired or invalid"
         };
         ui.colored_label(
             Color32::from_rgb(0xff, 0xc8, 0x4b),
             format!(
                 "{} Anonymous results — POESESSID {reason}. Hideout teleport \
                  unavailable; re-enter it in Settings.",
+                ph::WARNING
+            ),
+        );
+        ui.add_space(4.0);
+    }
+
+    fn config_invalid_banner(&self, ui: &mut egui::Ui) {
+        if self.config_file.invalid().is_none() {
+            return;
+        }
+        ui.colored_label(
+            Color32::from_rgb(0xff, 0xc8, 0x4b),
+            format!(
+                "{} config.json is invalid — changes aren't being saved. See Settings.",
                 ph::WARNING
             ),
         );
@@ -242,7 +273,7 @@ impl QuickModeApp {
             self.config.league.clone_from(&chosen);
             // An explicit pick pins the league (stops auto-resolve on restart).
             self.config.league_pinned = true;
-            if let Err(e) = self.config.save() {
+            if let Err(e) = self.config_file.save_implicit(&self.config) {
                 tracing::warn!(error = %e, "could not save config");
             }
             self.client.set_league(chosen);

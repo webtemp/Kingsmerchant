@@ -25,6 +25,11 @@ pub fn read_clipboard_text() -> anyhow::Result<Option<String>> {
     anyhow::bail!("platform-windows: read_clipboard_text not yet implemented")
 }
 
+/// Clipboard change counter (`GetClipboardSequenceNumber`); `None` until implemented.
+pub fn clipboard_generation() -> Option<u64> {
+    None
+}
+
 /// Read clipboard text intended for a paste (settings import).
 pub fn read_paste_text() -> anyhow::Result<Option<String>> {
     anyhow::bail!("platform-windows: read_paste_text not yet implemented")

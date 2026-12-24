@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use parser::parse_item;
@@ -176,7 +177,7 @@ async fn realm_is_appended_to_search_and_fetch_urls() {
         .ends_with("/api/trade2/search/Runes%20of%20Aldur?realm=poe2"));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn retries_through_a_429_then_succeeds() {
     let throttled = HttpResponse {
         status: 429,
@@ -382,4 +383,225 @@ async fn scout_price_returns_none_when_not_indexed() {
         .unwrap();
     assert!(result.is_none());
     assert_eq!(requests.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn definitions_fall_back_to_cache_when_rate_limited() {
+    let dir = std::env::temp_dir().join(format!("km-defs-cache-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let stats = include_str!("fixtures/api/data_stats.json");
+    let items = include_str!("fixtures/api/data_items.json");
+    let statics =
+        r#"{"result":[{"id":"Currency","entries":[{"id":"divine","text":"Divine Orb"}]}]}"#;
+    let empty = r#"{"result":[]}"#;
+    let limited = || HttpResponse {
+        status: 429,
+        headers: rate_headers(),
+        body: r#"{"error":{"code":3,"message":"Rate limit exceeded"}}"#.into(),
+    };
+
+    let (cold, _) = MockTransport::new(vec![limited()]);
+    assert!(
+        trade_api::fetch_definitions_cached(&cold, "https://x", &dir)
+            .await
+            .is_err()
+    );
+
+    let (warm, _) = MockTransport::new(vec![ok(stats), ok(items), ok(statics)]);
+    let fresh = trade_api::fetch_definitions_cached(&warm, "https://x", &dir)
+        .await
+        .unwrap();
+
+    let (offline, offline_reqs) = MockTransport::new(vec![limited()]);
+    let cached = trade_api::fetch_definitions_cached(&offline, "https://x", &dir)
+        .await
+        .unwrap();
+    assert_eq!(offline_reqs.lock().unwrap().len(), 1);
+    assert_eq!(cached.0.len(), fresh.0.len());
+    assert_eq!(cached.1.base_count(), fresh.1.base_count());
+    assert_eq!(cached.2.len(), 1);
+
+    let (hollow, _) = MockTransport::new(vec![ok(empty), ok(empty), ok(empty)]);
+    let kept = trade_api::fetch_definitions_cached(&hollow, "https://x", &dir)
+        .await
+        .unwrap();
+    assert_eq!(kept.0.len(), fresh.0.len());
+    assert_eq!(kept.1.base_count(), fresh.1.base_count());
+    assert_eq!(kept.2.len(), 1);
+    assert!(std::fs::read_to_string(dir.join("static.json"))
+        .unwrap()
+        .contains("Divine Orb"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn validate_session_treats_cloudflare_challenge_as_unknown() {
+    let challenge = HttpResponse {
+        status: 403,
+        headers: vec![("cf-mitigated".into(), "challenge".into())],
+        body: "<html><title>Just a moment...</title></html>".into(),
+    };
+    let (transport, _requests) = MockTransport::new(vec![challenge]);
+    let client = client_with(transport);
+    client.set_poesessid(Some("0123456789abcdef0123456789abcdef".to_string()));
+    assert!(matches!(
+        client.validate_session().await,
+        SessionStatus::Unknown(_)
+    ));
+}
+
+#[tokio::test]
+async fn validate_session_holds_off_during_a_cloudflare_cooldown() {
+    let challenge = HttpResponse {
+        status: 403,
+        headers: vec![("cf-mitigated".into(), "challenge".into())],
+        body: "<html><title>Just a moment...</title></html>".into(),
+    };
+    let (transport, requests) = MockTransport::new(vec![challenge]);
+    let client = client_with(transport);
+    client.set_poesessid(Some("0123456789abcdef0123456789abcdef".to_string()));
+    let req = trade_api::build_search_query(
+        &parse_item(RARE_RING).unwrap(),
+        client.stats(),
+        client.items(),
+        QueryOptions::default(),
+    );
+    assert!(client.search(&req).await.is_err());
+    assert!(matches!(
+        client.validate_session().await,
+        SessionStatus::Unknown(_)
+    ));
+    assert_eq!(requests.lock().unwrap().len(), 1);
+}
+
+fn search_request(client: &TradeClient<MockTransport>) -> trade_api::SearchRequest {
+    trade_api::build_search_query(
+        &parse_item(RARE_RING).unwrap(),
+        client.stats(),
+        client.items(),
+        QueryOptions::default(),
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn validate_session_challenge_starts_the_cloudflare_cooldown() {
+    let challenge = HttpResponse {
+        status: 403,
+        headers: vec![("cf-mitigated".into(), "challenge".into())],
+        body: "<html><title>Just a moment...</title></html>".into(),
+    };
+    let (transport, requests) =
+        MockTransport::new(vec![challenge, ok(r#"{"id":"q","result":[],"total":0}"#)]);
+    let client = client_with(transport);
+    client.set_poesessid(Some("0123456789abcdef0123456789abcdef".to_string()));
+    let start = tokio::time::Instant::now();
+
+    assert!(matches!(
+        client.validate_session().await,
+        SessionStatus::Unknown(_)
+    ));
+    assert_eq!(client.retry_in(), Some(Duration::from_secs(30)));
+
+    client.search(&search_request(&client)).await.unwrap();
+    assert_eq!(start.elapsed(), Duration::from_secs(30));
+    assert_eq!(requests.lock().unwrap().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn validate_session_honours_a_429_on_the_profile_endpoint() {
+    let throttled = HttpResponse {
+        status: 429,
+        headers: vec![("Retry-After".into(), "120".into())],
+        body: String::new(),
+    };
+    let (transport, requests) = MockTransport::new(vec![throttled]);
+    let client = client_with(transport);
+    client.set_poesessid(Some("0123456789abcdef0123456789abcdef".to_string()));
+
+    assert!(matches!(
+        client.validate_session().await,
+        SessionStatus::Unknown(_)
+    ));
+    assert_eq!(client.retry_in(), Some(Duration::from_mins(2)));
+    assert!(matches!(
+        client.validate_session().await,
+        SessionStatus::Unknown(_)
+    ));
+    assert_eq!(requests.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn scout_cache_is_per_league() {
+    let leagues = include_str!("fixtures/api/scout_leagues.json");
+    let currency = include_str!("fixtures/api/scout_currency.json");
+    let (transport, requests) =
+        MockTransport::new(vec![ok(leagues), ok(currency), ok(leagues), ok(currency)]);
+    let client = client_with(transport);
+    client.set_league("Runes of Aldur");
+
+    let first = client
+        .scout_price("preserved-cranium", "Preserved Cranium")
+        .await
+        .unwrap()
+        .unwrap();
+    client.set_league("Standard");
+    let second = client
+        .scout_price("preserved-cranium", "Preserved Cranium")
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(first.divine_price, Some(327.0));
+    assert_eq!(second.divine_price, Some(425.5));
+    let reqs = requests.lock().unwrap();
+    assert_eq!(reqs.len(), 4);
+    assert!(reqs[3].url.contains("/Leagues/Standard/Currencies/"));
+}
+
+struct StallingLeagues(MockTransport);
+
+#[async_trait]
+impl HttpTransport for StallingLeagues {
+    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse, Error> {
+        if request.url.ends_with("/poe2/Leagues") {
+            self.0.requests.lock().unwrap().push(request);
+            return std::future::pending().await;
+        }
+        self.0.execute(request).await
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn stalled_divine_rate_does_not_block_the_price() {
+    let currency = include_str!("fixtures/api/scout_currency.json");
+    let (mock, requests) = MockTransport::new(vec![ok(currency), ok(currency)]);
+    let (stats, items) = defs();
+    let client = TradeClient::new(
+        StallingLeagues(mock),
+        ClientConfig::new("Mirage"),
+        stats,
+        items,
+        CurrencyDefinitions::default(),
+    );
+
+    let price = client
+        .scout_price("preserved-cranium", "Preserved Cranium")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(price.exalted, 654.0);
+    assert_eq!(price.divine_price, None);
+
+    client
+        .scout_price("other-orb", "Other Orb")
+        .await
+        .unwrap()
+        .unwrap();
+    let reqs = requests.lock().unwrap();
+    let league_hits = reqs
+        .iter()
+        .filter(|r| r.url.ends_with("/poe2/Leagues"))
+        .count();
+    assert_eq!(league_hits, 1);
+    assert_eq!(reqs.len(), 3);
 }

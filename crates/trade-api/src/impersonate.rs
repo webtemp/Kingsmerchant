@@ -68,7 +68,7 @@ impl<T: HttpTransport> ImpersonateTransport<T> {
 impl<T: HttpTransport> HttpTransport for ImpersonateTransport<T> {
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse, Error> {
         let settings = ImpersonateSettings::snapshot(&self.settings);
-        if !settings.enabled {
+        if !settings.enabled || !is_poe_host(&request.url) {
             return self.inner.execute(request).await;
         }
 
@@ -107,10 +107,14 @@ impl<T: HttpTransport> HttpTransport for ImpersonateTransport<T> {
                 .body(body);
         }
 
-        let response = builder
-            .send()
-            .await
-            .map_err(|e| Error::Transport(format!("impersonated request failed: {e}")))?;
+        let response = builder.send().await.map_err(|e| {
+            let msg = format!("impersonated request failed: {e}");
+            if e.is_connect() {
+                Error::Connect(msg)
+            } else {
+                Error::Transport(msg)
+            }
+        })?;
         let status = response.status().as_u16();
         let headers = response
             .headers()
@@ -131,5 +135,70 @@ impl<T: HttpTransport> HttpTransport for ImpersonateTransport<T> {
             headers,
             body,
         })
+    }
+}
+
+fn is_poe_host(url: &str) -> bool {
+    reqwest::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+        .is_some_and(|h| h == "pathofexile.com" || h.ends_with(".pathofexile.com"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+
+    struct Recorder(Mutex<Vec<HttpRequest>>);
+
+    #[async_trait]
+    impl HttpTransport for Recorder {
+        async fn execute(&self, request: HttpRequest) -> Result<HttpResponse, Error> {
+            self.0.lock().unwrap().push(request);
+            Ok(HttpResponse {
+                status: 200,
+                headers: Vec::new(),
+                body: String::new(),
+            })
+        }
+    }
+
+    #[test]
+    fn only_pathofexile_hosts_are_impersonated() {
+        assert!(is_poe_host(
+            "https://www.pathofexile.com/api/trade2/search/X"
+        ));
+        assert!(is_poe_host("https://pathofexile.com/api/profile"));
+        assert!(!is_poe_host("https://api.poe2scout.com/poe2/Leagues"));
+        assert!(!is_poe_host("https://www.poeprices.info/api?l=X"));
+        assert!(!is_poe_host("https://pathofexile.com.evil.example/"));
+        assert!(!is_poe_host("not a url"));
+    }
+
+    #[tokio::test]
+    async fn third_party_hosts_skip_the_bypass_and_its_cookie() {
+        let settings = Arc::new(RwLock::new(ImpersonateSettings {
+            enabled: true,
+            cf_clearance: Some("secret".to_string()),
+        }));
+        let transport =
+            ImpersonateTransport::new(Recorder(Mutex::new(Vec::new())), settings).unwrap();
+        transport
+            .execute(HttpRequest {
+                method: Method::Get,
+                url: "https://api.poe2scout.com/poe2/Leagues".to_string(),
+                headers: Vec::new(),
+                body: None,
+            })
+            .await
+            .unwrap();
+        let seen = transport.inner.0.lock().unwrap();
+        assert_eq!(seen.len(), 1);
+        assert!(seen[0]
+            .headers
+            .iter()
+            .all(|(_, v)| !v.contains("cf_clearance")));
     }
 }

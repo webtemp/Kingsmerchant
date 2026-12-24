@@ -18,9 +18,11 @@ use parser::Item;
 use std::sync::RwLock;
 
 use trade_api::{
-    fetch_definitions, fetch_leagues, ClientConfig, ImpersonateSettings, ImpersonateTransport,
-    League, PriceEstimate, ReqwestTransport, TradeClient,
+    fetch_definitions_cached, fetch_leagues, ClientConfig, ImpersonateSettings,
+    ImpersonateTransport, League, PriceEstimate, ReqwestTransport, TradeClient,
 };
+
+use query::TaskSlot;
 
 use model::{
     item_hash, EquipmentRow, ExchangePhase, FilterTab, MinFilter, MiscToggle, Msg, Phase,
@@ -68,8 +70,15 @@ pub enum Hotkey {
     Macro2,
     OpenSettings,
     Quit,
-    /// Boxed: largest variant and rare.
-    ConfigReloaded(Box<Config>),
+    /// Boxed: largest and rare. `Err` = config.json doesn't parse; `u64` = own-write seq at read.
+    ConfigReloaded(Box<(Result<Config, String>, u64)>),
+}
+
+/// What the footer reports about the last chat/teleport action.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum CopyStatus {
+    Sent(String),
+    Failed(String),
 }
 
 /// Which rebindable hotkey the settings panel is currently recording.
@@ -115,11 +124,18 @@ pub struct QuickModeApp {
     filter_changed_at: Instant,
     estimate: Option<PriceEstimate>,
     estimate_loading: bool,
+    /// Bumped per new item or league, so a filter re-query doesn't orphan the estimate.
+    estimate_gen: u64,
+    estimate_league: String,
+    item_task: TaskSlot,
+    scout_task: TaskSlot,
+    exchange_task: TaskSlot,
+    estimate_task: TaskSlot,
     phase: Phase,
     tx: Sender<(u64, Msg)>,
     rx: Receiver<(u64, Msg)>,
     hotkey_rx: Receiver<Hotkey>,
-    copy_status: Option<String>,
+    copy_status: Option<CopyStatus>,
     hint: Option<String>,
     pop_requested: bool,
     close_requested: bool,
@@ -142,12 +158,19 @@ pub struct QuickModeApp {
     settings_close_requested: bool,
     quit_requested: bool,
     settings_note: Option<String>,
+    config_file: config::ConfigFile,
     /// Which hotkey row is capturing a keypress; `None` = not recording.
     recording_hotkey: Option<HotkeySlot>,
     hotkeys: HotkeyHandle,
     session_status: SessionCheck,
     /// When the POESESSID field last changed, for debouncing; `None` when nothing pending.
     session_check_at: Option<Instant>,
+    /// Bumped on each POESESSID change so a verdict for an older value is dropped.
+    session_gen: u64,
+    /// Soonest pending [`wake_at`](Self::wake_at) deadline.
+    next_wake: Option<Instant>,
+    /// Why the loaded results were fetched anonymously; `None` = with a usable session.
+    results_anonymous: Option<&'static str>,
     /// When the session was last validated against the server; drives the
     /// automatic startup + periodic re-check so an expired cookie is noticed.
     last_session_check: Option<Instant>,
@@ -155,6 +178,7 @@ pub struct QuickModeApp {
     mode: PriceMode,
     scout_phase: ScoutPhase,
     exchange_phase: ExchangePhase,
+    exchange_gen: u64,
     /// The `data/static` exchange id of the loaded stackable (the `want`).
     exchange_want_id: String,
     /// Currency exchange prices are shown in (the `have`); default Exalted.
@@ -176,6 +200,7 @@ impl QuickModeApp {
     ) -> Self {
         let (tx, rx) = channel();
         let theme = view::theme::Theme::from_config(&config.theme);
+        let estimate_league = config.league.clone();
         QuickModeApp {
             rt,
             client,
@@ -210,6 +235,12 @@ impl QuickModeApp {
             filter_changed_at: Instant::now(),
             estimate: None,
             estimate_loading: false,
+            estimate_gen: 0,
+            estimate_league,
+            item_task: TaskSlot::default(),
+            scout_task: TaskSlot::default(),
+            exchange_task: TaskSlot::default(),
+            estimate_task: TaskSlot::default(),
             phase: Phase::Idle,
             tx,
             rx,
@@ -229,14 +260,19 @@ impl QuickModeApp {
             settings_close_requested: false,
             quit_requested: false,
             settings_note: None,
+            config_file: config::ConfigFile::new(Config::path()),
             recording_hotkey: None,
             hotkeys,
             session_status: SessionCheck::Idle,
             session_check_at: None,
+            session_gen: 0,
+            next_wake: None,
+            results_anonymous: None,
             last_session_check: None,
             mode: PriceMode::Item,
             scout_phase: ScoutPhase::Idle,
             exchange_phase: ExchangePhase::Idle,
+            exchange_gen: 0,
             exchange_want_id: String::new(),
             pay_currency: "exalted".to_string(),
         }
@@ -297,7 +333,7 @@ impl QuickModeApp {
         }
         // Apply to the running watcher first so the rebind is live even if the write fails.
         self.hotkeys.apply_config(&self.config);
-        if let Err(e) = self.config.save() {
+        if let Err(e) = self.config_file.save_implicit(&self.config) {
             tracing::warn!(error = %e, "could not save hotkey");
             self.settings_note = Some(format!("Could not save: {e}"));
         } else {
@@ -336,16 +372,35 @@ impl QuickModeApp {
         self.config.position_mode = "fixed".to_string();
         self.config.fixed_x = x;
         self.config.fixed_y = y;
-        if let Err(e) = self.config.save() {
+        if let Err(e) = self.config_file.save_implicit(&self.config) {
             tracing::warn!(error = %e, "could not save dragged popup position");
         }
     }
 
-    fn read_clipboard(&mut self) {
-        match platform::read_clipboard_text() {
+    fn read_clipboard(&mut self, ctx: &egui::Context) {
+        let (tx, ctx, gen) = (self.tx.clone(), ctx.clone(), self.query_gen);
+        self.rt.spawn_blocking(move || {
+            let read = platform::read_clipboard_text().map_err(|e| e.to_string());
+            if tx.send((gen, Msg::ClipboardRead(read))).is_ok() {
+                ctx.request_repaint();
+            }
+        });
+    }
+
+    fn apply_clipboard_read(
+        &mut self,
+        gen: u64,
+        read: Result<Option<String>, String>,
+        ctx: &egui::Context,
+    ) {
+        if gen != self.query_gen {
+            return;
+        }
+        match read {
             Ok(Some(text)) => {
                 self.item_text = text;
                 self.view = View::Item;
+                self.start_price_check(ctx);
             }
             Ok(None) => self.phase = Phase::Failed("Clipboard is empty.".to_string()),
             Err(e) => self.phase = Phase::Failed(format!("Clipboard read failed: {e}")),
@@ -358,8 +413,8 @@ impl QuickModeApp {
     /// stamps `last_session_check`.
     fn maybe_check_session(&mut self, ctx: &egui::Context) {
         const REVALIDATE: Duration = Duration::from_mins(10);
-        // No session → nothing to validate; the anonymous results banner covers it.
-        if self.config.poesessid.is_none() {
+        // Only a well-formed value is sent; validating the rest would overwrite Malformed with Invalid.
+        if !session_validatable(self.config.poesessid.as_deref()) {
             return;
         }
         // Don't add traffic while we're in a rate-limit / Cloudflare cooldown.
@@ -378,6 +433,65 @@ impl QuickModeApp {
         }
     }
 
+    pub(crate) fn session_edited(&mut self, ctx: &egui::Context) {
+        self.session_gen = self.session_gen.wrapping_add(1);
+        self.session_check_at = None;
+        let sid = self.config.poesessid.as_deref().unwrap_or_default();
+        self.session_status = match trade_api::poesessid_format(sid) {
+            trade_api::SessionIdFormat::Empty => SessionCheck::Idle,
+            trade_api::SessionIdFormat::Malformed => SessionCheck::Malformed,
+            trade_api::SessionIdFormat::WellFormed => {
+                let now = Instant::now();
+                self.session_check_at = Some(now);
+                self.wake_at(ctx, now + POESESSID_DEBOUNCE);
+                SessionCheck::Checking
+            }
+        };
+    }
+
+    fn fire_debounced_session_check(&mut self, ctx: &egui::Context) {
+        let Some(at) = self.session_check_at else {
+            return;
+        };
+        let due = at + POESESSID_DEBOUNCE;
+        if Instant::now() >= due {
+            self.session_check_at = None;
+            self.spawn_session_check(ctx);
+        } else {
+            self.wake_at(ctx, due);
+        }
+    }
+
+    // A one-shot timer: `request_repaint_after` would re-ping the overlay every frame.
+    pub(crate) fn wake_at(&mut self, ctx: &egui::Context, at: Instant) {
+        let now = Instant::now();
+        if !should_arm_wake(self.next_wake, now, at) {
+            return;
+        }
+        self.next_wake = Some(at);
+        let ctx = ctx.clone();
+        self.rt.spawn(async move {
+            tokio::time::sleep_until(at.into()).await;
+            ctx.request_repaint();
+        });
+    }
+
+    fn cached_results_usable(&self) -> bool {
+        if matches!(self.phase, Phase::Failed(_)) {
+            return false;
+        }
+        match self.mode {
+            PriceMode::Item => matches!(self.phase, Phase::Done(_) | Phase::Loading),
+            PriceMode::Exchange => {
+                matches!(self.scout_phase, ScoutPhase::Done(_) | ScoutPhase::Loading)
+                    || matches!(
+                        self.exchange_phase,
+                        ExchangePhase::Done(_) | ExchangePhase::Loading
+                    )
+            }
+        }
+    }
+
     /// Push the current Cloudflare-bypass config into the shared transport state
     /// so a Settings change (toggle / cf_clearance) takes effect immediately.
     pub(crate) fn push_impersonate_settings(&self) {
@@ -387,14 +501,20 @@ impl QuickModeApp {
         }
     }
 
-    /// Whether price-check results are anonymous (no usable session), so the
-    /// teleport features are unavailable and a banner should warn the user.
-    pub(crate) fn session_anonymous(&self) -> bool {
-        self.config.poesessid.is_none() || matches!(self.session_status, SessionCheck::Invalid)
+    /// Why a query fired now would be anonymous (no usable session), if it would.
+    pub(crate) fn session_anonymity(&self) -> Option<&'static str> {
+        anonymous_reason(self.config.poesessid.as_deref(), &self.session_status)
+    }
+
+    fn tick_rate_limit(&mut self, ctx: &egui::Context) {
+        if let Some(at) = rate_limit_wake(Instant::now(), self.client.retry_in()) {
+            self.wake_at(ctx, at);
+        }
     }
 
     /// Drain the hotkey + price-check channels. Side-effect only; safe to call every frame.
     pub fn pump(&mut self, ctx: &egui::Context) {
+        self.fire_debounced_session_check(ctx);
         self.maybe_check_session(ctx);
         while let Ok(event) = self.hotkey_rx.try_recv() {
             match event {
@@ -405,6 +525,7 @@ impl QuickModeApp {
                 }
                 Hotkey::Item { text } => {
                     self.hint = None;
+                    self.copy_status = None;
                     self.awaiting_copy = false;
                     // Always re-show the popup; only the API call is de-duped.
                     self.pop_requested = true;
@@ -412,7 +533,8 @@ impl QuickModeApp {
                     if self.last_query_hash == Some(hash) {
                         // Same item → keep cached results; refresh only if stale (TTL 0 = always stale).
                         let ttl = Duration::from_secs(u64::from(self.config.cache_ttl_secs));
-                        let stale = self.last_query_at.is_none_or(|t| t.elapsed() >= ttl);
+                        let stale = !self.cached_results_usable()
+                            || self.last_query_at.is_none_or(|t| t.elapsed() >= ttl);
                         if stale {
                             tracing::info!("same item, cache stale → refreshing");
                             self.rerun_query(ctx);
@@ -420,7 +542,6 @@ impl QuickModeApp {
                             tracing::info!("same item, cache fresh → re-showing cached results");
                         }
                     } else {
-                        self.last_query_hash = Some(hash);
                         self.item_text = text;
                         self.view = View::Item;
                         self.start_price_check(ctx);
@@ -428,6 +549,7 @@ impl QuickModeApp {
                 }
                 Hotkey::Missed => {
                     self.awaiting_copy = false;
+                    self.pop_requested = true;
                     self.hint = Some(
                         "No item copied — nudge the mouse over the item, then press \
                          Ctrl+C again. (POE2 skips the copy when the cursor is still.)"
@@ -475,13 +597,22 @@ impl QuickModeApp {
                                 .and_then(|e| e.item.get("icon"))
                                 .and_then(|v| v.as_str())
                                 .map(str::to_string);
+                            let keep: Vec<&str> = pc
+                                .listings
+                                .iter()
+                                .filter_map(|e| e.item.get("icon").and_then(|v| v.as_str()))
+                                .collect();
+                            view::retain_icons(ctx, &keep);
                             Phase::Done(pc)
                         }
-                        Err(e) => Phase::Failed(e),
+                        Err(e) => {
+                            view::retain_icons(ctx, &[]);
+                            Phase::Failed(e)
+                        }
                     };
                 }
                 Msg::Estimate(result) => {
-                    if !fresh {
+                    if gen != self.estimate_gen {
                         continue;
                     }
                     self.estimate_loading = false;
@@ -499,23 +630,27 @@ impl QuickModeApp {
                             if price.icon_url.is_some() {
                                 self.icon_url.clone_from(&price.icon_url);
                             }
+                            let keep: Vec<&str> = price.icon_url.as_deref().into_iter().collect();
+                            view::retain_icons(ctx, &keep);
                             ScoutPhase::Done(price)
                         }
                         // No poe2scout data → fall back to the official exchange.
                         Ok(None) => {
                             tracing::info!("poe2scout had no data; falling back to exchange");
+                            view::retain_icons(ctx, &[]);
                             self.spawn_exchange_query(ctx);
                             ScoutPhase::NotFound
                         }
                         Err(e) => {
                             tracing::warn!(error = %e, "poe2scout price failed; falling back to exchange");
+                            view::retain_icons(ctx, &[]);
                             self.spawn_exchange_query(ctx);
                             ScoutPhase::Failed(e)
                         }
                     };
                 }
                 Msg::Exchange(result) => {
-                    if !fresh {
+                    if gen != self.exchange_gen {
                         continue;
                     }
                     self.exchange_phase = match *result {
@@ -528,11 +663,15 @@ impl QuickModeApp {
                     // re-opening it with the error; a success stays hidden.
                     if let Err(e) = result {
                         tracing::warn!(error = %e, "hideout teleport failed");
-                        self.copy_status = Some(format!("teleport failed: {e}"));
+                        self.copy_status =
+                            Some(CopyStatus::Failed(format!("Teleport failed: {e}")));
                         self.pop_requested = true;
                     }
                 }
                 Msg::SessionChecked(status) => {
+                    if gen != self.session_gen {
+                        continue;
+                    }
                     self.session_status = match status {
                         trade_api::SessionStatus::Valid { account } => SessionCheck::Valid(account),
                         trade_api::SessionStatus::Invalid => SessionCheck::Invalid,
@@ -542,9 +681,12 @@ impl QuickModeApp {
                         }
                     };
                 }
+                Msg::ClipboardRead(read) => self.apply_clipboard_read(gen, read, ctx),
+                Msg::SessionPaste(text) => self.apply_session_paste(gen, &text, ctx),
             }
         }
 
+        self.tick_rate_limit(ctx);
         self.update_tray();
     }
 
@@ -553,29 +695,48 @@ impl QuickModeApp {
         let Some(tray) = self.tray.as_mut() else {
             return;
         };
-        let state = if let Some(wait) = self.client.retry_in() {
-            let secs = (wait.as_millis() as u64).div_ceil(1000);
-            platform::TrayState::RateLimited(secs)
-        } else if let Phase::Failed(e) = &self.phase {
-            let short = e.lines().next().unwrap_or(e).to_string();
-            platform::TrayState::Error(short)
-        } else {
-            platform::TrayState::Listening
-        };
-        tray.set_state(state);
+        let error = active_error(
+            self.mode,
+            &self.phase,
+            &self.scout_phase,
+            &self.exchange_phase,
+        );
+        tray.set_state(tray_state(self.client.retry_in(), error));
     }
 
     /// Apply the live-reloadable fields of a config reloaded from disk (realm needs a restart).
-    fn apply_reloaded_config(&mut self, new: Config, ctx: &egui::Context) {
+    fn apply_reloaded_config(
+        &mut self,
+        (new, seq): (Result<Config, String>, u64),
+        ctx: &egui::Context,
+    ) {
+        // We saved after the watcher read the file, so its snapshot is stale.
+        if self.config_file.wrote_since(seq) {
+            tracing::debug!("dropping a config reload superseded by our own save");
+            return;
+        }
+        let mut new = match new {
+            Ok(new) => new,
+            Err(error) => {
+                self.config_file.set_invalid(Some(error));
+                return;
+            }
+        };
+        self.config_file.set_invalid(None);
+        self.config_file.apply_overrides(&mut new);
         let league_changed = new.league != self.config.league;
         let restart_needed = new.realm != self.config.realm;
         if league_changed {
             self.client.set_league(new.league.clone());
         }
-        if new.poesessid != self.config.poesessid {
+        let session_changed = new.poesessid != self.config.poesessid;
+        if session_changed {
             self.client.set_poesessid(new.poesessid.clone());
         }
         self.config = new;
+        if session_changed {
+            self.session_edited(ctx);
+        }
         self.theme = view::theme::Theme::from_config(&self.config.theme);
         self.hotkeys.apply_config(&self.config);
         self.push_impersonate_settings();
@@ -586,6 +747,57 @@ impl QuickModeApp {
         tracing::info!(league_changed, restart_needed, "applied reloaded config");
         if league_changed {
             self.rerun_query(ctx);
+        }
+    }
+}
+
+/// Longest gap between repaints while a rate-limit countdown is on screen.
+const RATE_LIMIT_TICK: Duration = Duration::from_secs(1);
+
+fn rate_limit_wake(now: Instant, wait: Option<Duration>) -> Option<Instant> {
+    wait.map(|w| now + w.min(RATE_LIMIT_TICK))
+}
+
+fn should_arm_wake(pending: Option<Instant>, now: Instant, at: Instant) -> bool {
+    at > now && !pending.is_some_and(|w| w > now && w <= at)
+}
+
+fn tray_state(wait: Option<Duration>, error: Option<&str>) -> platform::TrayState {
+    if let Some(wait) = wait {
+        platform::TrayState::RateLimited((wait.as_millis() as u64).div_ceil(1000))
+    } else if let Some(e) = error {
+        platform::TrayState::Error(e.lines().next().unwrap_or(e).to_string())
+    } else {
+        platform::TrayState::Listening
+    }
+}
+
+fn active_error<'a>(
+    mode: PriceMode,
+    phase: &'a Phase,
+    scout: &'a ScoutPhase,
+    exchange: &'a ExchangePhase,
+) -> Option<&'a str> {
+    match (mode, phase, scout, exchange) {
+        (_, Phase::Failed(e), ..) => Some(e),
+        (PriceMode::Item, ..) | (PriceMode::Exchange, _, ScoutPhase::Done(_), _) => None,
+        (PriceMode::Exchange, _, _, ExchangePhase::Failed(e))
+        | (PriceMode::Exchange, _, ScoutPhase::Failed(e), ExchangePhase::Idle) => Some(e),
+        _ => None,
+    }
+}
+
+fn session_validatable(poesessid: Option<&str>) -> bool {
+    trade_api::poesessid_format(poesessid.unwrap_or_default())
+        == trade_api::SessionIdFormat::WellFormed
+}
+
+fn anonymous_reason(poesessid: Option<&str>, status: &SessionCheck) -> Option<&'static str> {
+    match trade_api::poesessid_format(poesessid.unwrap_or_default()) {
+        trade_api::SessionIdFormat::Empty => Some("not set"),
+        trade_api::SessionIdFormat::Malformed => Some("malformed"),
+        trade_api::SessionIdFormat::WellFormed => {
+            matches!(status, SessionCheck::Invalid).then_some("expired or invalid")
         }
     }
 }
@@ -662,17 +874,15 @@ pub fn build_app(
     tray: Option<platform::TrayHandle>,
     hotkeys: HotkeyHandle,
 ) -> anyhow::Result<QuickModeApp> {
-    let mut config = Config::load();
-    let mut league_explicit = config.league_pinned;
-    if let Ok(league) = std::env::var("POE_LEAGUE") {
-        if !league.is_empty() {
-            config.league = league;
-            league_explicit = true;
-        }
-    }
-    if let Ok(realm) = std::env::var("POE_REALM") {
-        config.realm = Some(realm);
-    }
+    let (mut config, config_error) = match Config::load() {
+        Ok(config) => (config, None),
+        Err(e) => (Config::default(), Some(format!("{e:#}"))),
+    };
+    let mut config_file =
+        config::ConfigFile::new(Config::path()).with_overrides(config::EnvOverrides::from_env());
+    config_file.set_invalid(config_error);
+    config_file.apply_overrides(&mut config);
+    let league_explicit = config.league_pinned || config_file.league_overridden();
 
     let rt = tokio::runtime::Runtime::new()?;
     // The default rustls transport, wrapped so the Chrome-emulation bypass can be
@@ -687,9 +897,12 @@ pub fn build_app(
     )?;
     tracing::info!("fetching trade definitions…");
     let (stats, items, currencies) = rt
-        .block_on(fetch_definitions(&transport, BASE_URL))
+        .block_on(fetch_definitions_cached(
+            &transport,
+            BASE_URL,
+            &Config::definitions_cache_dir(),
+        ))
         .map_err(|e| anyhow::anyhow!("loading definitions: {e}"))?;
-    // A leagues failure is only fatal when we need the list to auto-resolve (below).
     let leagues = rt
         .block_on(fetch_leagues(&transport, BASE_URL))
         .unwrap_or_else(|e| {
@@ -703,15 +916,14 @@ pub fn build_app(
             Some(def) => {
                 config.league = def;
                 // Persist so disk matches memory (else a hot-reload reads the stale value).
-                if let Err(e) = config.save() {
+                if let Err(e) = config_file.save_implicit(&config) {
                     tracing::warn!(error = %e, "could not persist resolved league");
                 }
             }
-            None if config.league.is_empty() => anyhow::bail!(
-                "could not determine the current trade league: the trade site \
-                 returned no leagues and none is saved. Retry when online, or \
-                 set POE_LEAGUE."
-            ),
+            None if config.league.is_empty() => {
+                tracing::warn!("no leagues fetched and none saved; falling back to Standard");
+                config.league = "Standard".to_string();
+            }
             None => {}
         }
     }
@@ -733,7 +945,7 @@ pub fn build_app(
     ));
     client.set_poesessid(config.poesessid.clone());
 
-    Ok(QuickModeApp::new(
+    let mut app = QuickModeApp::new(
         rt,
         client,
         config,
@@ -742,13 +954,24 @@ pub fn build_app(
         tray,
         hotkeys,
         impersonate_settings,
-    ))
+    );
+    app.config_file = config_file;
+    Ok(app)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{is_hardcore_league, resolve_auto_league, resolve_log_filter};
+    use std::time::{Duration, Instant};
+
+    use super::{
+        active_error, anonymous_reason, is_hardcore_league, rate_limit_wake, resolve_auto_league,
+        resolve_log_filter, session_validatable, should_arm_wake, tray_state, RATE_LIMIT_TICK,
+    };
+    use crate::model::{ExchangePhase, Phase, PriceMode, ScoutPhase, SessionCheck};
+    use platform::TrayState;
     use trade_api::League;
+
+    const GOOD_SID: &str = "0123456789abcdef0123456789abcdef";
 
     fn league(id: &str) -> League {
         League {
@@ -805,5 +1028,155 @@ mod tests {
             "dev directive raises our crates: {dev}"
         );
         assert!(!dev.contains("error"));
+    }
+
+    #[test]
+    fn rate_limit_wake_is_capped_at_one_tick() {
+        let now = Instant::now();
+        assert_eq!(rate_limit_wake(now, None), None);
+        assert_eq!(
+            rate_limit_wake(now, Some(Duration::from_millis(300))),
+            Some(now + Duration::from_millis(300))
+        );
+        assert_eq!(
+            rate_limit_wake(now, Some(Duration::from_secs(45))),
+            Some(now + RATE_LIMIT_TICK)
+        );
+    }
+
+    #[test]
+    fn countdown_arms_one_timer_per_tick_and_never_spins() {
+        let start = Instant::now();
+        let deadline = start + Duration::from_millis(3500);
+        let mut pending = None;
+        let mut armed = Vec::new();
+        for frame in 0..2000u32 {
+            let now = start + Duration::from_millis(u64::from(frame) * 2);
+            if let Some(at) = rate_limit_wake(now, deadline.checked_duration_since(now)) {
+                if should_arm_wake(pending, now, at) {
+                    pending = Some(at);
+                    armed.push(at);
+                }
+            }
+        }
+        assert!(armed.len() <= 5, "timers piled up: {}", armed.len());
+        assert!(armed.windows(2).all(|w| w[0] < w[1]), "wakes must advance");
+        assert_eq!(armed.last().copied(), Some(deadline));
+    }
+
+    #[test]
+    fn wake_is_skipped_when_an_earlier_one_is_pending() {
+        let now = Instant::now();
+        let soon = now + Duration::from_millis(200);
+        let later = now + Duration::from_secs(2);
+        assert!(!should_arm_wake(Some(soon), now, later));
+        assert!(!should_arm_wake(Some(soon), now, soon));
+        assert!(should_arm_wake(Some(later), now, soon));
+        assert!(should_arm_wake(
+            Some(now),
+            now + Duration::from_secs(1),
+            later
+        ));
+        assert!(should_arm_wake(None, now, later));
+        assert!(!should_arm_wake(None, now, now));
+    }
+
+    #[test]
+    fn tray_prefers_rate_limit_then_error_then_listening() {
+        let err = Some("boom\nsecond line");
+        assert_eq!(
+            tray_state(Some(Duration::from_millis(1200)), err),
+            TrayState::RateLimited(2)
+        );
+        assert_eq!(tray_state(None, err), TrayState::Error("boom".to_string()));
+        assert_eq!(tray_state(None, None), TrayState::Listening);
+    }
+
+    #[test]
+    fn tray_error_follows_the_active_mode() {
+        let error = |mode, phase: &Phase, scout: &ScoutPhase, ex: &ExchangePhase| {
+            active_error(mode, phase, scout, ex).map(str::to_string)
+        };
+        let item_failed = Phase::Failed("item search failed".to_string());
+        let item = |phase: &Phase| {
+            error(
+                PriceMode::Item,
+                phase,
+                &ScoutPhase::Idle,
+                &ExchangePhase::Idle,
+            )
+        };
+        assert_eq!(item(&item_failed).as_deref(), Some("item search failed"));
+        assert_eq!(item(&Phase::Loading), None);
+
+        let exchange = |scout: &ScoutPhase, ex: &ExchangePhase| {
+            error(PriceMode::Exchange, &Phase::Idle, scout, ex)
+        };
+        let ex_failed = ExchangePhase::Failed("exchange down".to_string());
+        let scout_failed = ScoutPhase::Failed("scout down".to_string());
+        assert_eq!(
+            exchange(&ScoutPhase::NotFound, &ex_failed).as_deref(),
+            Some("exchange down")
+        );
+        assert_eq!(
+            exchange(&scout_failed, &ex_failed).as_deref(),
+            Some("exchange down")
+        );
+        assert_eq!(
+            exchange(&scout_failed, &ExchangePhase::Idle).as_deref(),
+            Some("scout down")
+        );
+        assert_eq!(exchange(&scout_failed, &ExchangePhase::Loading), None);
+        assert_eq!(exchange(&ScoutPhase::Loading, &ExchangePhase::Idle), None);
+
+        assert_eq!(
+            error(
+                PriceMode::Exchange,
+                &item_failed,
+                &ScoutPhase::Loading,
+                &ExchangePhase::Idle
+            )
+            .as_deref(),
+            Some("item search failed"),
+            "the popup shows this error in exchange mode, so the tray does too"
+        );
+    }
+
+    #[test]
+    fn only_well_formed_session_ids_are_validated() {
+        assert!(session_validatable(Some(GOOD_SID)));
+        assert!(session_validatable(Some(&format!(" {GOOD_SID}\n"))));
+        assert!(!session_validatable(Some("deadbeef")));
+        assert!(!session_validatable(Some("")));
+        assert!(!session_validatable(None));
+    }
+
+    #[test]
+    fn anonymous_reason_tracks_the_session_used() {
+        assert_eq!(anonymous_reason(None, &SessionCheck::Idle), Some("not set"));
+        assert_eq!(
+            anonymous_reason(Some("  "), &SessionCheck::Idle),
+            Some("not set")
+        );
+        assert_eq!(
+            anonymous_reason(Some("deadbeef"), &SessionCheck::Malformed),
+            Some("malformed")
+        );
+        assert_eq!(
+            anonymous_reason(Some("deadbeef"), &SessionCheck::Invalid),
+            Some("malformed")
+        );
+        assert_eq!(
+            anonymous_reason(Some(GOOD_SID), &SessionCheck::Invalid),
+            Some("expired or invalid")
+        );
+        for ok in [
+            SessionCheck::Idle,
+            SessionCheck::Checking,
+            SessionCheck::Valid(None),
+            SessionCheck::Unknown,
+        ] {
+            assert_eq!(anonymous_reason(Some(GOOD_SID), &ok), None);
+        }
     }
 }

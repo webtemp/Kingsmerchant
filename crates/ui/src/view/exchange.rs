@@ -33,7 +33,10 @@ impl QuickModeApp {
         open_trade: &mut Option<String>,
     ) {
         match &self.scout_phase {
-            ScoutPhase::Idle | ScoutPhase::Loading => {
+            ScoutPhase::Idle => {
+                ui.label(RichText::new("Waiting for an item…").weak().italics());
+            }
+            ScoutPhase::Loading => {
                 ui.horizontal(|ui| {
                     ui.spinner();
                     ui.label("checking poe2scout economy…");

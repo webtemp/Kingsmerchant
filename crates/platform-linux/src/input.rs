@@ -1,18 +1,52 @@
-//! Global hotkey detection by reading evdev keyboards (`/dev/input/by-id/*-event-kbd`)
+//! Global hotkey detection by reading evdev keyboards (`/dev/input/event*`)
 //! directly, since KDE Plasma 6 Wayland has no usable global-shortcut path for an
 //! XWayland overlay. Requires the user to be in the `input` group. One blocking
 //! reader thread per keyboard.
 
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
+use std::io;
+use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, RwLock};
+use std::sync::mpsc::{self, Receiver, SendError, Sender};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::thread;
+use std::time::{Duration, Instant};
 
-use evdev::{Device, InputEventKind, Key};
+use evdev::raw_stream::RawDevice;
+use evdev::{AttributeSetRef, InputEvent, InputEventKind, Key, Synchronization};
+use nix::poll::{poll, PollFd, PollFlags};
 use tracing::{debug, warn};
 
-const KBD_DIR: &str = "/dev/input/by-id";
+const BY_ID_DIR: &str = "/dev/input/by-id";
 const KBD_SUFFIX: &str = "-event-kbd";
+const INPUT_DIR: &str = "/dev/input";
+const SYSFS_INPUT: &str = "/sys/class/input";
+// Must match the uinput device name in inject.rs, or we'd read our own injected keys.
+const OWN_VIRTUAL_KBD: &str = "kingsmerchant-virtual-kbd";
+const RESCAN_INTERVAL: Duration = Duration::from_secs(2);
+const BACKOFF_START: Duration = Duration::from_secs(2);
+const BACKOFF_MAX: Duration = Duration::from_mins(5);
+const EARLY_EXIT: Duration = Duration::from_secs(5);
+const HELD_RECHECK: Duration = Duration::from_secs(1);
+
+const L_CTRL: u8 = 1;
+const R_CTRL: u8 = 1 << 1;
+const L_ALT: u8 = 1 << 2;
+const R_ALT: u8 = 1 << 3;
+const L_SHIFT: u8 = 1 << 4;
+const R_SHIFT: u8 = 1 << 5;
+const CTRL: u8 = L_CTRL | R_CTRL;
+const ALT: u8 = L_ALT | R_ALT;
+const SHIFT: u8 = L_SHIFT | R_SHIFT;
+const MODIFIER_KEYS: [(Key, u8); 6] = [
+    (Key::KEY_LEFTCTRL, L_CTRL),
+    (Key::KEY_RIGHTCTRL, R_CTRL),
+    (Key::KEY_LEFTALT, L_ALT),
+    (Key::KEY_RIGHTALT, R_ALT),
+    (Key::KEY_LEFTSHIFT, L_SHIFT),
+    (Key::KEY_RIGHTSHIFT, R_SHIFT),
+];
 
 /// A recognized global hotkey press.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -275,55 +309,280 @@ impl HotkeyControl {
 }
 
 /// Start watching every connected keyboard for the hotkeys. Returns a receiver
-/// yielding a [`HotkeyEvent`] per matching press; reader threads are detached.
+/// yielding a [`HotkeyEvent`] per matching press; a detached supervisor thread
+/// keeps rescanning, so keyboards that are absent or unopenable now (KVM switch,
+/// slow enumeration, unplug/re-enumerate) are picked up as soon as they appear.
 pub fn watch_hotkeys(control: &HotkeyControl) -> anyhow::Result<Receiver<HotkeyEvent>> {
-    let devices = keyboard_paths()?;
-    if devices.is_empty() {
-        anyhow::bail!(
-            "no keyboards found under {KBD_DIR} (expected *{KBD_SUFFIX}); \
-             is the session XWayland-capable and are you in the `input` group?"
+    let (tx, rx) = mpsc::channel();
+    let mut supervisor = Supervisor::new(tx, control.bindings.clone());
+    let devices = keyboard_paths().unwrap_or_else(|err| {
+        warn!(%err, "could not list {INPUT_DIR}");
+        Vec::new()
+    });
+    let found = devices.len();
+    let opened = supervisor.scan(devices);
+    if opened > 0 {
+        debug!(keyboards = opened, "watching for hotkeys");
+    } else if found == 0 {
+        warn!("no keyboards under {INPUT_DIR} yet; hotkeys start working once one appears");
+    } else {
+        warn!(
+            found,
+            "could not open any keyboard; still retrying (permission errors mean you must be in the `input` group)"
         );
     }
+    thread::Builder::new()
+        .name("evdev:supervisor".into())
+        .spawn(move || supervisor.run())?;
+    Ok(rx)
+}
 
-    let (tx, rx) = mpsc::channel();
-    let mut opened = 0;
-    for path in devices {
-        match Device::open(&path) {
-            Ok(device) => {
-                let tx = tx.clone();
-                let bindings = control.bindings.clone();
-                let label = path.display().to_string();
-                thread::Builder::new()
-                    .name(format!("evdev:{label}"))
-                    .spawn(move || reader_loop(device, label, tx, &bindings))?;
-                opened += 1;
-            }
-            Err(err) => {
-                warn!(device = %path.display(), %err, "could not open keyboard");
+struct ModState {
+    tx: Sender<HotkeyEvent>,
+    held: HashMap<u64, u8>,
+    published: (bool, bool),
+}
+
+impl ModState {
+    fn new(tx: Sender<HotkeyEvent>) -> Self {
+        ModState {
+            tx,
+            held: HashMap::new(),
+            published: (false, false),
+        }
+    }
+
+    fn merged(&self) -> u8 {
+        self.held.values().fold(0, |acc, mask| acc | mask)
+    }
+
+    fn set(&mut self, reader: u64, mask: u8) -> Result<(), SendError<HotkeyEvent>> {
+        if mask == 0 {
+            self.held.remove(&reader);
+        } else {
+            self.held.insert(reader, mask);
+        }
+        let merged = self.merged();
+        let now = (merged & CTRL != 0, merged & ALT != 0);
+        if now == self.published {
+            return Ok(());
+        }
+        self.published = now;
+        self.tx.send(HotkeyEvent::Modifiers {
+            ctrl: now.0,
+            alt: now.1,
+        })
+    }
+}
+
+#[derive(Default)]
+struct Readers {
+    open: HashSet<PathBuf>,
+    exits: Vec<Exit>,
+}
+
+struct Exit {
+    node: PathBuf,
+    label: String,
+    early: bool,
+    error: Option<io::Error>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Backoff {
+    retry_at: Instant,
+    delay: Duration,
+}
+
+struct Supervisor {
+    tx: Sender<HotkeyEvent>,
+    bindings: Arc<RwLock<HotkeyBindings>>,
+    mods: Arc<Mutex<ModState>>,
+    readers: Arc<Mutex<Readers>>,
+    failed: HashMap<PathBuf, Backoff>,
+    next_id: u64,
+}
+
+impl Supervisor {
+    fn new(tx: Sender<HotkeyEvent>, bindings: Arc<RwLock<HotkeyBindings>>) -> Self {
+        Supervisor {
+            mods: Arc::new(Mutex::new(ModState::new(tx.clone()))),
+            tx,
+            bindings,
+            readers: Arc::default(),
+            failed: HashMap::new(),
+            next_id: 0,
+        }
+    }
+
+    fn run(mut self) {
+        loop {
+            thread::sleep(RESCAN_INTERVAL);
+            match keyboard_paths() {
+                Ok(paths) => {
+                    self.scan(paths);
+                }
+                Err(err) => debug!(%err, "keyboard rescan failed"),
             }
         }
     }
 
-    if opened == 0 {
-        anyhow::bail!(
-            "found keyboard device nodes but could not open any \
-             (are you in the `input` group?)"
-        );
+    fn scan(&mut self, paths: Vec<PathBuf>) -> usize {
+        let now = Instant::now();
+        self.reap(now);
+        let mut seen = HashSet::new();
+        let mut opened = 0;
+        for path in paths {
+            let Ok(node) = path.canonicalize() else {
+                continue;
+            };
+            if !seen.insert(node.clone()) || lock(&self.readers).open.contains(&node) {
+                continue;
+            }
+            if self.failed.get(&node).is_some_and(|b| now < b.retry_at) {
+                continue;
+            }
+            match self.spawn_reader(&path, &node) {
+                Ok(()) => opened += 1,
+                Err(err) => {
+                    if !self.fail(node, now) {
+                        debug!(device = %path.display(), %err, "keyboard still unopenable");
+                    } else if is_permission_denied(&err) {
+                        warn!(device = %path.display(), %err, "permission denied opening keyboard; add your user to the `input` group and re-login");
+                    } else {
+                        warn!(device = %path.display(), %err, "could not open keyboard");
+                    }
+                }
+            }
+        }
+        self.failed.retain(|node, _| seen.contains(node));
+        if opened > 0 {
+            debug!(keyboards = opened, "opened keyboards");
+        }
+        opened
     }
-    debug!(keyboards = opened, "watching for hotkeys");
-    Ok(rx)
+
+    fn reap(&mut self, now: Instant) {
+        let exits = std::mem::take(&mut lock(&self.readers).exits);
+        for exit in exits {
+            let Some(err) = exit.error else {
+                self.failed.remove(&exit.node);
+                continue;
+            };
+            if !exit.early {
+                self.failed.remove(&exit.node);
+                warn!(device = %exit.label, %err, "keyboard read ended");
+            } else if self.fail(exit.node, now) {
+                warn!(device = %exit.label, %err, "keyboard read failed right after opening; backing off");
+            } else {
+                debug!(device = %exit.label, %err, "keyboard read failed again");
+            }
+        }
+    }
+
+    fn fail(&mut self, node: PathBuf, now: Instant) -> bool {
+        match self.failed.entry(node) {
+            Entry::Occupied(mut entry) => {
+                let backoff = entry.get_mut();
+                backoff.delay = (backoff.delay * 2).min(BACKOFF_MAX);
+                backoff.retry_at = now + backoff.delay;
+                false
+            }
+            Entry::Vacant(entry) => {
+                entry.insert(Backoff {
+                    retry_at: now + BACKOFF_START,
+                    delay: BACKOFF_START,
+                });
+                true
+            }
+        }
+    }
+
+    fn spawn_reader(&mut self, path: &Path, node: &Path) -> anyhow::Result<()> {
+        let mut device = RawDevice::open(path)?;
+        self.next_id += 1;
+        let label = path.display().to_string();
+        let mut reader = Reader::new(
+            self.next_id,
+            self.tx.clone(),
+            self.bindings.clone(),
+            self.mods.clone(),
+        );
+        lock(&self.readers).open.insert(node.to_path_buf());
+        let guard = ReaderGuard {
+            readers: self.readers.clone(),
+            mods: self.mods.clone(),
+            id: self.next_id,
+            node: node.to_path_buf(),
+            label: label.clone(),
+            opened: Instant::now(),
+            error: None,
+        };
+        thread::Builder::new()
+            .name(format!("evdev:{label}"))
+            .spawn(move || {
+                let mut guard = guard;
+                if let Err(Stop::Read(err)) = reader_loop(&mut device, &mut reader) {
+                    guard.error = Some(err);
+                }
+            })?;
+        Ok(())
+    }
 }
 
-/// Enumerate keyboard event devices via the stable `by-id` symlinks.
+struct ReaderGuard {
+    readers: Arc<Mutex<Readers>>,
+    mods: Arc<Mutex<ModState>>,
+    id: u64,
+    node: PathBuf,
+    label: String,
+    opened: Instant,
+    error: Option<io::Error>,
+}
+
+impl Drop for ReaderGuard {
+    fn drop(&mut self) {
+        let _ = lock(&self.mods).set(self.id, 0);
+        let mut readers = lock(&self.readers);
+        readers.open.remove(&self.node);
+        readers.exits.push(Exit {
+            node: std::mem::take(&mut self.node),
+            label: std::mem::take(&mut self.label),
+            early: self.opened.elapsed() < EARLY_EXIT,
+            error: self.error.take(),
+        });
+    }
+}
+
+fn is_permission_denied(err: &anyhow::Error) -> bool {
+    err.downcast_ref::<io::Error>()
+        .is_some_and(|e| e.kind() == io::ErrorKind::PermissionDenied)
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// `by-id` `*-event-kbd` links first (nicer labels), then keyboard-like `event*` nodes.
 fn keyboard_paths() -> anyhow::Result<Vec<PathBuf>> {
-    let dir = Path::new(KBD_DIR);
+    let mut paths = list_dir(BY_ID_DIR, |name| name.ends_with(KBD_SUFFIX))?;
+    paths.extend(list_dir(INPUT_DIR, |name| {
+        name.starts_with("event")
+            && sysfs_attr(name, "capabilities/key").is_some_and(|caps| caps_are_keyboard(&caps))
+    })?);
+    paths.retain(|path| !is_own_device(path));
+    Ok(paths)
+}
+
+fn list_dir(dir: &str, keep: impl Fn(&str) -> bool) -> anyhow::Result<Vec<PathBuf>> {
+    let dir = Path::new(dir);
     if !dir.exists() {
         return Ok(Vec::new());
     }
     let mut paths = Vec::new();
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
-        if entry.file_name().to_string_lossy().ends_with(KBD_SUFFIX) {
+        if keep(&entry.file_name().to_string_lossy()) {
             paths.push(entry.path());
         }
     }
@@ -331,69 +590,175 @@ fn keyboard_paths() -> anyhow::Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
-/// Blocking read loop for one keyboard; tracks modifier state and emits a hotkey
-/// on a matching press, reading `bindings` afresh so live rebinds apply.
-#[allow(clippy::needless_pass_by_value)]
-fn reader_loop(
-    mut device: Device,
-    label: String,
+fn sysfs_attr(event: &str, attr: &str) -> Option<String> {
+    std::fs::read_to_string(Path::new(SYSFS_INPUT).join(event).join("device").join(attr)).ok()
+}
+
+fn caps_are_keyboard(caps: &str) -> bool {
+    let bits = usize::BITS as usize;
+    let words: Vec<usize> = caps
+        .split_whitespace()
+        .rev()
+        .map(|word| usize::from_str_radix(word, 16).unwrap_or(0))
+        .collect();
+    let has = |key: Key| {
+        let bit = usize::from(key.code());
+        words
+            .get(bit / bits)
+            .is_some_and(|word| word >> (bit % bits) & 1 == 1)
+    };
+    has(Key::KEY_LEFTCTRL) && ('a'..='z').filter_map(ascii_key).all(has)
+}
+
+fn is_own_device(path: &Path) -> bool {
+    path.canonicalize()
+        .ok()
+        .as_deref()
+        .and_then(Path::file_name)
+        .and_then(|event| sysfs_attr(&event.to_string_lossy(), "name"))
+        .is_some_and(|name| name.trim() == OWN_VIRTUAL_KBD)
+}
+
+fn modifier_bit(key: Key) -> u8 {
+    MODIFIER_KEYS
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map_or(0, |(_, bit)| *bit)
+}
+
+fn modifier_mask(keys: &AttributeSetRef<Key>) -> u8 {
+    MODIFIER_KEYS
+        .iter()
+        .filter(|(k, _)| keys.contains(*k))
+        .fold(0, |mask, (_, bit)| mask | bit)
+}
+
+fn key_mask(device: &RawDevice) -> Option<u8> {
+    device.get_key_state().ok().map(|keys| modifier_mask(&keys))
+}
+
+fn readable(device: &RawDevice, timeout: Duration) -> bool {
+    let ms = i32::try_from(timeout.as_millis()).unwrap_or(i32::MAX);
+    let mut fds = [PollFd::new(device.as_raw_fd(), PollFlags::POLLIN)];
+    poll(&mut fds, ms) != Ok(0)
+}
+
+enum Stop {
+    Closed,
+    Read(io::Error),
+}
+
+impl From<SendError<HotkeyEvent>> for Stop {
+    fn from(_: SendError<HotkeyEvent>) -> Self {
+        Stop::Closed
+    }
+}
+
+struct Reader {
+    id: u64,
     tx: Sender<HotkeyEvent>,
-    bindings: &RwLock<HotkeyBindings>,
-) {
-    let mut ctrl = false;
-    let mut alt = false;
-    let mut shift = false;
-    loop {
-        let events = match device.fetch_events() {
-            Ok(events) => events,
-            Err(err) => {
-                warn!(device = %label, %err, "keyboard read ended");
-                return;
-            }
-        };
+    bindings: Arc<RwLock<HotkeyBindings>>,
+    mods: Arc<Mutex<ModState>>,
+    mask: u8,
+    dropping: bool,
+}
+
+impl Reader {
+    fn new(
+        id: u64,
+        tx: Sender<HotkeyEvent>,
+        bindings: Arc<RwLock<HotkeyBindings>>,
+        mods: Arc<Mutex<ModState>>,
+    ) -> Self {
+        Reader {
+            id,
+            tx,
+            bindings,
+            mods,
+            mask: 0,
+            dropping: false,
+        }
+    }
+
+    fn set_mask(&mut self, mask: u8) -> Result<(), Stop> {
+        if mask != self.mask {
+            self.mask = mask;
+            lock(&self.mods).set(self.id, mask)?;
+        }
+        Ok(())
+    }
+
+    fn handle_batch(
+        &mut self,
+        events: &[InputEvent],
+        mut resync: impl FnMut() -> Option<u8>,
+    ) -> Result<(), Stop> {
+        let mut stale = false;
         for event in events {
-            let InputEventKind::Key(key) = event.kind() else {
-                continue;
-            };
-            // value: 0 = release, 1 = press, 2 = autorepeat.
-            let pressed = event.value() != 0;
-            match key {
-                Key::KEY_LEFTCTRL | Key::KEY_RIGHTCTRL if ctrl != pressed => {
-                    ctrl = pressed;
-                    if tx.send(HotkeyEvent::Modifiers { ctrl, alt }).is_err() {
-                        return;
+            match event.kind() {
+                InputEventKind::Synchronization(Synchronization::SYN_DROPPED) => {
+                    // EVIOCGKEY flushes queued key events, so the rest of this batch predates it.
+                    self.dropping = true;
+                    stale = true;
+                    if let Some(mask) = resync() {
+                        self.set_mask(mask)?;
                     }
                 }
-                Key::KEY_LEFTALT | Key::KEY_RIGHTALT if alt != pressed => {
-                    alt = pressed;
-                    if tx.send(HotkeyEvent::Modifiers { ctrl, alt }).is_err() {
-                        return;
-                    }
+                InputEventKind::Synchronization(Synchronization::SYN_REPORT) if self.dropping => {
+                    self.dropping = false;
                 }
-                Key::KEY_LEFTSHIFT | Key::KEY_RIGHTSHIFT => shift = pressed,
+                _ if self.dropping || stale => {}
+                InputEventKind::Key(key) => self.key(key, event.value())?,
                 _ => {}
             }
-            // Alt+Tab also dismisses the overlay; detected globally on press.
-            if event.value() == 1
-                && alt
-                && key == Key::KEY_TAB
-                && tx.send(HotkeyEvent::Close).is_err()
-            {
-                return;
-            }
-            // Action bindings fire on the initial press only (not autorepeat).
-            if event.value() == 1 {
-                let matched = bindings
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .event_for(key, ctrl, alt, shift);
-                if let Some(hotkey) = matched {
-                    if tx.send(hotkey).is_err() {
-                        return;
-                    }
-                }
-            }
         }
+        Ok(())
+    }
+
+    fn key(&mut self, key: Key, value: i32) -> Result<(), Stop> {
+        let bit = modifier_bit(key);
+        if bit != 0 {
+            self.set_mask(if value == 0 {
+                self.mask & !bit
+            } else {
+                self.mask | bit
+            })?;
+        }
+        // value: 0 = release, 1 = press, 2 = autorepeat; actions fire on the initial press only.
+        if value != 1 {
+            return Ok(());
+        }
+        let merged = lock(&self.mods).merged();
+        let (ctrl, alt, shift) = (merged & CTRL != 0, merged & ALT != 0, merged & SHIFT != 0);
+        if alt && key == Key::KEY_TAB {
+            self.tx.send(HotkeyEvent::Close)?;
+        }
+        let matched = self
+            .bindings
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .event_for(key, ctrl, alt, shift);
+        if let Some(hotkey) = matched {
+            self.tx.send(hotkey)?;
+        }
+        Ok(())
+    }
+}
+
+fn reader_loop(device: &mut RawDevice, reader: &mut Reader) -> Result<(), Stop> {
+    reader.set_mask(key_mask(device).unwrap_or(0))?;
+    let mut batch = Vec::new();
+    loop {
+        // A grabbed device (keyd, input-remapper) never delivers the release; re-query while held.
+        if reader.mask != 0 && !readable(device, HELD_RECHECK) {
+            if let Some(mask) = key_mask(device) {
+                reader.set_mask(mask)?;
+            }
+            continue;
+        }
+        batch.extend(device.fetch_events().map_err(Stop::Read)?);
+        reader.handle_batch(&batch, || key_mask(device))?;
+        batch.clear();
     }
 }
 
@@ -537,5 +902,283 @@ mod tests {
             HotkeyBindings::from_strings("Ctrl+Alt+C", "F5", "F2", "Escape", "Ctrl+Alt+S")
                 .quick_needs_synthetic_copy()
         );
+    }
+
+    #[test]
+    fn scan_dedups_symlinks_and_backs_off_failed_opens() {
+        let dir = std::env::temp_dir().join(format!("km-input-scan-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("not-a-device");
+        std::fs::write(&file, b"").unwrap();
+        let link = dir.join("link-event-kbd");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        let node = file.canonicalize().unwrap();
+
+        let (mut sup, _rx) = supervisor();
+        assert_eq!(sup.scan(vec![file.clone(), link.clone()]), 0);
+        assert_eq!(sup.failed.len(), 1);
+        let first = sup.failed[&node];
+        sup.scan(vec![link.clone()]);
+        assert_eq!(sup.failed[&node], first);
+        sup.scan(Vec::new());
+        assert!(sup.failed.is_empty());
+        assert!(lock(&sup.readers).open.is_empty());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn supervisor() -> (Supervisor, Receiver<HotkeyEvent>) {
+        let (tx, rx) = mpsc::channel();
+        let bindings = Arc::new(RwLock::new(HotkeyBindings::default()));
+        (Supervisor::new(tx, bindings), rx)
+    }
+
+    fn reader(sup: &mut Supervisor) -> Reader {
+        sup.next_id += 1;
+        Reader::new(
+            sup.next_id,
+            sup.tx.clone(),
+            sup.bindings.clone(),
+            sup.mods.clone(),
+        )
+    }
+
+    fn key(key: Key, value: i32) -> InputEvent {
+        InputEvent::new(evdev::EventType::KEY, key.code(), value)
+    }
+
+    fn syn(code: Synchronization) -> InputEvent {
+        InputEvent::new(evdev::EventType::SYNCHRONIZATION, code.0, 0)
+    }
+
+    fn mods(ctrl: bool, alt: bool) -> HotkeyEvent {
+        HotkeyEvent::Modifiers { ctrl, alt }
+    }
+
+    #[test]
+    fn modifiers_merge_across_readers_and_publish_only_changes() {
+        let (tx, rx) = mpsc::channel();
+        let mut state = ModState::new(tx);
+        state.set(1, L_CTRL).unwrap();
+        state.set(2, 0).unwrap();
+        state.set(2, R_ALT | L_SHIFT).unwrap();
+        state.set(2, L_SHIFT).unwrap();
+        state.set(2, 0).unwrap();
+        state.set(1, 0).unwrap();
+        assert_eq!(
+            rx.try_iter().collect::<Vec<_>>(),
+            vec![
+                mods(true, false),
+                mods(true, true),
+                mods(true, false),
+                mods(false, false)
+            ]
+        );
+        assert_eq!(state.merged(), 0);
+    }
+
+    #[test]
+    fn left_and_right_modifiers_are_tracked_separately() {
+        let (mut sup, rx) = supervisor();
+        let mut r = reader(&mut sup);
+        let events = [
+            key(Key::KEY_LEFTCTRL, 1),
+            key(Key::KEY_RIGHTCTRL, 1),
+            key(Key::KEY_RIGHTCTRL, 0),
+            key(Key::KEY_C, 1),
+            key(Key::KEY_LEFTCTRL, 0),
+        ];
+        assert!(r.handle_batch(&events, || None).is_ok());
+        assert_eq!(
+            rx.try_iter().collect::<Vec<_>>(),
+            vec![
+                mods(true, false),
+                HotkeyEvent::QuickCopy,
+                mods(false, false)
+            ]
+        );
+        assert_eq!(modifier_bit(Key::KEY_RIGHTALT), R_ALT);
+        assert_eq!(modifier_bit(Key::KEY_C), 0);
+    }
+
+    #[test]
+    fn hotkeys_match_modifiers_held_on_another_keyboard() {
+        let (mut sup, rx) = supervisor();
+        let mut a = reader(&mut sup);
+        let mut b = reader(&mut sup);
+        assert!(a.handle_batch(&[key(Key::KEY_LEFTALT, 1)], || None).is_ok());
+        assert!(b.handle_batch(&[key(Key::KEY_TAB, 1)], || None).is_ok());
+        assert_eq!(
+            rx.try_iter().collect::<Vec<_>>(),
+            vec![mods(false, true), HotkeyEvent::Close]
+        );
+    }
+
+    #[test]
+    fn syn_dropped_resyncs_and_skips_until_report() {
+        let (mut sup, rx) = supervisor();
+        let mut r = reader(&mut sup);
+        let ok = |res: Result<(), Stop>| assert!(res.is_ok());
+        ok(r.handle_batch(
+            &[key(Key::KEY_LEFTCTRL, 1), syn(Synchronization::SYN_REPORT)],
+            || None,
+        ));
+        ok(r.handle_batch(
+            &[syn(Synchronization::SYN_DROPPED), key(Key::KEY_C, 1)],
+            || Some(0),
+        ));
+        ok(r.handle_batch(
+            &[
+                key(Key::KEY_ESC, 1),
+                syn(Synchronization::SYN_REPORT),
+                key(Key::KEY_F5, 1),
+            ],
+            || None,
+        ));
+        ok(r.handle_batch(
+            &[
+                syn(Synchronization::SYN_DROPPED),
+                syn(Synchronization::SYN_REPORT),
+                key(Key::KEY_F2, 1),
+            ],
+            || Some(R_CTRL),
+        ));
+        ok(r.handle_batch(&[key(Key::KEY_F2, 1)], || None));
+        assert_eq!(
+            rx.try_iter().collect::<Vec<_>>(),
+            vec![
+                mods(true, false),
+                mods(false, false),
+                HotkeyEvent::Macro,
+                mods(true, false)
+            ]
+        );
+        assert_eq!(r.mask, R_CTRL);
+    }
+
+    #[test]
+    fn resync_does_not_clear_modifiers_held_on_another_keyboard() {
+        let (mut sup, rx) = supervisor();
+        let mut a = reader(&mut sup);
+        let mut b = reader(&mut sup);
+        assert!(a
+            .handle_batch(&[key(Key::KEY_LEFTCTRL, 1)], || None)
+            .is_ok());
+        assert!(b
+            .handle_batch(&[syn(Synchronization::SYN_DROPPED)], || Some(0))
+            .is_ok());
+        assert!(b
+            .handle_batch(
+                &[syn(Synchronization::SYN_REPORT), key(Key::KEY_C, 1)],
+                || None
+            )
+            .is_ok());
+        assert_eq!(
+            rx.try_iter().collect::<Vec<_>>(),
+            vec![mods(true, false), HotkeyEvent::QuickCopy]
+        );
+    }
+
+    #[test]
+    fn exiting_reader_clears_its_modifiers_and_reports_exit() {
+        let (mut sup, rx) = supervisor();
+        let mut r = reader(&mut sup);
+        let node = PathBuf::from("/dev/input/event99");
+        lock(&sup.readers).open.insert(node.clone());
+        assert!(r.set_mask(L_ALT).is_ok());
+        drop(ReaderGuard {
+            readers: sup.readers.clone(),
+            mods: sup.mods.clone(),
+            id: r.id,
+            node: node.clone(),
+            label: "kbd".into(),
+            opened: Instant::now(),
+            error: Some(io::Error::other("boom")),
+        });
+        assert_eq!(
+            rx.try_iter().collect::<Vec<_>>(),
+            vec![mods(false, true), mods(false, false)]
+        );
+        let readers = lock(&sup.readers);
+        assert!(readers.open.is_empty());
+        assert_eq!(readers.exits.len(), 1);
+        assert!(readers.exits[0].early && readers.exits[0].node == node);
+    }
+
+    #[test]
+    fn failures_back_off_exponentially_up_to_cap() {
+        let (mut sup, _rx) = supervisor();
+        let node = PathBuf::from("/dev/input/event99");
+        let now = Instant::now();
+        assert!(sup.fail(node.clone(), now));
+        assert_eq!(sup.failed[&node].delay, BACKOFF_START);
+        assert!(!sup.fail(node.clone(), now));
+        assert_eq!(sup.failed[&node].delay, BACKOFF_START * 2);
+        for _ in 0..20 {
+            assert!(!sup.fail(node.clone(), now));
+        }
+        assert_eq!(
+            sup.failed[&node],
+            Backoff {
+                retry_at: now + BACKOFF_MAX,
+                delay: BACKOFF_MAX
+            }
+        );
+    }
+
+    #[test]
+    fn early_read_failures_back_off_and_long_lived_exit_resets() {
+        let (mut sup, _rx) = supervisor();
+        let node = PathBuf::from("/dev/input/event99");
+        let exit = |sup: &Supervisor, early: bool, error: Option<io::Error>| {
+            lock(&sup.readers).exits.push(Exit {
+                node: node.clone(),
+                label: "kbd".into(),
+                early,
+                error,
+            });
+        };
+        let now = Instant::now();
+        exit(&sup, true, Some(io::Error::other("eio")));
+        sup.reap(now);
+        assert_eq!(sup.failed[&node].delay, BACKOFF_START);
+        exit(&sup, true, Some(io::Error::other("eio")));
+        sup.reap(now);
+        assert_eq!(sup.failed[&node].delay, BACKOFF_START * 2);
+        exit(&sup, false, Some(io::Error::other("enodev")));
+        sup.reap(now);
+        assert!(sup.failed.is_empty());
+        exit(&sup, true, None);
+        sup.reap(now);
+        assert!(sup.failed.is_empty());
+    }
+
+    #[test]
+    fn keyboard_caps_need_ctrl_and_all_letters() {
+        assert!(caps_are_keyboard(
+            "7 ff80000000000000 fcb0ffdf77cfffff fffffffffffffffe\n"
+        ));
+        assert!(!caps_are_keyboard("ffff0000 0 0 0 0"));
+        assert!(!caps_are_keyboard("c00070000000"));
+        assert!(!caps_are_keyboard("1 130ff38b17d000 10000002"));
+        assert!(!caps_are_keyboard(""));
+        assert!(!caps_are_keyboard("zz"));
+    }
+
+    #[test]
+    fn permission_denied_is_detected_through_anyhow() {
+        let denied =
+            anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+        assert!(is_permission_denied(&denied));
+        let other = anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::NotFound));
+        assert!(!is_permission_denied(&other));
+        assert!(!is_permission_denied(&anyhow::anyhow!("nope")));
+    }
+
+    #[test]
+    fn watch_hotkeys_succeeds_even_without_openable_keyboards() {
+        let control = HotkeyControl::new(HotkeyBindings::default());
+        assert!(watch_hotkeys(&control).is_ok());
     }
 }

@@ -5,7 +5,7 @@
 use std::sync::mpsc::{channel, Receiver, Sender};
 
 use ksni::blocking::{Handle, TrayMethods};
-use ksni::{menu::StandardItem, Category, Icon, MenuItem, ToolTip};
+use ksni::{menu::StandardItem, Category, Icon, MenuItem, OfflineReason, ToolTip};
 
 /// A menu action the user triggered from the tray.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +91,15 @@ impl ksni::Tray for PoeTray {
         ]
     }
 
+    fn watcher_offline(&self, reason: OfflineReason) -> bool {
+        tracing::warn!(?reason, "StatusNotifierWatcher offline; tray waits for it");
+        true
+    }
+
+    fn watcher_online(&self) {
+        tracing::info!("StatusNotifierWatcher online; tray registered");
+    }
+
     /// Left-click also opens settings.
     fn activate(&mut self, _x: i32, _y: i32) {
         let _ = self.actions.send(TrayAction::OpenSettings);
@@ -116,14 +125,16 @@ impl TrayHandle {
 }
 
 /// Spawn the tray on its own background thread, returning a tooltip handle and a
-/// receiver of menu actions. Errors if StatusNotifierItem can't be reached.
+/// receiver of menu actions. Errors if the session bus can't be reached; a missing watcher is waited on.
 pub fn spawn_tray() -> anyhow::Result<(TrayHandle, Receiver<TrayAction>)> {
     let (tx, rx) = channel();
     let tray = PoeTray {
         state: TrayState::Listening,
         actions: tx,
     };
+    // Plasma's watcher may not be up yet at login; keep retrying instead of failing.
     let handle = tray
+        .assume_sni_available(true)
         .spawn()
         .map_err(|e| anyhow::anyhow!("tray (StatusNotifierItem) unavailable: {e}"))?;
     Ok((

@@ -19,3 +19,5 @@ evdev = "0.12"
 # gives a synchronous spawn()/Handle::update() so we don't need to drive it
 # from an async context.
 ksni = { version = "0.3", features = ["blocking"] }
+nix = "0.23"
+x11rb = { version = "0.14.0", default-features = false, features = ["xfixes"] }

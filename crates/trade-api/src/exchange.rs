@@ -108,8 +108,26 @@ pub fn exchange_body(want_id: &str, pay: &str, status_option: &str) -> Result<St
 struct ExchangeResponse {
     #[serde(default)]
     id: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "map_or_empty_list")]
     result: HashMap<String, RawListingWrap>,
+}
+
+// The API sends `"result":[]` instead of `{}` when nothing is listed.
+fn map_or_empty_list<'de, D>(de: D) -> Result<HashMap<String, RawListingWrap>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum MapOrList {
+        Map(HashMap<String, RawListingWrap>),
+        List(Vec<serde::de::IgnoredAny>),
+    }
+    Ok(match MapOrList::deserialize(de)? {
+        MapOrList::Map(m) => m,
+        MapOrList::List(items) if items.is_empty() => HashMap::new(),
+        MapOrList::List(_) => return Err(serde::de::Error::custom("non-empty result list")),
+    })
 }
 
 #[derive(Deserialize)]
@@ -254,6 +272,13 @@ fn fmt_amount(amount: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_result_list_means_no_offers() {
+        let json = r#"{"id":"abc","complexity":null,"result":[],"total":0}"#;
+        let check = parse_exchange(json, "mirror", "wisdom").unwrap();
+        assert!(check.offers.is_empty());
+    }
 
     const STATIC: &str = r#"{"result":[
         {"id":"Currency","label":"Currency","entries":[

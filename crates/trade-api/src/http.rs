@@ -135,10 +135,15 @@ fn transport_error(e: &reqwest::Error) -> Error {
         source = cause.source();
     }
 
-    if detail.is_empty() {
-        Error::Transport(kind.to_string())
+    let msg = if detail.is_empty() {
+        kind.to_string()
     } else {
-        Error::Transport(format!("{kind} — {detail}"))
+        format!("{kind} — {detail}")
+    };
+    if e.is_connect() {
+        Error::Connect(msg)
+    } else {
+        Error::Transport(msg)
     }
 }
 
@@ -184,5 +189,22 @@ mod tests {
             "message should include the underlying cause, got: {msg}"
         );
         assert_ne!(msg.to_lowercase(), "builder error");
+    }
+
+    #[tokio::test]
+    async fn refused_connection_is_a_connect_error() {
+        let transport = super::ReqwestTransport::new("test").unwrap();
+        let err = super::HttpTransport::execute(
+            &transport,
+            super::HttpRequest {
+                method: super::Method::Get,
+                url: "http://127.0.0.1:1/".to_string(),
+                headers: Vec::new(),
+                body: None,
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, Error::Connect(_)), "{err:?}");
     }
 }

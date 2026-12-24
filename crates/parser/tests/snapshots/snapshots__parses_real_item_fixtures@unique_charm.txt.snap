@@ -75,4 +75,5 @@ Item {
     unidentified: false,
     fractured: false,
     flags: [],
+    basic_format: false,
 }

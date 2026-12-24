@@ -5,14 +5,15 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use parser::{Item, Rarity};
+use tokio::task::AbortHandle;
 use trade_api::{DetailedFilters, MiscSelection};
 
 use crate::model::{
-    build_equipment_rows, fmt_amount, open_affix_slots, parse_status, scaled_min, waystone_tier,
-    EquipmentRow, ExchangePhase, MinFilter, Msg, Phase, PriceFilterState, PriceMode, ScoutPhase,
-    SessionCheck, StatFilterRow,
+    build_equipment_rows, fmt_amount, item_hash, open_affix_slots, parse_status, scaled_min,
+    waystone_tier, EquipmentRow, ExchangePhase, MinFilter, Msg, Phase, PriceFilterState, PriceMode,
+    ScoutPhase, SessionCheck, StatFilterRow,
 };
-use crate::{QuickModeApp, SAMPLE};
+use crate::{view, CopyStatus, QuickModeApp, SAMPLE};
 
 /// Pseudo stat ids for open prefix / suffix slots on craftable rares.
 const EMPTY_PREFIX_STAT: &str = "pseudo.pseudo_number_of_empty_prefix_mods";
@@ -44,20 +45,25 @@ fn tablet_uses_remaining(item: &Item) -> Option<u32> {
 impl QuickModeApp {
     /// Start a fresh price check from `item_text`, rebuilding the filter panel from the item.
     pub(crate) fn start_price_check(&mut self, ctx: &egui::Context) {
+        self.last_query_hash = Some(item_hash(&self.item_text));
+        self.query_gen = self.query_gen.wrapping_add(1);
+        self.item_task.abort();
+        self.scout_task.abort();
+        self.reset_exchange();
+        self.reset_estimate();
+        self.icon_url = None;
+        self.copy_status = None;
+        self.phase = Phase::Idle;
+        self.scout_phase = ScoutPhase::Idle;
         let item = match parser::parse_item(&self.item_text) {
             Ok(item) => item,
             Err(e) => {
+                self.clear_item();
+                view::retain_icons(ctx, &[]);
                 self.phase = Phase::Failed(format!("Not a POE2 item: {e}"));
-                self.item = None;
                 return;
             }
         };
-        self.query_gen = self.query_gen.wrapping_add(1);
-        self.icon_url = None;
-        self.estimate = None;
-        self.estimate_loading = false;
-        self.exchange_phase = ExchangePhase::Idle;
-        self.scout_phase = ScoutPhase::Idle;
 
         // Stackables: detected via the bulk-exchange catalogue but priced from poe2scout.
         if let Some(want_id) = self.exchange_id_for(&item) {
@@ -102,12 +108,46 @@ impl QuickModeApp {
                 trade_api::MiscState::Any
             };
         }
+        self.item = Some(item.clone());
         // poeprices ML estimate is rares-only and filter-independent: fetch once per check.
-        if item.rarity == Rarity::Rare {
+        self.spawn_estimate_if_rare(ctx);
+        self.spawn_query(ctx, item);
+    }
+
+    fn clear_item(&mut self) {
+        self.mode = PriceMode::Item;
+        self.item = None;
+        self.exchange_want_id.clear();
+        self.filters.clear();
+        self.unfilterable_mods.clear();
+        self.equipment.clear();
+        self.quality_filter = MinFilter::default();
+        self.ilvl_filter = MinFilter::default();
+        self.waystone_filter = MinFilter::default();
+        self.rarity_filter.clear();
+        self.price_filter = PriceFilterState::default();
+        self.filter_dirty = false;
+    }
+
+    fn reset_exchange(&mut self) {
+        self.exchange_task.abort();
+        self.exchange_gen = self.exchange_gen.wrapping_add(1);
+        self.exchange_phase = ExchangePhase::Idle;
+    }
+
+    fn reset_estimate(&mut self) {
+        self.estimate_task.abort();
+        self.estimate_gen = self.estimate_gen.wrapping_add(1);
+        self.estimate_league.clone_from(&self.config.league);
+        self.estimate = None;
+        self.estimate_loading = false;
+    }
+
+    fn spawn_estimate_if_rare(&mut self, ctx: &egui::Context) {
+        let rare = self.item.as_ref().is_some_and(|i| i.rarity == Rarity::Rare);
+        if self.mode == PriceMode::Item && rare {
             self.spawn_estimate(ctx);
         }
-        self.item = Some(item.clone());
-        self.spawn_query(ctx, item);
     }
 
     /// Fetch the poeprices.info ML estimate for the current `item_text` (rares).
@@ -117,8 +157,8 @@ impl QuickModeApp {
         let tx = self.tx.clone();
         let ctx = ctx.clone();
         let text = self.item_text.clone();
-        let gen = self.query_gen;
-        self.rt.spawn(async move {
+        let gen = self.estimate_gen;
+        let task = self.rt.spawn(async move {
             let result = client
                 .price_estimate(&text)
                 .await
@@ -126,11 +166,12 @@ impl QuickModeApp {
             let _ = tx.send((gen, Msg::Estimate(Box::new(result))));
             ctx.request_repaint();
         });
+        self.estimate_task.set(task.abort_handle());
     }
 
     /// Teleport into an Instant Buyout seller's hideout via the trade API. Button-only.
     pub(crate) fn spawn_teleport(&mut self, token: String, ctx: &egui::Context) {
-        self.copy_status = Some("teleport".to_string());
+        self.copy_status = Some(CopyStatus::Sent("teleport".to_string()));
         let client = Arc::clone(&self.client);
         let tx = self.tx.clone();
         let ctx = ctx.clone();
@@ -152,7 +193,7 @@ impl QuickModeApp {
         let client = Arc::clone(&self.client);
         let tx = self.tx.clone();
         let ctx = ctx.clone();
-        let gen = self.query_gen;
+        let gen = self.session_gen;
         self.rt.spawn(async move {
             let status = client.validate_session().await;
             let _ = tx.send((gen, Msg::SessionChecked(status)));
@@ -174,8 +215,10 @@ impl QuickModeApp {
 
     /// Price the loaded stackable from poe2scout (the primary source); falls back on failure.
     pub(crate) fn spawn_scout_query(&mut self, ctx: &egui::Context) {
+        self.scout_task.abort();
+        self.reset_exchange();
+        self.phase = Phase::Idle;
         self.scout_phase = ScoutPhase::Loading;
-        self.exchange_phase = ExchangePhase::Idle;
         self.last_query_at = Some(Instant::now());
         // poe2scout keys on the exchange id; the name is the search-fallback hint.
         let exchange_id = self.exchange_want_id.clone();
@@ -193,7 +236,7 @@ impl QuickModeApp {
         let ctx = ctx.clone();
         tracing::info!(id = %exchange_id, currency = %name, "poe2scout price check");
         let gen = self.query_gen;
-        self.rt.spawn(async move {
+        let task = self.rt.spawn(async move {
             let result = client
                 .scout_price(&exchange_id, &name)
                 .await
@@ -204,10 +247,12 @@ impl QuickModeApp {
             let _ = tx.send((gen, Msg::Scout(Box::new(result))));
             ctx.request_repaint();
         });
+        self.scout_task.set(task.abort_handle());
     }
 
     /// Price the loaded stackable via the bulk exchange (the poe2scout fallback).
     pub(crate) fn spawn_exchange_query(&mut self, ctx: &egui::Context) {
+        self.reset_exchange();
         self.exchange_phase = ExchangePhase::Loading;
         self.last_query_at = Some(Instant::now());
         let client = Arc::clone(&self.client);
@@ -216,8 +261,8 @@ impl QuickModeApp {
         let want = self.exchange_want_id.clone();
         let pay = self.pay_currency.clone();
         tracing::info!(want = %want, pay = %pay, "exchange check");
-        let gen = self.query_gen;
-        self.rt.spawn(async move {
+        let gen = self.exchange_gen;
+        let task = self.rt.spawn(async move {
             let result = client
                 .price_check_exchange(&want, &pay)
                 .await
@@ -228,11 +273,18 @@ impl QuickModeApp {
             let _ = tx.send((gen, Msg::Exchange(Box::new(result))));
             ctx.request_repaint();
         });
+        self.exchange_task.set(task.abort_handle());
     }
 
     /// Re-run the price check for the already-loaded item, keeping current state.
     pub(crate) fn rerun_query(&mut self, ctx: &egui::Context) {
         self.query_gen = self.query_gen.wrapping_add(1);
+        self.filter_dirty = false;
+        // Every league switch (popup, Settings, config reload) re-prices through here.
+        if self.estimate_league != self.config.league {
+            self.reset_estimate();
+            self.spawn_estimate_if_rare(ctx);
+        }
         match self.mode {
             PriceMode::Item => {
                 if let Some(item) = self.item.clone() {
@@ -254,7 +306,6 @@ impl QuickModeApp {
         let exceptional = self.is_exceptional_base(&item);
         self.filters = self.build_filter_rows(&item);
         self.equipment = build_equipment_rows(&item, self.config.filter_min_percent, exceptional);
-        self.filter_dirty = false;
         self.rerun_query(ctx);
     }
 
@@ -302,13 +353,14 @@ impl QuickModeApp {
             "search"
         );
         self.phase = Phase::Loading;
+        self.results_anonymous = self.session_anonymity();
         self.last_query_at = Some(Instant::now());
         let client = Arc::clone(&self.client);
         let tx = self.tx.clone();
         let ctx = ctx.clone();
         let filters = self.detailed_filters();
         let gen = self.query_gen;
-        self.rt.spawn(async move {
+        let task = self.rt.spawn(async move {
             let result = client
                 .price_check_detailed(&item, &filters, SAMPLE)
                 .await
@@ -319,6 +371,7 @@ impl QuickModeApp {
             let _ = tx.send((gen, Msg::Result(Box::new(result))));
             ctx.request_repaint();
         });
+        self.item_task.set(task.abort_handle());
     }
 
     /// Enumerate the item's mapped stats into toggleable filter rows, deduped by stat id.
@@ -435,9 +488,56 @@ fn exchange_eligible_rarity(rarity: &Rarity) -> bool {
     !matches!(rarity, Rarity::Magic | Rarity::Rare | Rarity::Unique)
 }
 
+#[derive(Default)]
+pub(crate) struct TaskSlot(Option<AbortHandle>);
+
+impl TaskSlot {
+    pub(crate) fn set(&mut self, task: AbortHandle) {
+        self.abort();
+        self.0 = Some(task);
+    }
+
+    pub(crate) fn abort(&mut self) {
+        if let Some(task) = self.0.take() {
+            task.abort();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn wait_finished(rt: &tokio::runtime::Runtime, task: &AbortHandle) -> bool {
+        rt.block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(2), async {
+                while !task.is_finished() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .is_ok()
+        })
+    }
+
+    #[test]
+    fn task_slot_aborts_the_superseded_task() {
+        let rt = tokio::runtime::Runtime::new().expect("runtime");
+        let mut slot = TaskSlot::default();
+        let first = rt.spawn(std::future::pending::<()>()).abort_handle();
+        let second = rt.spawn(std::future::pending::<()>()).abort_handle();
+        slot.set(first.clone());
+        slot.set(second.clone());
+        assert!(wait_finished(&rt, &first), "superseded task aborted");
+        assert!(!second.is_finished(), "current task keeps running");
+
+        slot.abort();
+        assert!(
+            wait_finished(&rt, &second),
+            "abort cancels the current task"
+        );
+        slot.abort();
+    }
 
     #[test]
     fn rolled_items_are_not_bulk_exchangeable() {

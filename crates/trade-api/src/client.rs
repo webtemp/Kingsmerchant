@@ -1,11 +1,10 @@
 //! The trade client: search + fetch + price-check operations.
 
 use std::collections::HashMap;
-use std::sync::{Mutex as StdMutex, RwLock};
+use std::sync::{Mutex as StdMutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use parser::Item;
-use tokio::sync::Mutex;
 
 use crate::definitions::{ItemDefinitions, StatDefinitions};
 use crate::error::Error;
@@ -20,6 +19,15 @@ use crate::scout::{self, ScoutPrice};
 pub const FETCH_BATCH: usize = 10;
 
 const SCOUT_TTL: Duration = Duration::from_mins(10);
+// poe2scout's origin can stall for 20s+ on cache misses; fall back to the exchange fast.
+const SCOUT_TIMEOUT: Duration = Duration::from_secs(5);
+const DIVINE_TIMEOUT: Duration = Duration::from_secs(2);
+const SCOUT_RETRY: Duration = Duration::from_secs(30);
+const MAX_ATTEMPTS: u32 = 3;
+const MIN_BACKOFF: Duration = Duration::from_secs(2);
+const MAX_SLEEP: Duration = Duration::from_mins(1);
+// Short on purpose: transient challenges clear quickly; persistent ones want the impersonation toggle.
+const CLOUDFLARE_COOLDOWN: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone)]
 pub struct ClientConfig {
@@ -86,9 +94,9 @@ pub enum SessionStatus {
 
 #[derive(Default)]
 struct ScoutCache {
-    divine_price: Option<(f64, Instant)>,
-    divine_league: String,
-    currencies: HashMap<String, (ScoutPrice, Instant)>,
+    divine: HashMap<String, (f64, Instant)>,
+    divine_failed_at: Option<Instant>,
+    currencies: HashMap<(String, String), (ScoutPrice, Instant)>,
 }
 
 pub struct TradeClient<T: HttpTransport> {
@@ -100,8 +108,8 @@ pub struct TradeClient<T: HttpTransport> {
     items: ItemDefinitions,
     currencies: CurrencyDefinitions,
     scout_cache: StdMutex<ScoutCache>,
-    limiter: Mutex<RateLimiter>,
-    retry_at: StdMutex<Option<Instant>>,
+    limiter: StdMutex<RateLimiter>,
+    waits: StdMutex<Vec<Instant>>,
 }
 
 impl<T: HttpTransport> TradeClient<T> {
@@ -121,14 +129,19 @@ impl<T: HttpTransport> TradeClient<T> {
             items,
             currencies,
             scout_cache: StdMutex::new(ScoutCache::default()),
-            limiter: Mutex::new(RateLimiter::new()),
-            retry_at: StdMutex::new(None),
+            limiter: StdMutex::new(RateLimiter::new()),
+            waits: StdMutex::new(Vec::new()),
         }
     }
 
     pub fn retry_in(&self) -> Option<Duration> {
-        let at = *self.retry_at.lock().expect("retry_at lock");
-        at.and_then(|t| t.checked_duration_since(Instant::now()))
+        let now = clock();
+        let penalty = self.limited(|rl, _| rl.penalty_until(now));
+        let waiting = lock(&self.waits).iter().max().copied();
+        penalty
+            .max(waiting)?
+            .checked_duration_since(now)
+            .filter(|d| !d.is_zero())
     }
 
     pub fn league(&self) -> String {
@@ -170,7 +183,17 @@ impl<T: HttpTransport> TradeClient<T> {
             headers: vec![("Cookie".to_string(), cookie)],
             body: None,
         };
-        match self.transport.execute(request).await {
+        match self.send_now(request).await {
+            Err(Error::RateLimited { wait }) => SessionStatus::Unknown(format!(
+                "rate limited for another {}s",
+                wait.as_secs().max(1)
+            )),
+            Err(Error::Cloudflare { status }) => {
+                SessionStatus::Unknown(format!("Cloudflare bot-check (HTTP {status})"))
+            }
+            Ok(resp) if resp.status == 429 => {
+                SessionStatus::Unknown("rate limited (HTTP 429)".to_string())
+            }
             Ok(resp) if resp.is_success() => {
                 let account = serde_json::from_str::<serde_json::Value>(&resp.body)
                     .ok()
@@ -305,29 +328,21 @@ impl<T: HttpTransport> TradeClient<T> {
         exchange_id: &str,
         name: &str,
     ) -> Result<Option<ScoutPrice>, Error> {
-        if let Some(price) = self.cached_scout(exchange_id) {
+        let league = self.league();
+        if let Some(price) = self.cached_scout(&league, exchange_id) {
             return Ok(Some(price));
         }
 
-        let league = self.league();
-        let divine_price = self.scout_divine_price(&league).await;
-        let base = &self.config.scout_base_url;
-
-        let slug = scout::slugify(name);
-        let mut candidates = vec![exchange_id.to_string()];
-        if !slug.is_empty() && slug != exchange_id {
-            candidates.push(slug);
-        }
-
-        let mut raw = None;
-        for api_id in &candidates {
-            if let Some(c) =
-                scout::fetch_currency(&self.transport, base, &league, api_id, "exalted").await?
-            {
-                raw = Some(c);
-                break;
-            }
-        }
+        let divine = async { Ok::<_, Error>(self.scout_divine_price(&league).await) };
+        let currency = async {
+            tokio::time::timeout(
+                SCOUT_TIMEOUT,
+                self.scout_currency(&league, exchange_id, name),
+            )
+            .await
+            .map_err(|_| Error::Transport("poe2scout did not respond in time".to_string()))?
+        };
+        let (divine_price, raw) = tokio::try_join!(divine, currency)?;
         let Some(raw) = raw else {
             return Ok(None);
         };
@@ -337,46 +352,93 @@ impl<T: HttpTransport> TradeClient<T> {
             .lock()
             .expect("scout cache lock")
             .currencies
-            .insert(exchange_id.to_string(), (price.clone(), Instant::now()));
+            .insert(
+                (league, exchange_id.to_string()),
+                (price.clone(), Instant::now()),
+            );
         Ok(Some(price))
     }
 
-    fn cached_scout(&self, api_id: &str) -> Option<ScoutPrice> {
+    async fn scout_currency(
+        &self,
+        league: &str,
+        exchange_id: &str,
+        name: &str,
+    ) -> Result<Option<scout::ScoutCurrency>, Error> {
+        let slug = scout::slugify(name);
+        let mut candidates = vec![exchange_id];
+        if !slug.is_empty() && slug != exchange_id {
+            candidates.push(&slug);
+        }
+        for api_id in candidates {
+            let base = &self.config.scout_base_url;
+            if let Some(c) =
+                scout::fetch_currency(&self.transport, base, league, api_id, "exalted").await?
+            {
+                return Ok(Some(c));
+            }
+        }
+        Ok(None)
+    }
+
+    fn cached_scout(&self, league: &str, exchange_id: &str) -> Option<ScoutPrice> {
         let cache = self.scout_cache.lock().expect("scout cache lock");
         cache
             .currencies
-            .get(api_id)
-            .filter(|(_, at)| at.elapsed() < SCOUT_TTL)
+            .get(&(league.to_string(), exchange_id.to_string()))
+            .filter(|(price, at)| {
+                let ttl = if price.divine_price.is_some() {
+                    SCOUT_TTL
+                } else {
+                    SCOUT_RETRY
+                };
+                at.elapsed() < ttl
+            })
             .map(|(price, _)| price.clone())
     }
 
     /// The cached Divine rate (Exalted per Divine) for `league`, refreshed from poe2scout.
     async fn scout_divine_price(&self, league: &str) -> Option<f64> {
-        {
+        let stale = {
             let cache = self.scout_cache.lock().expect("scout cache lock");
-            if cache.divine_league == league {
-                if let Some((rate, at)) = cache.divine_price {
-                    if at.elapsed() < SCOUT_TTL {
-                        return Some(rate);
-                    }
+            let known = cache.divine.get(league).copied();
+            if let Some((rate, at)) = known {
+                if at.elapsed() < SCOUT_TTL {
+                    return Some(rate);
                 }
             }
-        }
-        let leagues = match scout::fetch_leagues(&self.transport, &self.config.scout_base_url).await
-        {
-            Ok(l) => l,
-            Err(e) => {
+            let stale = known.map(|(rate, _)| rate);
+            if cache
+                .divine_failed_at
+                .is_some_and(|t| t.elapsed() < SCOUT_RETRY)
+            {
+                return stale;
+            }
+            stale
+        };
+        let fetch = scout::fetch_leagues(&self.transport, &self.config.scout_base_url);
+        let rate = match tokio::time::timeout(DIVINE_TIMEOUT, fetch).await {
+            Ok(Ok(leagues)) => scout::resolve_divine_price(&leagues, league),
+            Ok(Err(e)) => {
                 tracing::debug!(error = %e, "poe2scout leagues fetch failed");
-                return None;
+                None
+            }
+            Err(_) => {
+                tracing::debug!("poe2scout leagues fetch timed out");
+                None
             }
         };
-        let rate = scout::resolve_divine_price(&leagues, league);
+        let mut cache = self.scout_cache.lock().expect("scout cache lock");
         if let Some(rate) = rate {
-            let mut cache = self.scout_cache.lock().expect("scout cache lock");
-            cache.divine_price = Some((rate, Instant::now()));
-            cache.divine_league = league.to_string();
+            cache
+                .divine
+                .insert(league.to_string(), (rate, Instant::now()));
+            cache.divine_failed_at = None;
+            Some(rate)
+        } else {
+            cache.divine_failed_at = Some(Instant::now());
+            stale
         }
-        rate
     }
 
     /// Teleport into a seller's hideout. Has an in-game effect; fire only on explicit user action.
@@ -384,7 +446,7 @@ impl<T: HttpTransport> TradeClient<T> {
         let url = format!("{}/api/trade2/whisper", self.config.base_url);
         let body = serde_json::json!({ "token": token }).to_string();
         let resp = self
-            .send(HttpRequest {
+            .send_now(HttpRequest {
                 method: Method::Post,
                 url,
                 headers: vec![
@@ -433,68 +495,151 @@ impl<T: HttpTransport> TradeClient<T> {
         url
     }
 
+    fn limited<R>(&self, f: impl FnOnce(&mut RateLimiter, Instant) -> R) -> R {
+        f(&mut lock(&self.limiter), clock())
+    }
+
+    fn cloudflare_cooldown(&self, status: u16) {
+        self.limited(|rl, now| rl.penalize(now, CLOUDFLARE_COOLDOWN));
+        tracing::warn!(
+            status,
+            "Cloudflare bot-check; backing off {}s",
+            CLOUDFLARE_COOLDOWN.as_secs()
+        );
+    }
+
+    fn try_acquire(&self, key: &str) -> Result<Instant, Duration> {
+        self.limited(|rl, now| rl.try_acquire(key, now).map(|()| now))
+    }
+
+    async fn acquire(&self, key: &str) -> Result<Instant, Error> {
+        loop {
+            let delay = match self.try_acquire(key) {
+                Ok(at) => return Ok(at),
+                Err(delay) => delay,
+            };
+            if delay > MAX_SLEEP {
+                tracing::warn!(seconds = delay.as_secs(), "rate limited, not waiting");
+                return Err(Error::RateLimited { wait: delay });
+            }
+            tracing::warn!(
+                seconds = delay.as_secs(),
+                "rate limited, retrying in {}s",
+                delay.as_secs()
+            );
+            let _waiting = Waiting::new(&self.waits, clock() + delay);
+            tokio::time::sleep(delay).await;
+        }
+    }
+
     /// Send one request through the rate-limit gate, retrying through a 429.
     async fn send(&self, mut request: HttpRequest) -> Result<HttpResponse, Error> {
-        const MAX_ATTEMPTS: u32 = 3;
-        if let Some(cookie) = self.cookie_header() {
-            if !request
-                .headers
-                .iter()
-                .any(|(k, _)| k.eq_ignore_ascii_case("cookie"))
-            {
-                request.headers.push(("Cookie".to_string(), cookie));
-            }
-        }
+        self.add_cookie(&mut request);
+        let key = limit_key(&request.url);
         for attempt in 0..MAX_ATTEMPTS {
-            let delay = self.limiter.lock().await.delay_before_next(Instant::now());
-            if !delay.is_zero() {
-                tracing::warn!(
-                    seconds = delay.as_secs(),
-                    "rate limited, retrying in {}s",
-                    delay.as_secs()
-                );
-                *self.retry_at.lock().expect("retry_at lock") = Some(Instant::now() + delay);
-                tokio::time::sleep(delay).await;
+            let at = self.acquire(&key).await?;
+            let response = self.dispatch(&key, at, request.clone()).await?;
+            if response.status == 429 {
+                let backoff = MIN_BACKOFF * 2u32.pow(attempt);
+                self.limited(|rl, now| rl.back_off(&key, now, backoff));
+                if attempt + 1 < MAX_ATTEMPTS {
+                    tracing::warn!("got 429, honouring rate-limit headers and retrying");
+                    continue;
+                }
             }
-
-            self.limiter.lock().await.on_request(Instant::now());
-            let response = self.transport.execute(request.clone()).await?;
-            self.limiter
-                .lock()
-                .await
-                .observe(&response.headers, Instant::now());
-
-            // A Cloudflare bot-check is NOT a normal rate-limit: it carries no
-            // useful headers and retrying it immediately only deepens the flag.
-            // Back off hard and surface a clean message instead of the HTML page.
-            if is_cloudflare_challenge(&response) {
-                // Short, not punishing: enough to avoid hammering the challenge
-                // (which deepens the flag) without locking the user out. Transient
-                // challenges clear quickly; persistent ones want the impersonation
-                // toggle, not a longer wait here.
-                const COOLDOWN: Duration = Duration::from_secs(30);
-                let now = Instant::now();
-                self.limiter.lock().await.penalize(now, COOLDOWN);
-                *self.retry_at.lock().expect("retry_at lock") = Some(now + COOLDOWN);
-                tracing::warn!(
-                    status = response.status,
-                    "Cloudflare bot-check; backing off {}s",
-                    COOLDOWN.as_secs()
-                );
-                return Err(Error::Cloudflare {
-                    status: response.status,
-                });
-            }
-
-            if response.status == 429 && attempt + 1 < MAX_ATTEMPTS {
-                tracing::warn!("got 429, honouring rate-limit headers and retrying");
-                continue;
-            }
-            *self.retry_at.lock().expect("retry_at lock") = None;
             return Ok(response);
         }
         unreachable!("loop returns on the final attempt")
     }
+
+    async fn send_now(&self, mut request: HttpRequest) -> Result<HttpResponse, Error> {
+        self.add_cookie(&mut request);
+        let key = limit_key(&request.url);
+        let at = self
+            .try_acquire(&key)
+            .map_err(|wait| Error::RateLimited { wait })?;
+        let response = self.dispatch(&key, at, request).await?;
+        if response.status == 429 {
+            self.limited(|rl, now| rl.back_off(&key, now, MIN_BACKOFF));
+        }
+        Ok(response)
+    }
+
+    async fn dispatch(
+        &self,
+        key: &str,
+        at: Instant,
+        request: HttpRequest,
+    ) -> Result<HttpResponse, Error> {
+        // Only a failed connect frees the slot; anything later, or a mid-flight drop, may have reached the server.
+        let response = match self.transport.execute(request).await {
+            Ok(response) => response,
+            Err(e) => {
+                if matches!(e, Error::Connect(_)) {
+                    self.limited(|rl, _| rl.release(key, at));
+                }
+                return Err(e);
+            }
+        };
+        self.limited(|rl, now| rl.observe(key, &response.headers, now));
+
+        // A Cloudflare bot-check carries no useful headers and retrying it only deepens the flag.
+        if is_cloudflare_challenge(&response) {
+            self.cloudflare_cooldown(response.status);
+            return Err(Error::Cloudflare {
+                status: response.status,
+            });
+        }
+        Ok(response)
+    }
+
+    fn add_cookie(&self, request: &mut HttpRequest) {
+        if request
+            .headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("cookie"))
+        {
+            return;
+        }
+        if let Some(cookie) = self.cookie_header() {
+            request.headers.push(("Cookie".to_string(), cookie));
+        }
+    }
+}
+
+fn clock() -> Instant {
+    tokio::time::Instant::now().into_std()
+}
+
+fn lock<T>(m: &StdMutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+struct Waiting<'a> {
+    waits: &'a StdMutex<Vec<Instant>>,
+    until: Instant,
+}
+
+impl<'a> Waiting<'a> {
+    fn new(waits: &'a StdMutex<Vec<Instant>>, until: Instant) -> Self {
+        lock(waits).push(until);
+        Waiting { waits, until }
+    }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        let mut waits = lock(self.waits);
+        if let Some(i) = waits.iter().position(|&t| t == self.until) {
+            waits.swap_remove(i);
+        }
+    }
+}
+
+fn limit_key(url: &str) -> String {
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    let api = path.split_once("/api/").map_or(path, |(_, rest)| rest);
+    api.split('/').take(2).collect::<Vec<_>>().join("/")
 }
 
 /// Fetch the live `trade2/data/stats` + `data/items` + `data/static` snapshots.
@@ -510,6 +655,106 @@ pub async fn fetch_definitions<T: HttpTransport>(
         ItemDefinitions::from_json(&items_json)?,
         CurrencyDefinitions::from_json(&static_json)?,
     ))
+}
+
+/// [`fetch_definitions`], falling back per file to the last good copy in `cache_dir`.
+///
+/// Each successful fetch refreshes the cache; an error only surfaces when there is no usable copy.
+pub async fn fetch_definitions_cached<T: HttpTransport>(
+    transport: &T,
+    base_url: &str,
+    cache_dir: &std::path::Path,
+) -> Result<(StatDefinitions, ItemDefinitions, CurrencyDefinitions), Error> {
+    let mut source = DefsSource {
+        transport,
+        base_url,
+        cache_dir,
+        offline: false,
+    };
+    Ok((
+        source
+            .load(
+                "stats",
+                StatDefinitions::from_json,
+                StatDefinitions::is_empty,
+            )
+            .await?,
+        source
+            .load("items", ItemDefinitions::from_json, |d| d.base_count() == 0)
+            .await?,
+        source
+            .load(
+                "static",
+                CurrencyDefinitions::from_json,
+                CurrencyDefinitions::is_empty,
+            )
+            .await?,
+    ))
+}
+
+struct DefsSource<'a, T> {
+    transport: &'a T,
+    base_url: &'a str,
+    cache_dir: &'a std::path::Path,
+    offline: bool,
+}
+
+impl<T: HttpTransport> DefsSource<'_, T> {
+    async fn load<D>(
+        &mut self,
+        name: &str,
+        parse: fn(&str) -> Result<D, Error>,
+        is_empty: fn(&D) -> bool,
+    ) -> Result<D, Error> {
+        let path = self.cache_dir.join(format!("{name}.json"));
+        let from_disk = || {
+            std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|b| parse(&b).ok())
+                .filter(|d| !is_empty(d))
+        };
+        if self.offline {
+            if let Some(defs) = from_disk() {
+                return Ok(defs);
+            }
+        }
+        let url = format!("{}/api/trade2/data/{name}", self.base_url);
+        let fresh = match get_body(self.transport, &url).await {
+            Ok(body) => parse(&body).map(|d| (d, body)),
+            Err(e) => {
+                self.offline = true;
+                Err(e)
+            }
+        };
+        match fresh {
+            Ok((defs, body)) if !is_empty(&defs) => {
+                if let Err(e) = write_atomic(&path, &body) {
+                    tracing::warn!(error = %e, path = %path.display(), "could not cache definitions");
+                }
+                Ok(defs)
+            }
+            Ok((defs, _)) => {
+                tracing::warn!(file = name, "definitions came back empty");
+                Ok(from_disk().unwrap_or(defs))
+            }
+            Err(e) => match from_disk() {
+                Some(defs) => {
+                    tracing::warn!(error = %e, file = name, "definitions fetch failed; using cached copy");
+                    Ok(defs)
+                }
+                None => Err(e),
+            },
+        }
+    }
+}
+
+fn write_atomic(path: &std::path::Path, body: &str) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, body)?;
+    std::fs::rename(tmp, path)
 }
 
 /// A trade league as offered by `trade2/data/leagues`.

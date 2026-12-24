@@ -3,7 +3,7 @@
 use std::num::NonZeroU32;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context as _, Result};
@@ -31,6 +31,7 @@ use crate::App;
 /// Initial popup width before content measurement grows it; settings is fixed.
 pub(crate) const POPUP_INIT_WIDTH: u32 = 470;
 pub(crate) const SETTINGS_WIDTH: u32 = 540;
+pub(crate) const TOAST_WIDTH: u32 = 320;
 const INITIAL_HEIGHT: u32 = 200;
 /// Vertical space egui lays content out in while measuring; then shrunk to fit.
 const LAYOUT_HEIGHT: f32 = 1600.0;
@@ -133,11 +134,43 @@ const WARMUP_TEXT: &str = "\
 #[derive(Clone, Copy)]
 pub(crate) enum Placement {
     Center,
+    BottomCenter {
+        bottom: i32,
+    },
     /// Fixed top-left position in output-logical pixels.
     Fixed {
         x: i32,
         y: i32,
     },
+}
+
+#[derive(Default)]
+pub(crate) struct WakeSlot(Mutex<Option<Instant>>);
+
+impl WakeSlot {
+    pub(crate) fn request(&self, at: Instant) -> bool {
+        let mut due = self.lock();
+        if due.is_some_and(|d| d <= at) {
+            return false;
+        }
+        *due = Some(at);
+        true
+    }
+
+    pub(crate) fn due(&self) -> Option<Instant> {
+        *self.lock()
+    }
+
+    fn clear_due(&self, cutoff: Instant) {
+        let mut due = self.lock();
+        if due.is_some_and(|d| d <= cutoff) {
+            *due = None;
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Option<Instant>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 /// GL state for one surface, created lazily on the first configure.
@@ -163,6 +196,7 @@ pub(crate) struct Shared<'a> {
     pub(crate) output_state: &'a OutputState,
     pub(crate) display: &'a mut Option<Display>,
     pub(crate) kbd_modifiers: egui::Modifiers,
+    pub(crate) wake_cutoff: Instant,
 }
 
 /// One `wlr-layer-shell` overlay surface (popup or settings panel) with its own
@@ -174,6 +208,7 @@ pub(crate) struct WinSurface {
     namespace: &'static str,
     pub(crate) layer: LayerSurface,
     pub(crate) egui_ctx: egui::Context,
+    pub(crate) wake: Arc<WakeSlot>,
     pub(crate) gl: Option<Gl>,
     pub(crate) events: Vec<egui::Event>,
     pub(crate) kbd_focus: bool,
@@ -183,6 +218,7 @@ pub(crate) struct WinSurface {
     desired_height: u32,
     /// The output the surface is on (from `surface_enter`), used to center it.
     pub(crate) current_output: Option<wl_output::WlOutput>,
+    pub(crate) pinned_output: Option<wl_output::WlOutput>,
     pub(crate) margin_left: i32,
     pub(crate) margin_top: i32,
     /// User has Alt-dragged this show (suppresses re-placement).
@@ -203,6 +239,11 @@ pub(crate) struct WinSurface {
     warm_frames: u8,
     /// Last frame's measured target height; resize only once it has settled.
     last_want_h: u32,
+    pub(crate) closed: bool,
+    pub(crate) configured: bool,
+    /// Click-through and never focused, even while shown.
+    pub(crate) passive: bool,
+    gl_lost: bool,
 }
 
 impl WinSurface {
@@ -229,6 +270,7 @@ impl WinSurface {
             namespace,
             layer,
             egui_ctx,
+            wake: Arc::default(),
             gl: None,
             events: Vec::new(),
             kbd_focus: false,
@@ -237,6 +279,7 @@ impl WinSurface {
             desired_width: width,
             desired_height: INITIAL_HEIGHT,
             current_output: None,
+            pinned_output: None,
             margin_left: 0,
             margin_top: 0,
             dragged: false,
@@ -248,12 +291,51 @@ impl WinSurface {
             applied_kbd: None,
             warm_frames: WARMUP_FRAMES,
             last_want_h: INITIAL_HEIGHT,
+            closed: false,
+            configured: false,
+            passive: false,
+            gl_lost: false,
         }
+    }
+
+    pub(crate) fn mark_closed(&mut self) {
+        if self.gl.take().is_some() {
+            self.gl_lost = true;
+        }
+        self.closed = true;
+        self.configured = false;
+        self.kbd_focus = false;
+        self.dragging = false;
+        self.events.clear();
+    }
+
+    pub(crate) fn on_configure(&mut self, (width, height): (u32, u32)) {
+        self.configured = true;
+        if width != 0 && height != 0 {
+            self.width = width;
+            self.height = height;
+        }
+        if let Some(gl) = self.gl.as_ref() {
+            gl.gl_surface.resize(
+                &gl.context,
+                NonZeroU32::new(self.width).expect("surface width is non-zero"),
+                NonZeroU32::new(self.height).expect("surface height is non-zero"),
+            );
+        }
+    }
+
+    pub(crate) fn end_drag(&mut self) -> Option<(i32, i32)> {
+        std::mem::take(&mut self.dragging).then_some((self.margin_left, self.margin_top))
+    }
+
+    pub(crate) fn unmap(&self) {
+        self.layer.wl_surface().attach(None, 0, 0);
+        self.layer.commit();
     }
 
     /// Rebuild the surface pinned to `output`, so the compositor can't drift it to
     /// another monitor (a layer surface's output is fixed at creation). Must run
-    /// before any draw — the `debug_assert` enforces `gl` is unset, so it never
+    /// with no GL state — the `debug_assert` enforces `gl` is unset, so it never
     /// tears a live painter from egui's texture state (a `GL_INVALID_OPERATION`).
     pub(crate) fn pin_to_output(
         &mut self,
@@ -280,11 +362,19 @@ impl WinSurface {
         self.layer = layer;
         // Seed the centring output so the first frame lands right, before `surface_enter`.
         self.current_output = output.cloned();
+        self.pinned_output = output.cloned();
         // Fresh surface: force cached applied-state to re-apply, re-warm the atlas.
         self.applied_input = None;
         self.applied_kbd = None;
         self.input_region = None;
         self.warm_frames = WARMUP_FRAMES;
+        self.closed = false;
+        self.configured = false;
+        if self.gl_lost {
+            for loader in self.egui_ctx.loaders().texture.lock().iter() {
+                loader.forget_all();
+            }
+        }
     }
 
     /// Build the EGL context + egui painter, creating the shared display on
@@ -364,8 +454,16 @@ impl WinSurface {
         let glow = unsafe {
             glow::Context::from_loader_function_cstr(|s| display.get_proc_address(s).cast())
         };
-        let painter = egui_glow::Painter::new(Arc::new(glow), "", None, false)
+        let mut painter = egui_glow::Painter::new(Arc::new(glow), "", None, false)
             .map_err(|e| anyhow!("egui_glow painter: {e}"))?;
+        if self.gl_lost {
+            let atlas = self.egui_ctx.fonts(egui::epaint::Fonts::image);
+            painter.set_texture(
+                egui::TextureId::default(),
+                &egui::epaint::ImageDelta::full(atlas, egui::TextureOptions::LINEAR),
+            );
+            self.gl_lost = false;
+        }
 
         self.gl = Some(Gl {
             context,
@@ -426,6 +524,7 @@ impl WinSurface {
         let mut measured = 0.0_f32;
         // `ctx.run` wants `FnMut` but `render` is `FnOnce`; `take` hands it out once.
         let mut render = Some(render);
+        self.wake.clear_due(shared.wake_cutoff);
         let full = ctx.run(raw_input, |c| {
             if !shown {
                 return;
@@ -510,6 +609,12 @@ impl WinSurface {
                     Placement::Center => {
                         self.center(shared, self.desired_width, self.desired_height);
                     }
+                    Placement::BottomCenter { bottom } => {
+                        let (ow, oh) = self.output_size(shared);
+                        self.margin_left = ((ow - self.desired_width as i32) / 2).max(0);
+                        self.margin_top = (oh - self.desired_height as i32 - bottom).max(0);
+                        self.apply_margin();
+                    }
                     Placement::Fixed { x, y } => {
                         self.margin_left = x.max(0);
                         self.margin_top = y.max(0);
@@ -576,39 +681,54 @@ impl WinSurface {
             time: Some(elapsed_seconds()),
             ..Default::default()
         };
+        self.wake.clear_due(shared.wake_cutoff);
         let full = self.egui_ctx.run(raw_input, |_| {});
-        if !full.textures_delta.set.is_empty() || !full.textures_delta.free.is_empty() {
-            if self.gl.is_none() {
-                self.init_gl(shared)?;
-            }
-            let gl = self.gl.as_mut().expect("gl initialised above");
-            gl.context
-                .make_current(&gl.gl_surface)
-                .context("make_current in pump_egui")?;
-            gl.painter.paint_and_update_textures(
-                [self.width, self.height],
-                full.pixels_per_point,
-                &[],
-                &full.textures_delta,
-            );
+        if self.closed {
+            self.gl_lost |= !full.textures_delta.set.is_empty();
+            return Ok(());
         }
+        if full.textures_delta.is_empty() {
+            return Ok(());
+        }
+        let res = self.upload_textures(shared, &full);
+        if res.is_err() {
+            self.gl_lost |= !full.textures_delta.set.is_empty();
+        }
+        res
+    }
+
+    fn upload_textures(&mut self, shared: &mut Shared, full: &egui::FullOutput) -> Result<()> {
+        if self.gl.is_none() {
+            self.init_gl(shared)?;
+        }
+        let gl = self.gl.as_mut().expect("gl initialised above");
+        gl.context
+            .make_current(&gl.gl_surface)
+            .context("make_current in pump_egui")?;
+        gl.painter.paint_and_update_textures(
+            [self.width, self.height],
+            full.pixels_per_point,
+            &[],
+            &full.textures_delta,
+        );
         Ok(())
     }
 
     /// Take keyboard focus on-demand while shown, drop it when hidden.
     fn apply_keyboard_interactivity(&mut self) {
-        if self.applied_kbd == Some(self.shown) {
+        let interactive = self.shown && !self.passive;
+        if self.applied_kbd == Some(interactive) {
             return;
         }
-        self.layer.set_keyboard_interactivity(if self.shown {
+        self.layer.set_keyboard_interactivity(if interactive {
             KeyboardInteractivity::OnDemand
         } else {
             KeyboardInteractivity::None
         });
-        if !self.shown {
+        if !interactive {
             self.kbd_focus = false;
         }
-        self.applied_kbd = Some(self.shown);
+        self.applied_kbd = Some(interactive);
     }
 
     /// Input region = surface bounds when visible, empty when hidden (clicks
@@ -619,7 +739,7 @@ impl WinSurface {
             return;
         }
         if let Ok(region) = Region::new(shared.compositor) {
-            if self.shown {
+            if self.shown && !self.passive {
                 region.add(0, 0, self.width as i32, self.height as i32);
             }
             self.layer.set_input_region(Some(region.wl_region()));
@@ -658,5 +778,24 @@ impl WinSurface {
             }
         }
         (1920, 1080)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wake_slot_keeps_earliest_and_clears_only_due() {
+        let slot = WakeSlot::default();
+        let t0 = Instant::now();
+        let secs = Duration::from_secs;
+        assert!(slot.request(t0 + secs(5)));
+        assert!(!slot.request(t0 + secs(6)));
+        assert!(slot.request(t0 + secs(1)));
+        slot.clear_due(t0);
+        assert_eq!(slot.due(), Some(t0 + secs(1)));
+        slot.clear_due(t0 + secs(1));
+        assert_eq!(slot.due(), None);
     }
 }

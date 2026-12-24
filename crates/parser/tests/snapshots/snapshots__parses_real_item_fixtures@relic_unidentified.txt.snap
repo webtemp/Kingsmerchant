@@ -34,4 +34,5 @@ Item {
     unidentified: true,
     fractured: false,
     flags: [],
+    basic_format: false,
 }

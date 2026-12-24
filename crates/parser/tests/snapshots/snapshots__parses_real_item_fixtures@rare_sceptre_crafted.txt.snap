@@ -171,4 +171,5 @@ Item {
     flags: [
         "Sanctified",
     ],
+    basic_format: false,
 }

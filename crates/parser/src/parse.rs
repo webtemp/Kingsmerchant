@@ -21,7 +21,8 @@ const STANDALONE_FLAGS: &[&str] = &[
 
 /// Parse a POE2 "Copy Item" clipboard string into an [`Item`]. Best-effort once the `Rarity:` header is found.
 pub fn parse_item(input: &str) -> Result<Item, ParseError> {
-    if input.trim().is_empty() {
+    let input = input.trim_start_matches('\u{feff}').trim();
+    if input.is_empty() {
         return Err(ParseError::Empty);
     }
 
@@ -85,17 +86,20 @@ pub fn parse_item(input: &str) -> Result<Item, ParseError> {
         unidentified: false,
         fractured: false,
         flags: Vec::new(),
+        basic_format: false,
     };
     if unusable {
         item.flags.push("Unusable".to_string());
     }
 
+    let mut plain_stats = false;
     for (i, section) in sections.iter().enumerate().skip(1) {
         if Some(i) == name_section {
             continue;
         }
-        classify_section(section, &mut item);
+        plain_stats |= classify_section(section, &mut item);
     }
+    item.basic_format = plain_stats && item.modifiers.is_empty();
 
     Ok(item)
 }
@@ -140,32 +144,33 @@ fn split_name(rarity: &Rarity, lines: &[&str]) -> (Option<String>, Option<String
     }
 }
 
-/// Route one (non-header) section into the right field(s) of `item`.
-fn classify_section(section: &[&str], item: &mut Item) {
+/// Route one (non-header) section into the right field(s) of `item`; whether it held plain stat lines.
+fn classify_section(section: &[&str], item: &mut Item) -> bool {
+    let mut plain_stats = false;
     let nonempty: Vec<&str> = section
         .iter()
         .copied()
         .filter(|l| !l.trim().is_empty())
         .collect();
     let Some(first) = nonempty.first() else {
-        return;
+        return false;
     };
 
     if first.trim_start().starts_with('{') {
         parse_modifiers(&nonempty, item);
-        return;
+        return false;
     }
 
     if first.trim_start().starts_with('"') {
         let joined = nonempty.join("\n");
         item.flavour_text.push(joined.trim_matches('"').to_string());
-        return;
+        return false;
     }
 
     if nonempty.iter().all(|l| l.trim_end().ends_with("(rune)")) {
         item.rune_mods
             .extend(nonempty.iter().map(|l| l.trim().to_string()));
-        return;
+        return false;
     }
 
     for &line in &nonempty {
@@ -207,8 +212,22 @@ fn classify_section(section: &[&str], item: &mut Item) {
         } else if item.rarity == Rarity::Currency {
             // Currency/stackable effect + usage prose (no key, not flavour/mods).
             item.description.push(t.to_string());
+        } else if is_gear_rarity(&item.rarity) && looks_like_stat(t) {
+            plain_stats = true;
         }
     }
+    plain_stats
+}
+
+fn is_gear_rarity(rarity: &Rarity) -> bool {
+    matches!(
+        rarity,
+        Rarity::Normal | Rarity::Magic | Rarity::Rare | Rarity::Unique
+    )
+}
+
+fn looks_like_stat(line: &str) -> bool {
+    line.chars().any(|c| c.is_ascii_digit()) || line.ends_with("(implicit)")
 }
 
 /// Parse a `Requires:` value into [`Requirements`], stripping `(unmet)`-style annotations.
@@ -381,6 +400,51 @@ mod tests {
             parse_item("just some text\nnot an item"),
             Err(ParseError::NotAnItem)
         );
+    }
+
+    #[test]
+    fn leading_bom_and_crlf_do_not_shift_header_fields() {
+        let text = "\u{feff}Item Class: Helmets\r\nRarity: Rare\r\nSkull Keep\r\nDesert Cap\r\n\
+            --------\r\nItem Level: 80  \r\n\r\n";
+        let item = parse_item(text).unwrap();
+        assert_eq!(item.item_class, "Helmets");
+        assert_eq!(item.rarity, Rarity::Rare);
+        assert_eq!(item.name.as_deref(), Some("Skull Keep"));
+        assert_eq!(item.base_type.as_deref(), Some("Desert Cap"));
+        assert_eq!(item.item_level, Some(80));
+        assert_eq!(parse_item("\u{feff}\n "), Err(ParseError::Empty));
+    }
+
+    #[test]
+    fn plain_stat_lines_without_headers_are_flagged_basic_format() {
+        let text = "Item Class: Rings\nRarity: Rare\nDoom Whorl\nSapphire Ring\n--------\n\
+            Requires: Level 60\n--------\nItem Level: 80\n--------\n\
+            +25(20-30)% to Lightning Resistance (implicit)\n--------\n\
+            +50(40-55) to maximum Life\n12% increased Rarity of Items found";
+        let item = parse_item(text).unwrap();
+        assert!(item.basic_format);
+        assert!(item.modifiers.is_empty());
+        assert_eq!(item.item_level, Some(80));
+    }
+
+    #[test]
+    fn advanced_and_modless_items_are_not_basic_format() {
+        let advanced = "Item Class: Rings\nRarity: Rare\nDoom Whorl\nSapphire Ring\n--------\n\
+            Item Level: 80\n--------\n{ Prefix Modifier \"Hale\" (Tier: 1) — Life }\n\
+            +50(40-55) to maximum Life";
+        assert!(!parse_item(advanced).unwrap().basic_format);
+
+        let normal = "Item Class: Rings\nRarity: Normal\nSapphire Ring\n--------\n\
+            Requires: Level 60\n--------\nItem Level: 80";
+        assert!(!parse_item(normal).unwrap().basic_format);
+
+        let runes_only = "Item Class: Helmets\nRarity: Normal\nDesert Cap\n--------\n\
+            Item Level: 80\n--------\n8% increased Reservation Efficiency of Minion Skills (rune)";
+        assert!(!parse_item(runes_only).unwrap().basic_format);
+
+        let currency = "Item Class: Stackable Currency\nRarity: Currency\nChaos Orb\n--------\n\
+            Stack Size: 5/20\n--------\nRerolls 1 random modifier";
+        assert!(!parse_item(currency).unwrap().basic_format);
     }
 
     #[test]
@@ -619,6 +683,7 @@ mod tests {
             unidentified: false,
             fractured: false,
             flags: Vec::new(),
+            basic_format: false,
         }
     }
 

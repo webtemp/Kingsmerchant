@@ -188,4 +188,5 @@ Item {
     unidentified: false,
     fractured: true,
     flags: [],
+    basic_format: false,
 }

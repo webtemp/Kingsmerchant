@@ -5,6 +5,9 @@ pub enum Error {
     #[error("HTTP transport error: {0}")]
     Transport(String),
 
+    #[error("HTTP transport error: {0}")]
+    Connect(String),
+
     #[error("trade API returned HTTP {status}: {body}")]
     Api { status: u16, body: String },
 
@@ -13,6 +16,9 @@ pub enum Error {
          happening, enable the Cloudflare bypass in Settings."
     )]
     Cloudflare { status: u16 },
+
+    #[error("rate limited by the trade API — try again in {}s", .wait.as_secs().max(1))]
+    RateLimited { wait: std::time::Duration },
 
     #[error("failed to decode {what}: {source}")]
     Decode {

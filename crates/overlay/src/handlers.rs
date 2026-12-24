@@ -1,8 +1,7 @@
 //! Wayland trait impls for [`App`] and the `delegate_*!` macro wiring.
 
-use std::num::NonZeroU32;
+use std::time::Instant;
 
-use glutin::surface::GlSurface;
 use smithay_client_toolkit::{
     compositor::CompositorHandler,
     delegate_compositor, delegate_keyboard, delegate_layer, delegate_output, delegate_pointer,
@@ -82,8 +81,12 @@ impl CompositorHandler for App {
 }
 
 impl LayerShellHandler for App {
-    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &LayerSurface) {
-        self.exit = true;
+    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
+        if self.is_toast(layer.wl_surface()) {
+            self.hide_toast();
+        } else if let Some(which) = self.which(layer.wl_surface()) {
+            self.on_surface_closed(which);
+        }
     }
     fn configure(
         &mut self,
@@ -93,22 +96,14 @@ impl LayerShellHandler for App {
         configure: LayerSurfaceConfigure,
         _: u32,
     ) {
-        let Some(which) = self.which(layer.wl_surface()) else {
+        if self.is_toast(layer.wl_surface()) {
+            if let Some(toast) = &mut self.toast {
+                toast.on_configure(configure.new_size);
+            }
+        } else if let Some(which) = self.which(layer.wl_surface()) {
+            self.surf_mut(which).on_configure(configure.new_size);
+        } else {
             return;
-        };
-        {
-            let surf = self.surf_mut(which);
-            if configure.new_size.0 != 0 && configure.new_size.1 != 0 {
-                surf.width = configure.new_size.0;
-                surf.height = configure.new_size.1;
-            }
-            if let Some(gl) = surf.gl.as_ref() {
-                gl.gl_surface.resize(
-                    &gl.context,
-                    NonZeroU32::new(surf.width).expect("surface width is non-zero"),
-                    NonZeroU32::new(surf.height).expect("surface height is non-zero"),
-                );
-            }
         }
         // Hold off drawing until the surfaces are pinned to their output, so GL
         // only ever inits on the pinned surface (see `App::bootstrapping`).
@@ -153,16 +148,29 @@ impl SeatHandler for App {
         _: wl_seat::WlSeat,
         capability: Capability,
     ) {
+        let mut drag_ended = false;
         if capability == Capability::Keyboard {
             if let Some(k) = self.keyboard.take() {
                 k.release();
             }
+            if let Some(which) = self.focused.take() {
+                self.surf_mut(which).kbd_focus = false;
+                drag_ended |= self.end_drag(which);
+            }
         }
         if capability == Capability::Pointer {
-            self.relative_pointer = None;
+            if let Some(rp) = self.relative_pointer.take() {
+                rp.destroy();
+            }
             if let Some(p) = self.pointer.take() {
                 p.release();
             }
+            for which in [Which::Popup, Which::Settings] {
+                drag_ended |= self.end_drag(which);
+            }
+        }
+        if drag_ended {
+            self.repaint_input();
         }
     }
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
@@ -191,6 +199,10 @@ impl PointerHandler for App {
                     }
                 }
                 PointerEventKind::Leave { .. } => {
+                    let dropped = surf.end_drag();
+                    if which == Which::Popup && dropped.is_some() {
+                        popup_dropped = dropped;
+                    }
                     surf.events.push(egui::Event::PointerGone);
                 }
                 PointerEventKind::Press { button, .. } => {
@@ -208,9 +220,9 @@ impl PointerHandler for App {
                 }
                 PointerEventKind::Release { button, .. } => {
                     if button == BTN_LEFT && surf.dragging {
-                        surf.dragging = false;
+                        let dropped = surf.end_drag();
                         if which == Which::Popup {
-                            popup_dropped = Some((surf.margin_left, surf.margin_top));
+                            popup_dropped = dropped;
                         }
                     } else if let Some(b) = map_button(button) {
                         surf.events.push(egui::Event::PointerButton {
@@ -298,6 +310,7 @@ impl KeyboardHandler for App {
             return;
         };
         self.surf_mut(which).kbd_focus = false;
+        self.end_drag(which);
         if self.focused == Some(which) {
             self.focused = None;
         }
@@ -317,7 +330,7 @@ impl KeyboardHandler for App {
         _: u32,
         event: KeyEvent,
     ) {
-        self.repaint_input();
+        self.request_repaint_at(Instant::now());
         let modifiers = self.kbd_modifiers;
         // Click-to-record hotkey capture: grab the whole combo; Esc cancels.
         if self.quick.is_recording_hotkey() {
@@ -372,7 +385,7 @@ impl KeyboardHandler for App {
         _: u32,
         event: KeyEvent,
     ) {
-        self.repaint_input();
+        self.request_repaint_at(Instant::now());
         let modifiers = self.kbd_modifiers;
         let Some(which) = self.focused else {
             return;
@@ -410,9 +423,26 @@ impl OutputHandler for App {
     fn output_state(&mut self) -> &mut OutputState {
         &mut self.output_state
     }
-    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
-    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
-    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {
+        self.poe2_output_cache = None;
+        self.recreate_closed();
+    }
+    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {
+        self.poe2_output_cache = None;
+    }
+    fn output_destroyed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        output: wl_output::WlOutput,
+    ) {
+        self.poe2_output_cache = None;
+        for surf in [&mut self.popup, &mut self.settings] {
+            if surf.current_output.as_ref() == Some(&output) {
+                surf.current_output = None;
+            }
+        }
+    }
 }
 
 impl ProvidesRegistryState for App {
