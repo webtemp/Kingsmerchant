@@ -171,7 +171,7 @@ mod tests {
     fn strips_unscalable_value_annotation() {
         let n = primary("Minions' Strikes have Melee Splash — Unscalable Value");
         assert_eq!(n.template, "Minions' Strikes have Melee Splash");
-        assert!(n.values.is_empty());
+        assert_eq!(n.values.len(), 0);
         let r = primary("Gains 0.17(0.15-0.20) Charges per Second — Unscalable Value");
         assert_eq!(r.template, "Gains # Charges per Second");
         assert_eq!(r.values, [0.17]);
@@ -204,7 +204,7 @@ mod tests {
     fn flag_mod_without_numbers_is_unchanged() {
         let n = primary("Cannot be Frozen");
         assert_eq!(n.template, "Cannot be Frozen");
-        assert!(n.values.is_empty());
+        assert_eq!(n.values.len(), 0);
     }
 
     #[test]

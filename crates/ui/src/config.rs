@@ -553,7 +553,7 @@ mod tests {
         assert_eq!(cfg.hotkey_quick, "F9");
         let on_disk = std::fs::read_to_string(&path).expect("read back");
         assert!(on_disk.contains("trade_status"), "backfilled: {on_disk}");
-        assert!(backups(&dir).is_empty());
+        assert_eq!(backups(&dir).len(), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -653,7 +653,7 @@ mod tests {
         assert!(!file.save_implicit(&moved).expect("skipped"));
         assert!(file.invalid().is_some(), "broken file on disk is detected");
         assert_eq!(std::fs::read_to_string(&path).expect("untouched"), BROKEN);
-        assert!(backups(&dir).is_empty());
+        assert_eq!(backups(&dir).len(), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

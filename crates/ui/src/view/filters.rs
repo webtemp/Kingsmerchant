@@ -341,7 +341,10 @@ impl QuickModeApp {
         );
         egui::Frame::none()
             .fill(Color32::from_rgb(0x23, 0x2a, 0x3a))
-            .stroke(egui::Stroke::new(1.0, Color32::from_rgb(0x3c, 0x55, 0x7a)))
+            .stroke(egui::Stroke::new(
+                1.0_f32,
+                Color32::from_rgb(0x3c, 0x55, 0x7a),
+            ))
             .rounding(6.0)
             .inner_margin(egui::Margin::symmetric(8.0, 4.0))
             .show(ui, |ui| {

@@ -355,13 +355,13 @@ fn framed(
 ) {
     let inner = egui::Frame::none()
         .fill(header_bg())
-        .stroke(egui::Stroke::new(1.5, border))
+        .stroke(egui::Stroke::new(1.5_f32, border))
         .rounding(6.0)
         .inner_margin(margin);
     if let Some(a) = accent {
         egui::Frame::none()
             .fill(header_bg())
-            .stroke(egui::Stroke::new(1.0, a))
+            .stroke(egui::Stroke::new(1.0_f32, a))
             .rounding(9.0)
             .inner_margin(egui::Margin::same(3.0))
             .show(ui, |ui| {
@@ -886,7 +886,7 @@ mod tests {
         let mut stale = reg.take_stale(&["b.png", "d.png"]);
         stale.sort();
         assert_eq!(stale, ["a.png", "c.png"]);
-        assert!(reg.take_stale(&["b.png"]).is_empty());
+        assert_eq!(reg.take_stale(&["b.png"]).len(), 0);
     }
 
     #[test]
@@ -895,7 +895,7 @@ mod tests {
         reg.note("ok.png", false);
         reg.note("bad.png", true);
         assert_eq!(reg.take_stale(&["ok.png", "bad.png"]), ["bad.png"]);
-        assert!(reg.take_stale(&["ok.png", "bad.png"]).is_empty());
+        assert_eq!(reg.take_stale(&["ok.png", "bad.png"]).len(), 0);
     }
 
     #[test]

@@ -86,8 +86,8 @@ fn empty_listing_set_has_no_median() {
 fn decodes_real_search_capture() {
     let json = include_str!("fixtures/api/search_response_real.json");
     let resp: SearchResponse = serde_json::from_str(json).expect("real search decodes");
-    assert!(!resp.id.is_empty());
-    assert!(!resp.result.is_empty());
+    assert_ne!(resp.id.len(), 0);
+    assert_ne!(resp.result.len(), 0);
     assert!(resp.result.iter().all(|id| id.len() == 64));
 }
 
@@ -98,9 +98,9 @@ fn decodes_real_fetch_capture_with_varied_currencies() {
     let entries: Vec<_> = parsed.result.into_iter().flatten().collect();
     assert!(!entries.is_empty());
     for e in &entries {
-        assert!(!e.listing.account.name.is_empty());
+        assert_ne!(e.listing.account.name.len(), 0);
         if let Some(p) = &e.listing.price {
-            assert!(!p.currency.is_empty());
+            assert_ne!(p.currency.len(), 0);
         }
     }
     assert!(median_price(&entries).is_some());

@@ -550,7 +550,7 @@ impl WinSurface {
                     ui.set_max_width(width);
                     egui::Frame::none()
                         .fill(fill)
-                        .stroke(egui::Stroke::new(1.0, stroke))
+                        .stroke(egui::Stroke::new(1.0_f32, stroke))
                         .rounding(CORNER_RADIUS)
                         .inner_margin(egui::Margin::same(12.0))
                         .show(ui, |ui| {

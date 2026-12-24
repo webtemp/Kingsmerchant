@@ -45,7 +45,9 @@ fn app_icon(ctx: &egui::Context) -> TextureHandle {
 
 fn icon_image() -> ColorImage {
     let rgba: Vec<u8> = ICON_ARGB
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .flat_map(|p| [p[1], p[2], p[3], p[0]])
         .collect();
     ColorImage::from_rgba_unmultiplied([ICON_PX, ICON_PX], &rgba)

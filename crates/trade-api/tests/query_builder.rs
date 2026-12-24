@@ -289,14 +289,14 @@ fn detailed_query_attaches_price_range_filter() {
     assert_eq!(price.min.as_ref().unwrap().as_i64(), Some(1));
     assert_eq!(price.max.as_ref().unwrap().as_i64(), Some(20));
     assert_eq!(price.option.as_deref(), Some("exalted"));
-    assert!(req.query.stats.is_empty());
+    assert_eq!(req.query.stats.len(), 0);
 }
 
 #[test]
 fn detailed_query_with_nothing_active_is_a_bare_base_search() {
     let item = parse_item(RARE_RING).unwrap();
     let req = build_detailed_query(&item, &items(), &DetailedFilters::default());
-    assert!(req.query.stats.is_empty());
+    assert_eq!(req.query.stats.len(), 0);
     assert!(req.query.filters.trade_filters.is_none());
     assert!(req.query.filters.equipment_filters.is_none());
     assert_eq!(req.query.type_, None);
@@ -596,5 +596,5 @@ fn stats_can_be_omitted_entirely() {
         ..QueryOptions::default()
     };
     let req = build_search_query(&item, &stats(), &items(), opts);
-    assert!(req.query.stats.is_empty());
+    assert_eq!(req.query.stats.len(), 0);
 }

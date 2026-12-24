@@ -423,7 +423,7 @@ mod tests {
             +50(40-55) to maximum Life\n12% increased Rarity of Items found";
         let item = parse_item(text).unwrap();
         assert!(item.basic_format);
-        assert!(item.modifiers.is_empty());
+        assert_eq!(item.modifiers.len(), 0);
         assert_eq!(item.item_level, Some(80));
     }
 
@@ -564,7 +564,7 @@ mod tests {
 
         let m = parse_descriptor("{ Implicit Modifier }").unwrap();
         assert_eq!(m.kind, ModKind::Implicit);
-        assert!(m.tags.is_empty());
+        assert_eq!(m.tags.len(), 0);
 
         let m = parse_descriptor(r#"{ Prefix Modifier "Exploiter's" - Damage, Minion }"#).unwrap();
         assert_eq!(m.tier, None);
