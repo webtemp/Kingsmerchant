@@ -67,6 +67,8 @@ pub struct ScoutPrice {
     /// Latest listed quantity, a rough liquidity hint.
     pub volume: Option<f64>,
     pub as_of: Option<String>,
+    /// Logged prices with their timestamps, oldest first.
+    pub history: Vec<(String, f64)>,
 }
 
 /// Turn a display name into poe2scout's `ApiId` slug.
@@ -137,6 +139,13 @@ pub fn price_from_currency(raw: &ScoutCurrency, divine_price: Option<f64>) -> Sc
         .find_map(|l| l.time.clone())
         .or_else(|| logs.iter().find_map(|l| l.time.clone()));
 
+    let mut history: Vec<(String, f64)> = logs
+        .iter()
+        .filter_map(|l| Some((l.time.clone()?, l.price?)))
+        .filter(|(_, p)| p.is_finite())
+        .collect();
+    history.sort_by(|a, b| a.0.cmp(&b.0));
+
     ScoutPrice {
         api_id: raw.api_id.clone(),
         text: raw.text.clone(),
@@ -148,6 +157,7 @@ pub fn price_from_currency(raw: &ScoutCurrency, divine_price: Option<f64>) -> Sc
         high,
         volume,
         as_of,
+        history,
     }
 }
 
@@ -219,6 +229,23 @@ mod tests {
         let json = r#"{"ApiId":"x","CurrentPrice":null,"PriceLogs":[null]}"#;
         let cur: ScoutCurrency = serde_json::from_str(json).unwrap();
         assert_eq!(cur.current_price, None);
+    }
+
+    #[test]
+    fn history_is_oldest_first_and_skips_gaps() {
+        let json = r#"{"ApiId":"x","CurrentPrice":2.4,"PriceLogs":[
+            {"Time":"2026-12-25T00:00:00Z","Price":2.4,"Quantity":1},
+            null,
+            {"Time":"2026-12-23T00:00:00Z","Price":2.1,"Quantity":1},
+            {"Time":"2026-12-24T00:00:00Z","Price":null,"Quantity":1}
+        ]}"#;
+        let raw: ScoutCurrency = serde_json::from_str(json).unwrap();
+        let prices: Vec<f64> = price_from_currency(&raw, None)
+            .history
+            .iter()
+            .map(|h| h.1)
+            .collect();
+        assert_eq!(prices, [2.1, 2.4]);
     }
 
     #[test]
