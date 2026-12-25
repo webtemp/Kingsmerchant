@@ -143,7 +143,7 @@ Settings, then click a card. The look changes at once and is saved.
 | **Market**   | Dressed like the game's own trade window. The default.             |
 | **Tooltip**  | Reads like an item tooltip, price first. For quick checks.         |
 | **Two-Pane** | Prices on the left, filters on the right. For frequent traders.    |
-| **Strip**    | A slim bar that opens only when asked. For seeing more of the game. |
+| **Strip**    | A slim price bar with sections that fold away. For a tidy screen. |
 | **Ledger**   | A bright paper sales form with big figures. For easy reading.      |
 | **Dial**     | Every listing on one price dial. For judging the market by eye.    |
 | **Floating** | Loose panels, game showing between them. If you dislike windows.   |

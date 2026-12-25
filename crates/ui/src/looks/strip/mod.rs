@@ -74,7 +74,7 @@ type Screens<'a> = super::Screens<'a, Theme>;
 pub(super) const DESIGN: Design = Design {
     id: "strip",
     name: "Strip",
-    line: "A slim bar that opens only when asked. For seeing more of the game.",
+    line: "A slim price bar with sections that fold away. For a tidy screen.",
     picture: include_bytes!("picture.png"),
     style: kit::configure_style,
     width: |_, surface| match surface {
