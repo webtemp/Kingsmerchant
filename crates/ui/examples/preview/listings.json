@@ -1,0 +1,2239 @@
+{
+ "result": [
+  {
+   "id": "1111111111111111111111111111111111111111111111111111111111111111",
+   "listing": {
+    "indexed": "2026-12-25T10:58:00Z",
+    "price": {
+     "type": "~price",
+     "amount": 12,
+     "currency": "exalted"
+    },
+    "account": {
+     "name": "Emberfall#0000",
+     "lastCharacterName": "Emberfall_II",
+     "online": {
+      "league": "Standard"
+     }
+    },
+    "whisper": "@Emberfall_II Hi, I would like to buy your Apocalypse Circle listed for 12 exalted in Standard"
+   },
+   "item": {
+    "realm": "poe2",
+    "verified": true,
+    "w": 1,
+    "h": 1,
+    "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvUmluZ3MvQmFzZXR5cGVzL1J1YnlSaW5nIiwidyI6MSwiaCI6MSwic2NhbGUiOjEsInJlYWxtIjoicG9lMiJ9XQ/4f0e6f99c1/RubyRing.png",
+    "league": "Conquerors of Wraeclast",
+    "id": "1111111111111111111111111111111111111111111111111111111111111111",
+    "fractured": true,
+    "name": "Apocalypse Circle",
+    "typeLine": "Ruby Ring",
+    "baseType": "Ruby Ring",
+    "rarity": "Rare",
+    "ilvl": 17,
+    "identified": true,
+    "properties": [
+     {
+      "name": "Ring",
+      "values": [],
+      "displayMode": 0,
+      "type": 109
+     }
+    ],
+    "requirements": [
+     {
+      "name": "Level",
+      "values": [
+       [
+        "12",
+        0
+       ]
+      ],
+      "displayMode": 0,
+      "type": 62
+     }
+    ],
+    "implicitMods": [
+     {
+      "description": "+25% to [Resistances|Fire Resistance]",
+      "domain": "implicit",
+      "hash": "stat.implicit.stat_3372524247",
+      "mods": [
+       {
+        "level": 10,
+        "magnitudes": [
+         {
+          "min": "20",
+          "max": "30"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "explicitMods": [
+     {
+      "description": "+16% to [Resistances|Fire Resistance]",
+      "flags": {
+       "fractured": true,
+       "forgemarked": true
+      },
+      "domain": "fractured",
+      "hash": "stat.fractured.stat_3372524247",
+      "mods": [
+       {
+        "name": "of the Drake",
+        "tier": "S6",
+        "level": 24,
+        "magnitudes": [
+         {
+          "min": "16",
+          "max": "20"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "description": "Adds 2 to 5 [Physical|Physical] Damage to [Attack|Attacks]",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_3032590688",
+      "mods": [
+       {
+        "name": "Polished",
+        "tier": "P7",
+        "level": 16,
+        "magnitudes": [
+         {
+          "min": "2",
+          "max": "4"
+         },
+         {
+          "min": "5",
+          "max": "8"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "description": "Adds 6 to 9 [Cold] damage to [Attack|Attacks]",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_4067062424",
+      "mods": [
+       {
+        "name": "Icy",
+        "tier": "P7",
+        "level": 16,
+        "magnitudes": [
+         {
+          "min": "5",
+          "max": "6"
+         },
+         {
+          "min": "9",
+          "max": "11"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "description": "+24 to [Accuracy|Accuracy] Rating",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_803737631",
+      "mods": [
+       {
+        "name": "Precise",
+        "tier": "P8",
+        "magnitudes": [
+         {
+          "min": "11",
+          "max": "32"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "forgemarked": true,
+    "frameType": 2,
+    "frameTypeId": "Rare",
+    "extended": {
+     "hashes": {
+      "explicit": [
+       [
+        "explicit.stat_3032590688",
+        [
+         0
+        ]
+       ],
+       [
+        "explicit.stat_4067062424",
+        [
+         2
+        ]
+       ],
+       [
+        "explicit.stat_803737631",
+        [
+         1
+        ]
+       ]
+      ],
+      "implicit": [
+       [
+        "implicit.stat_3372524247",
+        [
+         0
+        ]
+       ]
+      ],
+      "fractured": [
+       [
+        "fractured.stat_3372524247",
+        [
+         0
+        ]
+       ]
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "2222222222222222222222222222222222222222222222222222222222222222",
+   "listing": {
+    "indexed": "2026-12-25T10:40:00Z",
+    "price": {
+     "type": "~price",
+     "amount": 15,
+     "currency": "exalted"
+    },
+    "account": {
+     "name": "StashTabTycoon#0000",
+     "lastCharacterName": "StashTabTycoon_II",
+     "online": {
+      "league": "Standard"
+     }
+    },
+    "hideout_token": "preview-token"
+   },
+   "item": {
+    "realm": "poe2",
+    "verified": true,
+    "w": 2,
+    "h": 4,
+    "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvV2VhcG9ucy9Ud29IYW5kV2VhcG9ucy9Dcm9zc2Jvd3MvMkhDcm9zc2JvdzEyIiwidyI6MiwiaCI6NCwic2NhbGUiOjEsInJlYWxtIjoicG9lMiJ9XQ/2072d56c84/2HCrossbow12.png",
+    "league": "Conquerors of Wraeclast",
+    "id": "2222222222222222222222222222222222222222222222222222222222222222",
+    "fractured": true,
+    "name": "Empyrean Core",
+    "typeLine": "Dedalian Crossbow",
+    "baseType": "Dedalian Crossbow",
+    "rarity": "Rare",
+    "ilvl": 64,
+    "identified": true,
+    "properties": [
+     {
+      "name": "[Crossbow]",
+      "values": [],
+      "displayMode": 0,
+      "type": 109
+     },
+     {
+      "name": "[Physical] Damage",
+      "values": [
+       [
+        "39-119",
+        1
+       ]
+      ],
+      "displayMode": 0,
+      "type": 9
+     },
+     {
+      "name": "[ElementalDamage|Elemental] Damage",
+      "values": [
+       [
+        "3-5",
+        4
+       ],
+       [
+        "2-20",
+        6
+       ]
+      ],
+      "displayMode": 0,
+      "type": 10
+     },
+     {
+      "name": "[Critical|Critical Hit] Chance",
+      "values": [
+       [
+        "7.00%",
+        0
+       ]
+      ],
+      "displayMode": 0,
+      "type": 12
+     },
+     {
+      "name": "Attacks per Second",
+      "values": [
+       [
+        "1.30",
+        0
+       ]
+      ],
+      "displayMode": 0,
+      "type": 13
+     },
+     {
+      "name": "[Reload] Time",
+      "values": [
+       [
+        "0.85",
+        0
+       ]
+      ],
+      "displayMode": 0,
+      "type": 97
+     }
+    ],
+    "requirements": [
+     {
+      "name": "Level",
+      "values": [
+       [
+        "57",
+        0
+       ]
+      ],
+      "displayMode": 0,
+      "type": 62
+     },
+     {
+      "name": "[Strength|Str]",
+      "values": [
+       [
+        "56",
+        0
+       ]
+      ],
+      "displayMode": 1,
+      "type": 63
+     },
+     {
+      "name": "[Dexterity|Dex]",
+      "values": [
+       [
+        "56",
+        0
+       ]
+      ],
+      "displayMode": 1,
+      "type": 64
+     }
+    ],
+    "implicitMods": [
+     {
+      "description": "[AimedShot|Aimed Shot]",
+      "domain": "implicit",
+      "hash": "stat.implicit.stat_815981827",
+      "mods": [
+       {
+        "magnitudes": [
+         {
+          "min": "100",
+          "max": "100"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "explicitMods": [
+     {
+      "description": "Adds 16 to 26 [Physical|Physical] Damage",
+      "flags": {
+       "fractured": true,
+       "forgemarked": true
+      },
+      "domain": "fractured",
+      "hash": "stat.fractured.stat_1940865751",
+      "mods": [
+       {
+        "name": "Honed",
+        "tier": "P6",
+        "level": 33,
+        "magnitudes": [
+         {
+          "min": "10",
+          "max": "16"
+         },
+         {
+          "min": "18",
+          "max": "28"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "description": "Adds 3 to 5 [Fire|Fire] Damage",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_709508406",
+      "mods": [
+       {
+        "name": "Heated",
+        "tier": "P10",
+        "magnitudes": [
+         {
+          "min": "2",
+          "max": "4"
+         },
+         {
+          "min": "5",
+          "max": "7"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "description": "Adds 2 to 20 [Lightning|Lightning] Damage",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_3336890334",
+      "mods": [
+       {
+        "name": "Buzzing",
+        "tier": "P9",
+        "level": 8,
+        "magnitudes": [
+         {
+          "min": "1",
+          "max": "2"
+         },
+         {
+          "min": "17",
+          "max": "25"
+         }
+        ]
+       }
+      ],
+      "flags": {
+       "desecrated": true
+      }
+     },
+     {
+      "description": "Gain 44 Life per enemy killed",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_3695891184",
+      "mods": [
+       {
+        "name": "of Valour",
+        "tier": "S3",
+        "level": 55,
+        "magnitudes": [
+         {
+          "min": "41",
+          "max": "53"
+         }
+        ]
+       }
+      ],
+      "flags": {
+       "crafted": true
+      }
+     }
+    ],
+    "forgemarked": true,
+    "frameType": 2,
+    "frameTypeId": "Rare",
+    "extended": {
+     "dps": 143,
+     "pdps": 123.5,
+     "edps": 19.5,
+     "dps_aug": true,
+     "pdps_aug": true,
+     "hashes": {
+      "explicit": [
+       [
+        "explicit.stat_709508406",
+        [
+         0
+        ]
+       ],
+       [
+        "explicit.stat_3336890334",
+        [
+         1
+        ]
+       ],
+       [
+        "explicit.stat_3695891184",
+        [
+         2
+        ]
+       ]
+      ],
+      "implicit": [
+       [
+        "implicit.stat_815981827",
+        [
+         0
+        ]
+       ]
+      ],
+      "fractured": [
+       [
+        "fractured.stat_1940865751",
+        [
+         0
+        ]
+       ]
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "3333333333333333333333333333333333333333333333333333333333333333",
+   "listing": {
+    "indexed": "2026-12-25T10:12:00Z",
+    "price": {
+     "type": "~price",
+     "amount": 18,
+     "currency": "exalted"
+    },
+    "account": {
+     "name": "quietexile#0000",
+     "lastCharacterName": "quietexile_II",
+     "online": {
+      "league": "Standard",
+      "status": "afk"
+     }
+    },
+    "whisper": "@quietexile_II Hi, I would like to buy your Pandemonium Barrage listed for 18 exalted in Standard"
+   },
+   "item": {
+    "realm": "poe2",
+    "verified": true,
+    "w": 2,
+    "h": 4,
+    "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvV2VhcG9ucy9Ud29IYW5kV2VhcG9ucy9Cb3dzL0Jhc2V0eXBlcy9Cb3cwMiIsInciOjIsImgiOjQsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/1ea0e1977e/Bow02.png",
+    "league": "Conquerors of Wraeclast",
+    "id": "3333333333333333333333333333333333333333333333333333333333333333",
+    "fractured": true,
+    "name": "Pandemonium Barrage",
+    "typeLine": "Shortbow",
+    "baseType": "Shortbow",
+    "rarity": "Rare",
+    "ilvl": 8,
+    "identified": true,
+    "properties": [
+     {
+      "name": "[Bow]",
+      "values": [],
+      "displayMode": 0,
+      "type": 109
+     },
+     {
+      "name": "[Physical] Damage",
+      "values": [
+       [
+        "7-14",
+        0
+       ]
+      ],
+      "displayMode": 0,
+      "type": 9
+     },
+     {
+      "name": "[ElementalDamage|Elemental] Damage",
+      "values": [
+       [
+        "2-4",
+        5
+       ],
+       [
+        "1-5",
+        6
+       ]
+      ],
+      "displayMode": 0,
+      "type": 10
+     },
+     {
+      "name": "[Critical|Critical Hit] Chance",
+      "values": [
+       [
+        "5.60%",
+        1
+       ]
+      ],
+      "displayMode": 0,
+      "type": 12
+     },
+     {
+      "name": "Attacks per Second",
+      "values": [
+       [
+        "1.25",
+        0
+       ]
+      ],
+      "displayMode": 0,
+      "type": 13
+     }
+    ],
+    "requirements": [
+     {
+      "name": "Level",
+      "values": [
+       [
+        "6",
+        0
+       ]
+      ],
+      "displayMode": 0,
+      "type": 62
+     },
+     {
+      "name": "[Dexterity|Dex]",
+      "values": [
+       [
+        "12",
+        0
+       ]
+      ],
+      "displayMode": 1,
+      "type": 64
+     }
+    ],
+    "explicitMods": [
+     {
+      "description": "40% increased [ElementalDamage|Elemental] Damage with [Attack|Attacks]",
+      "flags": {
+       "fractured": true,
+       "forgemarked": true
+      },
+      "domain": "fractured",
+      "hash": "stat.fractured.stat_387439868",
+      "mods": [
+       {
+        "name": "Infusing",
+        "tier": "P5",
+        "level": 16,
+        "magnitudes": [
+         {
+          "min": "36",
+          "max": "52"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "description": "Adds 2 to 4 [Cold|Cold] Damage",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_1037193709",
+      "mods": [
+       {
+        "name": "Frosted",
+        "tier": "P10",
+        "magnitudes": [
+         {
+          "min": "1",
+          "max": "2"
+         },
+         {
+          "min": "3",
+          "max": "4"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "description": "Adds 1 to 5 [Lightning|Lightning] Damage",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_3336890334",
+      "mods": [
+       {
+        "name": "Humming",
+        "tier": "P10",
+        "magnitudes": [
+         {
+          "min": "1",
+          "max": "1"
+         },
+         {
+          "min": "4",
+          "max": "6"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "description": "+17 to [Accuracy|Accuracy] Rating",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_691932474",
+      "mods": [
+       {
+        "name": "of Shining",
+        "tier": "S3",
+        "level": 8,
+        "magnitudes": [
+         {
+          "min": "10",
+          "max": "20"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "description": "+11% to [CriticalDamageBonus|Critical Damage Bonus]",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_2694482655",
+      "mods": [
+       {
+        "name": "of Ire",
+        "tier": "S6",
+        "level": 8,
+        "magnitudes": [
+         {
+          "min": "10",
+          "max": "11"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "description": "5% increased [LightRadius|Light Radius]",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_1263695895",
+      "mods": [
+       {
+        "name": "of Shining",
+        "tier": "S3",
+        "level": 8,
+        "magnitudes": [
+         {
+          "min": "5",
+          "max": "5"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "description": "12% increased [Critical|Critical Hit] Chance",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_2375316951",
+      "mods": [
+       {
+        "name": "of Menace",
+        "tier": "S6",
+        "magnitudes": [
+         {
+          "min": "10",
+          "max": "16"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "forgemarked": true,
+    "frameType": 2,
+    "frameTypeId": "Rare",
+    "extended": {
+     "dps": 23.13,
+     "pdps": 15.63,
+     "edps": 7.5,
+     "dps_aug": true,
+     "pdps_aug": true,
+     "hashes": {
+      "explicit": [
+       [
+        "explicit.stat_1037193709",
+        [
+         4
+        ]
+       ],
+       [
+        "explicit.stat_3336890334",
+        [
+         0
+        ]
+       ],
+       [
+        "explicit.stat_691932474",
+        [
+         2
+        ]
+       ],
+       [
+        "explicit.stat_2694482655",
+        [
+         1
+        ]
+       ],
+       [
+        "explicit.stat_1263695895",
+        [
+         2
+        ]
+       ],
+       [
+        "explicit.stat_2375316951",
+        [
+         3
+        ]
+       ]
+      ],
+      "fractured": [
+       [
+        "fractured.stat_387439868",
+        [
+         0
+        ]
+       ]
+      ]
+     }
+    },
+    "corrupted": true
+   }
+  },
+  {
+   "id": "4444444444444444444444444444444444444444444444444444444444444444",
+   "listing": {
+    "indexed": "2026-12-25T06:00:00Z",
+    "price": {
+     "type": "~price",
+     "amount": 20,
+     "currency": "exalted"
+    },
+    "account": {
+     "name": "Marrowgate#0000",
+     "lastCharacterName": "Marrowgate_II",
+     "online": null
+    },
+    "whisper": "@Marrowgate_II Hi, I would like to buy your Cataclysm Instrument listed for 20 exalted in Standard"
+   },
+   "item": {
+    "realm": "poe2",
+    "verified": true,
+    "w": 2,
+    "h": 2,
+    "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvV2VhcG9ucy9Ud29IYW5kV2VhcG9ucy9UcmFwcy9UcmFwMDIiLCJ3IjoyLCJoIjoyLCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/0244a46412/Trap02.png",
+    "league": "Conquerors of Wraeclast",
+    "id": "4444444444444444444444444444444444444444444444444444444444444444",
+    "fractured": true,
+    "sockets": [],
+    "name": "Cataclysm Instrument",
+    "typeLine": "Clay Trap",
+    "baseType": "Clay Trap",
+    "rarity": "Rare",
+    "ilvl": 35,
+    "identified": true,
+    "properties": [
+     {
+      "name": "[Trap]",
+      "values": [],
+      "displayMode": 0,
+      "type": 109
+     },
+     {
+      "name": "[Physical] Damage",
+      "values": [
+       [
+        "23-55",
+        1
+       ]
+      ],
+      "displayMode": 0,
+      "type": 9
+     },
+     {
+      "name": "Cold Damage",
+      "values": [
+       [
+        "9-19",
+        5
+       ]
+      ],
+      "displayMode": 0,
+      "type": 10
+     },
+     {
+      "name": "[Critical|Critical Hit] Chance",
+      "values": [
+       [
+        "10.00%",
+        0
+       ]
+      ],
+      "displayMode": 0,
+      "type": 12
+     },
+     {
+      "name": "Attacks per Second",
+      "values": [
+       [
+        "1.75",
+        0
+       ]
+      ],
+      "displayMode": 0,
+      "type": 13
+     }
+    ],
+    "requirements": [
+     {
+      "name": "Level",
+      "values": [
+       [
+        "19",
+        0
+       ]
+      ],
+      "displayMode": 0,
+      "type": 62
+     }
+    ],
+    "grantedSkills": [
+     {
+      "name": "Grants Skill",
+      "values": [
+       [
+        "Shrapnel Trap",
+        25
+       ]
+      ],
+      "displayMode": 0,
+      "icon": "https://web.poecdn.com/gen/image/WzIxLDE0LHsiayI6IjJEQXJ0L1NraWxsSWNvbnMvU2hhZG93U2hyYXBuZWxUcmFwIiwicmVhbG0iOiJwb2UyIn1d/6488c4fcde/ShadowShrapnelTrap.png"
+     }
+    ],
+    "explicitMods": [
+     {
+      "description": "Adds 9 to 19 [Cold|Cold] Damage",
+      "flags": {
+       "fractured": true,
+       "forgemarked": true
+      },
+      "domain": "fractured",
+      "hash": "stat.fractured.stat_1037193709",
+      "mods": [
+       {
+        "name": "Icy",
+        "tier": "P8",
+        "level": 16,
+        "magnitudes": [
+         {
+          "min": "9",
+          "max": "13"
+         },
+         {
+          "min": "14",
+          "max": "22"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "description": "56% increased [Physical] Damage",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_1509134228",
+      "mods": [
+       {
+        "name": "Serrated",
+        "tier": "P7",
+        "level": 8,
+        "magnitudes": [
+         {
+          "min": "50",
+          "max": "64"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "description": "Adds 7 to 21 [Physical|Physical] Damage",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_1940865751",
+      "mods": [
+       {
+        "name": "Polished",
+        "tier": "P7",
+        "level": 16,
+        "magnitudes": [
+         {
+          "min": "7",
+          "max": "11"
+         },
+         {
+          "min": "14",
+          "max": "21"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "description": "15% reduced [Attributes|Attribute] Requirements",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_3639275092",
+      "mods": [
+       {
+        "name": "of the Worthy",
+        "tier": "S5",
+        "level": 24,
+        "magnitudes": [
+         {
+          "min": "-15",
+          "max": "-15"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "forgemarked": true,
+    "frameType": 2,
+    "frameTypeId": "Rare",
+    "socketedItems": [
+     {
+      "realm": "poe2",
+      "verified": true,
+      "w": 1,
+      "h": 1,
+      "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvR2Vtcy9OZXcvU2hhZG93U2hyYXBuZWxUcmFwU2tpbGxHZW0iLCJ3IjoxLCJoIjoxLCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/be72f0124e/ShadowShrapnelTrapSkillGem.png",
+      "support": false,
+      "league": "Conquerors of Wraeclast",
+      "name": "",
+      "typeLine": "Shrapnel Trap",
+      "baseType": "Shrapnel Trap",
+      "ilvl": 0,
+      "identified": true,
+      "properties": [
+       {
+        "name": "[Attack], [Trigger], [Trap], [AoESkill|AoE], [Hazard]",
+        "values": [],
+        "displayMode": 0
+       },
+       {
+        "name": "Level",
+        "values": [
+         [
+          "1",
+          0
+         ]
+        ],
+        "displayMode": 0,
+        "type": 5
+       },
+       {
+        "name": "Cost",
+        "values": [
+         [
+          "0 Mana",
+          0
+         ]
+        ],
+        "displayMode": 0
+       },
+       {
+        "name": "Cooldown Time",
+        "values": [
+         [
+          "3.00s (4 uses)",
+          0
+         ]
+        ],
+        "displayMode": 0,
+        "type": 113
+       }
+      ],
+      "weaponRequirements": [
+       {
+        "name": "",
+        "values": [
+         [
+          "[Trap]",
+          0
+         ]
+        ],
+        "displayMode": 0,
+        "type": 96
+       }
+      ],
+      "secDescrText": "Throw a [Trap] that sprays shards of metal when [Trigger|Triggered], damaging and [Impale|Impaling] nearby enemies.",
+      "gemTabs": [
+       {
+        "name": "Shrapnel Trap",
+        "pages": [
+         {
+          "properties": [
+           {
+            "name": "Attack Damage",
+            "values": [
+             [
+              "35%",
+              0
+             ]
+            ],
+            "displayMode": 0
+           }
+          ],
+          "stats": [
+           "150% more [Impale] [BuffMagnitude|Magnitude]",
+           "[Impale|Impales] 3 times on [Hit]",
+           "Explosion radius is 1.8 metres"
+          ],
+          "skillName": "Shrapnel Trap"
+         }
+        ]
+       },
+       {
+        "name": "Throw",
+        "pages": [
+         {
+          "skillName": "Throw"
+         }
+        ]
+       }
+      ],
+      "gemSkill": "https://web.poecdn.com/gen/image/WzIxLDE0LHsiayI6IjJEQXJ0L1NraWxsSWNvbnMvU2hhZG93U2hyYXBuZWxUcmFwIiwicmVhbG0iOiJwb2UyIn1d/6488c4fcde/ShadowShrapnelTrap.png",
+      "descrText": "Skills can be managed in the Skills Panel.",
+      "frameType": 4,
+      "frameTypeId": "Gem"
+     }
+    ],
+    "extended": {
+     "dps": 106.75,
+     "pdps": 82.25,
+     "edps": 24.5,
+     "dps_aug": true,
+     "pdps_aug": true,
+     "hashes": {
+      "explicit": [
+       [
+        "explicit.stat_1509134228",
+        [
+         0
+        ]
+       ],
+       [
+        "explicit.stat_1940865751",
+        [
+         1
+        ]
+       ],
+       [
+        "explicit.stat_3639275092",
+        [
+         2
+        ]
+       ]
+      ],
+      "fractured": [
+       [
+        "fractured.stat_1037193709",
+        [
+         0
+        ]
+       ]
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "5555555555555555555555555555555555555555555555555555555555555555",
+   "listing": {
+    "indexed": "2026-12-24T20:00:00Z",
+    "price": {
+     "type": "~price",
+     "amount": 20,
+     "currency": "exalted"
+    },
+    "account": {
+     "name": "Wolfsbane#0000",
+     "lastCharacterName": "Wolfsbane_II",
+     "online": {
+      "league": "Standard"
+     }
+    },
+    "hideout_token": "preview-token"
+   },
+   "item": {
+    "realm": "poe2",
+    "verified": true,
+    "w": 2,
+    "h": 4,
+    "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvV2VhcG9ucy9Ud29IYW5kV2VhcG9ucy9Ud29IYW5kTWFjZXMvQmFzZXR5cGVzLzJITWFjZTAyIiwidyI6MiwiaCI6NCwic2NhbGUiOjEsInJlYWxtIjoicG9lMiJ9XQ/3ed2c526c1/2HMace02.png",
+    "league": "Conquerors of Wraeclast",
+    "id": "5555555555555555555555555555555555555555555555555555555555555555",
+    "fractured": true,
+    "name": "Brood Thresher",
+    "typeLine": "Oak Greathammer",
+    "baseType": "Oak Greathammer",
+    "rarity": "Rare",
+    "ilvl": 8,
+    "identified": true,
+    "properties": [
+     {
+      "name": "[Mace|Two Hand Mace]",
+      "values": [],
+      "displayMode": 0,
+      "type": 109
+     },
+     {
+      "name": "[Physical] Damage",
+      "values": [
+       [
+        "14-25",
+        0
+       ]
+      ],
+      "displayMode": 0,
+      "type": 9
+     },
+     {
+      "name": "[ElementalDamage|Elemental] Damage",
+      "values": [
+       [
+        "3-6",
+        4
+       ],
+       [
+        "6-9",
+        5
+       ]
+      ],
+      "displayMode": 0,
+      "type": 10
+     },
+     {
+      "name": "[Critical|Critical Hit] Chance",
+      "values": [
+       [
+        "5.00%",
+        0
+       ]
+      ],
+      "displayMode": 0,
+      "type": 12
+     },
+     {
+      "name": "Attacks per Second",
+      "values": [
+       [
+        "1.05",
+        0
+       ]
+      ],
+      "displayMode": 0,
+      "type": 13
+     }
+    ],
+    "requirements": [
+     {
+      "name": "Level",
+      "values": [
+       [
+        "6",
+        0
+       ]
+      ],
+      "displayMode": 0,
+      "type": 62
+     },
+     {
+      "name": "[Strength|Str]",
+      "values": [
+       [
+        "11",
+        0
+       ]
+      ],
+      "displayMode": 1,
+      "type": 63
+     }
+    ],
+    "implicitMods": [
+     {
+      "description": "Causes 40% increased [Stun|Stun] Buildup",
+      "domain": "implicit",
+      "hash": "stat.implicit.stat_791928121",
+      "mods": [
+       {
+        "magnitudes": [
+         {
+          "min": "20",
+          "max": "40"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "explicitMods": [
+     {
+      "description": "Adds 6 to 9 [Cold|Cold] Damage",
+      "flags": {
+       "fractured": true,
+       "forgemarked": true
+      },
+      "domain": "fractured",
+      "hash": "stat.fractured.stat_1037193709",
+      "mods": [
+       {
+        "name": "Chilled",
+        "tier": "P9",
+        "level": 8,
+        "magnitudes": [
+         {
+          "min": "5",
+          "max": "8"
+         },
+         {
+          "min": "8",
+          "max": "13"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "description": "Adds 3 to 6 [Fire|Fire] Damage",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_709508406",
+      "mods": [
+       {
+        "name": "Heated",
+        "tier": "P10",
+        "magnitudes": [
+         {
+          "min": "2",
+          "max": "4"
+         },
+         {
+          "min": "5",
+          "max": "7"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "description": "+11 to [Accuracy|Accuracy] Rating",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_691932474",
+      "mods": [
+       {
+        "name": "of Shining",
+        "tier": "S3",
+        "level": 8,
+        "magnitudes": [
+         {
+          "min": "10",
+          "max": "20"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "description": "34% increased [ElementalDamage|Elemental] Damage with [Attack|Attacks]",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_387439868",
+      "mods": [
+       {
+        "name": "Catalysing",
+        "tier": "P6",
+        "level": 4,
+        "magnitudes": [
+         {
+          "min": "34",
+          "max": "47"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "description": "+10% to [CriticalDamageBonus|Critical Damage Bonus]",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_2694482655",
+      "mods": [
+       {
+        "name": "of Ire",
+        "tier": "S6",
+        "level": 8,
+        "magnitudes": [
+         {
+          "min": "10",
+          "max": "11"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "description": "Grants 2 Life per Enemy [Hit]",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_821021828",
+      "mods": [
+       {
+        "name": "of Rejuvenation",
+        "tier": "S4",
+        "level": 8,
+        "magnitudes": [
+         {
+          "min": "2",
+          "max": "2"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "description": "5% increased [LightRadius|Light Radius]",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_1263695895",
+      "mods": [
+       {
+        "name": "of Shining",
+        "tier": "S3",
+        "level": 8,
+        "magnitudes": [
+         {
+          "min": "5",
+          "max": "5"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "forgemarked": true,
+    "frameType": 2,
+    "frameTypeId": "Rare",
+    "extended": {
+     "dps": 37.28,
+     "pdps": 24.68,
+     "edps": 12.6,
+     "dps_aug": true,
+     "pdps_aug": true,
+     "hashes": {
+      "explicit": [
+       [
+        "explicit.stat_709508406",
+        [
+         1
+        ]
+       ],
+       [
+        "explicit.stat_691932474",
+        [
+         2
+        ]
+       ],
+       [
+        "explicit.stat_387439868",
+        [
+         0
+        ]
+       ],
+       [
+        "explicit.stat_2694482655",
+        [
+         3
+        ]
+       ],
+       [
+        "explicit.stat_821021828",
+        [
+         4
+        ]
+       ],
+       [
+        "explicit.stat_1263695895",
+        [
+         2
+        ]
+       ]
+      ],
+      "implicit": [
+       [
+        "implicit.stat_791928121",
+        [
+         0
+        ]
+       ]
+      ],
+      "fractured": [
+       [
+        "fractured.stat_1037193709",
+        [
+         0
+        ]
+       ]
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "6666666666666666666666666666666666666666666666666666666666666666",
+   "listing": {
+    "indexed": "2026-12-24T09:00:00Z",
+    "price": {
+     "type": "~price",
+     "amount": 25,
+     "currency": "exalted"
+    },
+    "account": {
+     "name": "ThatOneMonk#0000",
+     "lastCharacterName": "ThatOneMonk_II",
+     "online": {
+      "league": "Standard"
+     }
+    },
+    "whisper": "@ThatOneMonk_II Hi, I would like to buy your Gale Knuckle listed for 25 exalted in Standard"
+   },
+   "item": {
+    "realm": "poe2",
+    "verified": true,
+    "w": 1,
+    "h": 1,
+    "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvUmluZ3MvQmFzZXR5cGVzL1RvcGF6UmluZyIsInciOjEsImgiOjEsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/83315d9397/TopazRing.png",
+    "league": "Runes of Aldur",
+    "id": "6666666666666666666666666666666666666666666666666666666666666666",
+    "name": "Gale Knuckle",
+    "typeLine": "Topaz Ring",
+    "baseType": "Topaz Ring",
+    "rarity": "Rare",
+    "ilvl": 66,
+    "identified": true,
+    "properties": [
+     {
+      "name": "Ring",
+      "values": [],
+      "displayMode": 0,
+      "type": 109
+     }
+    ],
+    "requirements": [
+     {
+      "name": "Level",
+      "values": [
+       [
+        "52",
+        0
+       ]
+      ],
+      "displayMode": 0,
+      "type": 62
+     }
+    ],
+    "implicitMods": [
+     "+24% to [Resistances|Lightning Resistance]"
+    ],
+    "explicitMods": [
+     "Adds 2 to 3 [Fire] damage to [Attack|Attacks]",
+     "23% increased [Lightning] Damage",
+     "+11 to [Intelligence|Intelligence]",
+     "+3% to all [ElementalDamage|Elemental] [Resistances]"
+    ],
+    "frameType": 2,
+    "frameTypeId": "Rare",
+    "extended": {
+     "mods": {
+      "explicit": [
+       {
+        "name": "Heated",
+        "tier": "P9",
+        "level": 1,
+        "magnitudes": [
+         {
+          "hash": "explicit.stat_1573130764",
+          "min": "1",
+          "max": "2"
+         },
+         {
+          "hash": "explicit.stat_1573130764",
+          "min": "3",
+          "max": "3"
+         }
+        ]
+       },
+       {
+        "name": "Striking",
+        "tier": "P2",
+        "level": 65,
+        "magnitudes": [
+         {
+          "hash": "explicit.stat_2231156303",
+          "min": "23",
+          "max": "26"
+         }
+        ]
+       },
+       {
+        "name": "of the Student",
+        "tier": "S7",
+        "level": 11,
+        "magnitudes": [
+         {
+          "hash": "explicit.stat_328541901",
+          "min": "9",
+          "max": "12"
+         }
+        ]
+       },
+       {
+        "name": "of the Crystal",
+        "tier": "S5",
+        "level": 12,
+        "magnitudes": [
+         {
+          "hash": "explicit.stat_2901986750",
+          "min": "3",
+          "max": "5"
+         }
+        ]
+       }
+      ],
+      "implicit": [
+       {
+        "name": "",
+        "tier": "",
+        "level": 20,
+        "magnitudes": [
+         {
+          "hash": "implicit.stat_1671376347",
+          "min": "20",
+          "max": "30"
+         }
+        ]
+       }
+      ]
+     },
+     "hashes": {
+      "explicit": [
+       [
+        "explicit.stat_1573130764",
+        [
+         0
+        ]
+       ],
+       [
+        "explicit.stat_2231156303",
+        [
+         1
+        ]
+       ],
+       [
+        "explicit.stat_328541901",
+        [
+         2
+        ]
+       ],
+       [
+        "explicit.stat_2901986750",
+        [
+         3
+        ]
+       ]
+      ],
+      "implicit": [
+       [
+        "implicit.stat_1671376347",
+        [
+         0
+        ]
+       ]
+      ]
+     }
+    },
+    "mirrored": true
+   }
+  },
+  {
+   "id": "7777777777777777777777777777777777777777777777777777777777777777",
+   "listing": {
+    "indexed": "2026-12-23T09:00:00Z",
+    "price": {
+     "type": "~price",
+     "amount": 1,
+     "currency": "divine"
+    },
+    "account": {
+     "name": "Vexaline#0000",
+     "lastCharacterName": "Vexaline_II",
+     "online": null
+    },
+    "whisper": "@Vexaline_II Hi, I would like to buy your Focused Topaz Ring of the Penguin listed for 1 divine in Standard"
+   },
+   "item": {
+    "realm": "poe2",
+    "verified": true,
+    "w": 1,
+    "h": 1,
+    "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvUmluZ3MvQmFzZXR5cGVzL1RvcGF6UmluZyIsInciOjEsImgiOjEsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/83315d9397/TopazRing.png",
+    "league": "Runes of Aldur",
+    "id": "7777777777777777777777777777777777777777777777777777777777777777",
+    "name": "",
+    "typeLine": "Focused Topaz Ring of the Penguin",
+    "baseType": "Topaz Ring",
+    "rarity": "Magic",
+    "ilvl": 18,
+    "identified": true,
+    "properties": [
+     {
+      "name": "Ring",
+      "values": [],
+      "displayMode": 0,
+      "type": 109
+     }
+    ],
+    "requirements": [
+     {
+      "name": "Level",
+      "values": [
+       [
+        "16",
+        0
+       ]
+      ],
+      "displayMode": 0,
+      "type": 62
+     }
+    ],
+    "implicitMods": [
+     "+28% to [Resistances|Lightning Resistance]"
+    ],
+    "explicitMods": [
+     "+78 to [Accuracy|Accuracy] Rating",
+     "+12% to [Resistances|Cold Resistance]"
+    ],
+    "frameType": 1,
+    "frameTypeId": "Magic",
+    "extended": {
+     "mods": {
+      "explicit": [
+       {
+        "name": "Focused",
+        "tier": "P6",
+        "level": 18,
+        "magnitudes": [
+         {
+          "hash": "explicit.stat_803737631",
+          "min": "61",
+          "max": "84"
+         }
+        ]
+       },
+       {
+        "name": "of the Penguin",
+        "tier": "S7",
+        "level": 14,
+        "magnitudes": [
+         {
+          "hash": "explicit.stat_4220027924",
+          "min": "11",
+          "max": "15"
+         }
+        ]
+       }
+      ],
+      "implicit": [
+       {
+        "name": "",
+        "tier": "",
+        "level": 20,
+        "magnitudes": [
+         {
+          "hash": "implicit.stat_1671376347",
+          "min": "20",
+          "max": "30"
+         }
+        ]
+       }
+      ]
+     },
+     "hashes": {
+      "explicit": [
+       [
+        "explicit.stat_803737631",
+        [
+         0
+        ]
+       ],
+       [
+        "explicit.stat_4220027924",
+        [
+         1
+        ]
+       ]
+      ],
+      "implicit": [
+       [
+        "implicit.stat_1671376347",
+        [
+         0
+        ]
+       ]
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "8888888888888888888888888888888888888888888888888888888888888888",
+   "listing": {
+    "indexed": "2026-12-21T09:00:00Z",
+    "price": {
+     "type": "~price",
+     "amount": 45,
+     "currency": "chaos"
+    },
+    "account": {
+     "name": "orbhoarder#0000",
+     "lastCharacterName": "orbhoarder_II",
+     "online": {
+      "league": "Standard"
+     }
+    },
+    "hideout_token": "preview-token"
+   },
+   "item": {
+    "realm": "poe2",
+    "verified": true,
+    "w": 1,
+    "h": 1,
+    "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvUmluZ3MvQmFzZXR5cGVzL1RvcGF6UmluZyIsInciOjEsImgiOjEsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/83315d9397/TopazRing.png",
+    "league": "Runes of Aldur",
+    "id": "8888888888888888888888888888888888888888888888888888888888888888",
+    "name": "Armageddon Coil",
+    "typeLine": "Topaz Ring",
+    "baseType": "Topaz Ring",
+    "rarity": "Rare",
+    "ilvl": 48,
+    "identified": false,
+    "properties": [
+     {
+      "name": "Ring",
+      "values": [],
+      "displayMode": 0,
+      "type": 109
+     },
+     {
+      "name": "Quality (Lightning Modifiers)",
+      "values": [
+       [
+        "+10%",
+        1
+       ]
+      ],
+      "displayMode": 0,
+      "type": 6
+     }
+    ],
+    "requirements": [
+     {
+      "name": "Level",
+      "values": [
+       [
+        "36",
+        0
+       ]
+      ],
+      "displayMode": 0,
+      "type": 62
+     }
+    ],
+    "implicitMods": [
+     "+23% to [Resistances|Lightning Resistance]"
+    ],
+    "frameType": 2,
+    "frameTypeId": "Rare",
+    "extended": {
+     "mods": {
+      "explicit": [
+       {
+        "name": "of the Locust",
+        "tier": "S2",
+        "level": 21,
+        "magnitudes": [
+         {
+          "hash": "explicit.stat_2557965901",
+          "min": "6",
+          "max": "6.9"
+         }
+        ]
+       },
+       {
+        "name": "Coursing",
+        "tier": "P3",
+        "level": 46,
+        "magnitudes": [
+         {
+          "hash": "explicit.stat_2231156303",
+          "min": "18",
+          "max": "22"
+         }
+        ]
+       },
+       {
+        "name": "Focused",
+        "tier": "P6",
+        "level": 18,
+        "magnitudes": [
+         {
+          "hash": "explicit.stat_803737631",
+          "min": "61",
+          "max": "84"
+         }
+        ]
+       },
+       {
+        "name": "of the Narwhal",
+        "tier": "S6",
+        "level": 26,
+        "magnitudes": [
+         {
+          "hash": "explicit.stat_4220027924",
+          "min": "16",
+          "max": "20"
+         }
+        ]
+       }
+      ],
+      "implicit": [
+       {
+        "name": "",
+        "tier": "",
+        "level": 20,
+        "magnitudes": [
+         {
+          "hash": "implicit.stat_1671376347",
+          "min": "20",
+          "max": "30"
+         }
+        ]
+       }
+      ]
+     },
+     "hashes": {
+      "explicit": [
+       [
+        "explicit.stat_2231156303",
+        [
+         1
+        ]
+       ],
+       [
+        "explicit.stat_803737631",
+        [
+         2
+        ]
+       ],
+       [
+        "explicit.stat_4220027924",
+        [
+         3
+        ]
+       ],
+       [
+        "explicit.stat_2557965901",
+        [
+         0
+        ]
+       ]
+      ],
+      "implicit": [
+       [
+        "implicit.stat_1671376347",
+        [
+         0
+        ]
+       ]
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "9999999999999999999999999999999999999999999999999999999999999999",
+   "listing": {
+    "indexed": "2026-12-18T09:00:00Z",
+    "price": {
+     "type": "~price",
+     "amount": 1.5,
+     "currency": "divine"
+    },
+    "account": {
+     "name": "Kaelthorne#0000",
+     "lastCharacterName": "Kaelthorne_II",
+     "online": {
+      "league": "Standard",
+      "status": "afk"
+     }
+    },
+    "whisper": "@Kaelthorne_II Hi, I would like to buy your Loath Gyre listed for 1.5 divine in Standard"
+   },
+   "item": {
+    "realm": "poe2",
+    "verified": true,
+    "w": 1,
+    "h": 1,
+    "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvUmluZ3MvQmFzZXR5cGVzL1RvcGF6UmluZyIsInciOjEsImgiOjEsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/83315d9397/TopazRing.png",
+    "league": "Runes of Aldur",
+    "id": "9999999999999999999999999999999999999999999999999999999999999999",
+    "name": "Loath Gyre",
+    "typeLine": "Topaz Ring",
+    "baseType": "Topaz Ring",
+    "rarity": "Rare",
+    "ilvl": 65,
+    "identified": true,
+    "properties": [
+     {
+      "name": "Ring",
+      "values": [],
+      "displayMode": 0,
+      "type": 109
+     }
+    ],
+    "requirements": [
+     {
+      "name": "Level",
+      "values": [
+       [
+        "38",
+        0
+       ]
+      ],
+      "displayMode": 0,
+      "type": 62
+     }
+    ],
+    "implicitMods": [
+     "+24% to [Resistances|Lightning Resistance]"
+    ],
+    "explicitMods": [
+     "+64 to [Evasion] Rating",
+     "+11 to all [Attributes|Attributes]",
+     "+11 to [Strength|Strength]",
+     "+27% to [Resistances|Fire Resistance]"
+    ],
+    "frameType": 2,
+    "frameTypeId": "Rare",
+    "extended": {
+     "mods": {
+      "explicit": [
+       {
+        "name": "of the Wrestler",
+        "tier": "S7",
+        "level": 11,
+        "magnitudes": [
+         {
+          "hash": "explicit.stat_4080418644",
+          "min": "9",
+          "max": "12"
+         }
+        ]
+       },
+       {
+        "name": "Fleet",
+        "tier": "P6",
+        "level": 25,
+        "magnitudes": [
+         {
+          "hash": "explicit.stat_2144192055",
+          "min": "52",
+          "max": "79"
+         }
+        ]
+       },
+       {
+        "name": "of the Comet",
+        "tier": "S1",
+        "level": 33,
+        "magnitudes": [
+         {
+          "hash": "explicit.stat_1379411836",
+          "min": "11",
+          "max": "13"
+         }
+        ]
+       },
+       {
+        "name": "of the Furnace",
+        "tier": "S4",
+        "level": 48,
+        "magnitudes": [
+         {
+          "hash": "explicit.stat_3372524247",
+          "min": "26",
+          "max": "30"
+         }
+        ]
+       }
+      ],
+      "implicit": [
+       {
+        "name": "",
+        "tier": "",
+        "level": 20,
+        "magnitudes": [
+         {
+          "hash": "implicit.stat_1671376347",
+          "min": "20",
+          "max": "30"
+         }
+        ]
+       }
+      ]
+     },
+     "hashes": {
+      "explicit": [
+       [
+        "explicit.stat_2144192055",
+        [
+         1
+        ]
+       ],
+       [
+        "explicit.stat_1379411836",
+        [
+         2
+        ]
+       ],
+       [
+        "explicit.stat_4080418644",
+        [
+         0
+        ]
+       ],
+       [
+        "explicit.stat_3372524247",
+        [
+         3
+        ]
+       ]
+      ],
+      "implicit": [
+       [
+        "implicit.stat_1671376347",
+        [
+         0
+        ]
+       ]
+      ]
+     }
+    },
+    "sanctified": true
+   }
+  },
+  {
+   "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "listing": {
+    "indexed": "2026-12-01T09:00:00Z",
+    "price": {
+     "type": "~price",
+     "amount": 3,
+     "currency": "divine"
+    },
+    "account": {
+     "name": "dustfoot#0000",
+     "lastCharacterName": "dustfoot_II",
+     "online": {
+      "league": "Standard"
+     }
+    },
+    "whisper": "@dustfoot_II Hi, I would like to buy your Topaz Ring listed for 3 divine in Standard"
+   },
+   "item": {
+    "realm": "poe2",
+    "verified": true,
+    "w": 1,
+    "h": 1,
+    "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvUmluZ3MvQmFzZXR5cGVzL1RvcGF6UmluZyIsInciOjEsImgiOjEsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/83315d9397/TopazRing.png",
+    "league": "Runes of Aldur",
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "name": "",
+    "typeLine": "Topaz Ring",
+    "baseType": "Topaz Ring",
+    "rarity": "Normal",
+    "ilvl": 55,
+    "identified": true,
+    "properties": [
+     {
+      "name": "Ring",
+      "values": [],
+      "displayMode": 0,
+      "type": 109
+     }
+    ],
+    "requirements": [
+     {
+      "name": "Level",
+      "values": [
+       [
+        "16",
+        0
+       ]
+      ],
+      "displayMode": 0,
+      "type": 62
+     }
+    ],
+    "implicitMods": [
+     "+27% to [Resistances|Lightning Resistance]"
+    ],
+    "frameType": 0,
+    "frameTypeId": "Normal",
+    "extended": {
+     "mods": {
+      "implicit": [
+       {
+        "name": "",
+        "tier": "",
+        "level": 20,
+        "magnitudes": [
+         {
+          "hash": "implicit.stat_1671376347",
+          "min": "20",
+          "max": "30"
+         }
+        ]
+       }
+      ]
+     },
+     "hashes": {
+      "implicit": [
+       [
+        "implicit.stat_1671376347",
+        [
+         0
+        ]
+       ]
+      ]
+     }
+    }
+   }
+  }
+ ]
+}

@@ -30,3 +30,6 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 # Config hot-reload: watch config.json for external edits.
 notify = "8"
 egui-phosphor = "0.7"
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }

@@ -49,6 +49,10 @@ pub(crate) const FILTER_DEBOUNCE: Duration = Duration::from_secs(4);
 pub(crate) const POESESSID_DEBOUNCE: Duration = Duration::from_millis(700);
 
 pub const POPUP_WIDTH: u32 = 600;
+pub const SETTINGS_WIDTH: u32 = 540;
+pub const TOAST_WIDTH: u32 = 320;
+const SURFACE_PADDING: f32 = 12.0;
+const SURFACE_ROUNDING: f32 = 14.0;
 
 pub type Client = TradeClient<ImpersonateTransport<ReqwestTransport>>;
 
@@ -829,6 +833,31 @@ pub fn resolve_log_filter(level: &str) -> String {
         }
         explicit => explicit.to_string(),
     }
+}
+
+/// Draw `render` inside the shared surface frame and return its measured height.
+pub fn show_surface(
+    ctx: &egui::Context,
+    width: f32,
+    fill: egui::Color32,
+    stroke: egui::Color32,
+    render: impl FnOnce(&mut egui::Ui),
+) -> f32 {
+    let area = egui::Area::new(egui::Id::new("surface"))
+        .fixed_pos(egui::pos2(0.0, 0.0))
+        .show(ctx, |ui| {
+            ui.set_max_width(width);
+            egui::Frame::none()
+                .fill(fill)
+                .stroke(egui::Stroke::new(1.0_f32, stroke))
+                .rounding(SURFACE_ROUNDING)
+                .inner_margin(egui::Margin::same(SURFACE_PADDING))
+                .show(ui, |ui| {
+                    ui.set_width(width - 2.0 * SURFACE_PADDING);
+                    render(ui);
+                });
+        });
+    area.response.rect.height()
 }
 
 /// Install the HTTP/image loaders egui_extras needs for item icons.

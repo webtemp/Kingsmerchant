@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use trade_api::http::{HttpRequest, HttpResponse, HttpTransport, Method};
-use trade_api::poeprices::price_estimate;
+use trade_api::poeprices::{price_estimate, DEFAULT_BASE_URL};
 use trade_api::Error;
 
 struct OneShot {
@@ -44,7 +44,7 @@ fn ok(body: &str) -> HttpResponse {
 #[tokio::test]
 async fn successful_prediction_parses_and_builds_the_url() {
     let (transport, seen) = OneShot::new(ok(include_str!("fixtures/api/poeprices_estimate.json")));
-    let est = price_estimate(&transport, "Standard", "Test")
+    let est = price_estimate(&transport, DEFAULT_BASE_URL, "Standard", "Test")
         .await
         .unwrap()
         .expect("a prediction");
@@ -65,7 +65,7 @@ async fn successful_prediction_parses_and_builds_the_url() {
 #[tokio::test]
 async fn league_with_spaces_is_percent_encoded() {
     let (transport, seen) = OneShot::new(ok(include_str!("fixtures/api/poeprices_estimate.json")));
-    let _ = price_estimate(&transport, "Runes of Aldur", "x")
+    let _ = price_estimate(&transport, DEFAULT_BASE_URL, "Runes of Aldur", "x")
         .await
         .unwrap();
     let url = &seen.lock().unwrap()[0].url;
@@ -75,7 +75,7 @@ async fn league_with_spaces_is_percent_encoded() {
 #[tokio::test]
 async fn a_decline_is_none_not_an_error() {
     let (transport, _) = OneShot::new(ok(include_str!("fixtures/api/poeprices_declined.json")));
-    let est = price_estimate(&transport, "Standard", "Test")
+    let est = price_estimate(&transport, DEFAULT_BASE_URL, "Standard", "Test")
         .await
         .unwrap();
     assert!(est.is_none());
@@ -88,6 +88,6 @@ async fn http_error_surfaces_as_err() {
         headers: Vec::new(),
         body: "rate limited".to_string(),
     });
-    let result = price_estimate(&transport, "Standard", "Test").await;
+    let result = price_estimate(&transport, DEFAULT_BASE_URL, "Standard", "Test").await;
     assert!(matches!(result, Err(Error::Api { status: 429, .. })));
 }

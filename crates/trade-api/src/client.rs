@@ -35,6 +35,7 @@ pub struct ClientConfig {
     pub league: String,
     pub realm: Option<String>,
     pub scout_base_url: String,
+    pub estimate_base_url: String,
 }
 
 impl ClientConfig {
@@ -44,6 +45,7 @@ impl ClientConfig {
             league: league.into(),
             realm: None,
             scout_base_url: crate::scout::DEFAULT_BASE_URL.to_string(),
+            estimate_base_url: crate::poeprices::DEFAULT_BASE_URL.to_string(),
         }
     }
 }
@@ -484,7 +486,13 @@ impl<T: HttpTransport> TradeClient<T> {
         &self,
         item_text: &str,
     ) -> Result<Option<crate::poeprices::PriceEstimate>, Error> {
-        crate::poeprices::price_estimate(&self.transport, &self.league(), item_text).await
+        crate::poeprices::price_estimate(
+            &self.transport,
+            &self.config.estimate_base_url,
+            &self.league(),
+            item_text,
+        )
+        .await
     }
 
     fn with_realm(&self, mut url: String) -> String {

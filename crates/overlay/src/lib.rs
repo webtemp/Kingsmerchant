@@ -32,11 +32,9 @@ use wayland_client::{
 };
 use wayland_protocols::wp::relative_pointer::zv1::client::zwp_relative_pointer_v1;
 
-use ui::{Hotkey, QuickModeApp};
+use ui::{Hotkey, QuickModeApp, SETTINGS_WIDTH, TOAST_WIDTH};
 
-use crate::surface::{
-    Placement, Shared, WinSurface, POPUP_INIT_WIDTH, SETTINGS_WIDTH, TOAST_WIDTH,
-};
+use crate::surface::{Placement, Shared, WinSurface, POPUP_INIT_WIDTH};
 
 mod handlers;
 mod input_map;

@@ -30,8 +30,6 @@ use crate::App;
 
 /// Initial popup width before content measurement grows it; settings is fixed.
 pub(crate) const POPUP_INIT_WIDTH: u32 = 470;
-pub(crate) const SETTINGS_WIDTH: u32 = 540;
-pub(crate) const TOAST_WIDTH: u32 = 320;
 const INITIAL_HEIGHT: u32 = 200;
 /// Vertical space egui lays content out in while measuring; then shrunk to fit.
 const LAYOUT_HEIGHT: f32 = 1600.0;
@@ -43,7 +41,6 @@ const HEIGHT_DEADBAND: u32 = 8;
 /// on the same frame instead of waiting two frames to settle, so the surface
 /// never flashes at a stale size.
 const BIG_JUMP: u32 = 64;
-const CORNER_RADIUS: f32 = 14.0;
 
 struct Perf {
     frames: u32,
@@ -543,24 +540,9 @@ impl WinSurface {
                         );
                     });
             }
-            let render = render.take();
-            let resp = egui::Area::new(egui::Id::new("surface"))
-                .fixed_pos(egui::pos2(0.0, 0.0))
-                .show(c, |ui| {
-                    ui.set_max_width(width);
-                    egui::Frame::none()
-                        .fill(fill)
-                        .stroke(egui::Stroke::new(1.0_f32, stroke))
-                        .rounding(CORNER_RADIUS)
-                        .inner_margin(egui::Margin::same(12.0))
-                        .show(ui, |ui| {
-                            ui.set_width(width - 24.0);
-                            if let Some(render) = render {
-                                render(ui);
-                            }
-                        });
-                });
-            measured = resp.response.rect.height();
+            if let Some(render) = render.take() {
+                measured = ui::show_surface(c, width, fill, stroke, render);
+            }
         });
 
         // Bridge egui's copy/cut out to the system clipboard.

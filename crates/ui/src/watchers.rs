@@ -25,6 +25,14 @@ pub struct HotkeyHandle {
 }
 
 impl HotkeyHandle {
+    /// A handle with no watcher behind it, for previews.
+    pub fn detached(config: &Config) -> Self {
+        HotkeyHandle {
+            control: HotkeyControl::new(Self::bindings_from(config)),
+            require_focus: Arc::new(AtomicBool::new(config.require_poe2_focus)),
+        }
+    }
+
     fn bindings_from(config: &Config) -> HotkeyBindings {
         HotkeyBindings::from_strings(
             &config.hotkey_quick,

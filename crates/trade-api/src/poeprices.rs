@@ -5,7 +5,7 @@ use serde::Deserialize;
 use crate::error::Error;
 use crate::http::{HttpRequest, HttpResponse, HttpTransport, Method};
 
-const BASE_URL: &str = "https://www.poeprices.info";
+pub const DEFAULT_BASE_URL: &str = "https://www.poeprices.info";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PriceEstimate {
@@ -35,11 +35,12 @@ struct RawEstimate {
 /// `Ok(None)` when poeprices can't price it; `Err` only on transport failures.
 pub async fn price_estimate<T: HttpTransport>(
     transport: &T,
+    base_url: &str,
     league: &str,
     item_text: &str,
 ) -> Result<Option<PriceEstimate>, Error> {
     let url = format!(
-        "{BASE_URL}/api?l={}&i={}",
+        "{base_url}/api?l={}&i={}",
         crate::http::percent_encode(league),
         crate::http::percent_encode(&base64_encode(item_text.as_bytes())),
     );
