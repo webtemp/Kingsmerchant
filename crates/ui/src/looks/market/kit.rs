@@ -373,14 +373,14 @@ fn plaque_at(p: &Painter, art: &Art, r: Rect, crown: &Crown, lit: f32) {
     blit(p, &art.bracket, right, mirrored(FULL), metal);
 
     if well {
-        lit_title(p, gold, title, r.width() - 84.0, lit);
+        lit_title(p, gold, title, r.width() - 72.0, lit);
     } else {
         engraved_title(p, gold, title, r.width() - 96.0, lit);
     }
 }
 
 fn dark_well(p: &Painter, gold: Rect) {
-    let well = gold.shrink2(vec2(30.0, 3.0));
+    let well = gold.shrink2(vec2(20.0, 3.0));
     let ink = Color32::from_rgb(10, 7, 4);
     let core = well.shrink2(vec2(34.0, 0.0));
     p.rect_filled(core, 0.0, ink);
@@ -401,11 +401,11 @@ fn lit_title(p: &Painter, gold: Rect, title: &str, room: f32, lit: f32) {
         let bright = Color32::from_rgb(255, 250, 232);
         let gold = mix(accent_gold(), CREAM, 0.25);
         vec![
-            galley(p, figure, trajan(50.0 * k), bright),
-            galley(p, unit, trajan(30.0 * k), gold),
+            galley(p, figure, trajan(46.0 * k), bright),
+            galley(p, &unit.to_uppercase(), trajan(46.0 * k), gold),
         ]
     };
-    let gap = 13.0;
+    let gap = 15.0;
     let width = |parts: &[Arc<Galley>]| {
         let ink: f32 = parts.iter().map(|g| g.mesh_bounds.width()).sum();
         ink + gap * (parts.len() - 1) as f32
@@ -421,11 +421,11 @@ fn lit_title(p: &Painter, gold: Rect, title: &str, room: f32, lit: f32) {
     fade(p, halo.with_max_x(c.x), Color32::TRANSPARENT, heat);
     fade(p, halo.with_min_x(c.x), heat, Color32::TRANSPARENT);
 
-    let baseline = c.y + parts[0].mesh_bounds.height() * 0.5;
+    let top = c.y - parts[parts.len() - 1].mesh_bounds.center().y;
     let mut x = c.x - total * 0.5;
     for g in parts {
         let ink = g.mesh_bounds;
-        let at = pos2(x - ink.left(), baseline - ink.bottom()).round();
+        let at = pos2(x - ink.left(), top).round();
         x += ink.width() + gap;
         let mut shadow = TextShape::new(at + vec2(0.0, 2.0), Arc::clone(&g), Color32::BLACK);
         shadow.override_text_color = Some(Color32::BLACK);

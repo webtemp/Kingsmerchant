@@ -67,7 +67,7 @@ impl Headline {
 }
 
 const CROWN_H: f32 = 92.0;
-const PLAQUE: egui::Vec2 = vec2(430.0, 70.0);
+const PLAQUE: egui::Vec2 = vec2(480.0, 72.0);
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum FilterTab {
@@ -224,6 +224,7 @@ impl Screens<'_> {
                 format!("{} Exalted", fmt_figure(price.exalted)),
                 price
                     .divine
+                    .filter(|d| *d >= 0.001)
                     .map(|d| format!("\u{2248} {} Divine", fmt_figure(d)))
                     .unwrap_or_default(),
             ),
