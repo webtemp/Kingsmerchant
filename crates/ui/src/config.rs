@@ -9,6 +9,8 @@ use anyhow::Context as _;
 
 use serde::{Deserialize, Serialize};
 
+use crate::Look;
+
 pub(crate) const DEFAULT_CACHE_TTL_SECS: u32 = 30;
 pub(crate) const MAX_CACHE_TTL_SECS: u32 = 120;
 
@@ -50,6 +52,8 @@ pub struct Config {
     /// Fixed-mode top-left position, in output-logical pixels from the top-left.
     pub fixed_x: i32,
     pub fixed_y: i32,
+    // What the Strip look opens with: `listings`, `filters`, `item` or `price`.
+    pub unfold: String,
     /// Emit the per-second overlay performance log.
     pub perf_metrics: bool,
     /// `POESESSID` cookie (32-hex); sent only to pathofexile.com. Treat like a password.
@@ -61,11 +65,17 @@ pub struct Config {
     /// `cf_clearance` cookie from the browser, used only when `impersonate` is on.
     #[serde(default)]
     pub cf_clearance: Option<String>,
+    pub look: Look,
     pub theme: ThemeConfig,
+    // Whose colours `theme` holds; differs from `look` only after a hand edit.
+    #[serde(default)]
+    pub theme_look: String,
+    // The colours of the looks not in use, by look id.
+    pub look_themes: BTreeMap<String, ThemeConfig>,
 }
 
 /// Hex `#rrggbb` colours (malformed → default); rarity/frame colours stay in-game.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ThemeConfig {
     pub accent_gold: String,
@@ -118,11 +128,15 @@ impl Default for Config {
             position_mode: "center".to_string(),
             fixed_x: 100,
             fixed_y: 100,
+            unfold: "listings".to_string(),
             perf_metrics: false,
             poesessid: None,
             impersonate: false,
             cf_clearance: None,
+            look: Look::default(),
             theme: ThemeConfig::default(),
+            theme_look: Look::default().id().to_string(),
+            look_themes: BTreeMap::new(),
         }
     }
 }
@@ -192,6 +206,27 @@ impl Config {
         // Out-of-range TTL falls back to the default rather than clamping to the cap.
         if !(0..=MAX_CACHE_TTL_SECS).contains(&self.cache_ttl_secs) {
             self.cache_ttl_secs = DEFAULT_CACHE_TTL_SECS;
+        }
+        self.settle_theme();
+    }
+
+    pub fn set_look(&mut self, look: Look) {
+        self.settle_theme();
+        self.look = look;
+        self.settle_theme();
+    }
+
+    // Each look keeps its own colours: `theme` is the current look's, the rest wait in `look_themes`.
+    fn settle_theme(&mut self) {
+        let look = self.look.id();
+        let owner = std::mem::replace(&mut self.theme_look, look.to_string());
+        if owner.is_empty() || owner == look {
+            return;
+        }
+        let ours = self.look_themes.remove(look).unwrap_or_default();
+        let theirs = std::mem::replace(&mut self.theme, ours);
+        if theirs != ThemeConfig::default() {
+            self.look_themes.insert(owner, theirs);
         }
     }
 
@@ -781,5 +816,77 @@ mod tests {
         assert!(Config::load_from(&path).is_err());
         assert_eq!(std::fs::read(&path).expect("original"), [0xff, 0xfe, 0x00]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    fn parsed(json: &str) -> Config {
+        Config::parse(Path::new("config.json"), json.as_bytes()).expect("valid config")
+    }
+
+    fn round_trip(config: &Config) -> Config {
+        parsed(&serde_json::to_string(config).expect("serialize"))
+    }
+
+    fn gold(hex: &str) -> ThemeConfig {
+        ThemeConfig {
+            accent_gold: hex.to_string(),
+            ..ThemeConfig::default()
+        }
+    }
+
+    #[test]
+    fn a_config_from_before_looks_opens_in_the_default_with_its_colours() {
+        let cfg = parsed(r##"{"hotkey_quick":"F9","theme":{"accent_gold":"#112233"}}"##);
+        assert_eq!(cfg.look, Look::Market);
+        assert_eq!(cfg.theme_look, "market");
+        assert_eq!(cfg.theme, gold("#112233"));
+        assert_eq!(cfg.hotkey_quick, "F9");
+        assert!(cfg.look_themes.is_empty());
+    }
+
+    #[test]
+    fn an_unknown_look_falls_back_to_the_default() {
+        for json in [
+            r#"{"look":"hologram"}"#,
+            r#"{"look":7}"#,
+            r#"{"look":null}"#,
+        ] {
+            assert_eq!(parsed(json).look, Look::Market, "{json}");
+        }
+    }
+
+    #[test]
+    fn every_look_survives_saving_and_loading() {
+        for look in Look::ALL {
+            let mut cfg = Config::default();
+            cfg.set_look(look);
+            assert_eq!(round_trip(&cfg).look, look);
+        }
+    }
+
+    #[test]
+    fn each_look_keeps_its_own_colours() {
+        let mut cfg = parsed(r##"{"theme":{"accent_gold":"#112233"}}"##);
+        cfg.set_look(Look::Strip);
+        assert_eq!(cfg.theme, ThemeConfig::default());
+        cfg.theme = gold("#445566");
+        let mut cfg = round_trip(&cfg);
+        for look in Look::ALL {
+            cfg.set_look(look);
+        }
+        cfg.set_look(Look::Market);
+        assert_eq!(cfg.theme, gold("#112233"));
+        cfg.set_look(Look::Strip);
+        assert_eq!(cfg.theme, gold("#445566"));
+        assert_eq!(cfg.look_themes.len(), 1, "untouched looks store nothing");
+    }
+
+    #[test]
+    fn a_hand_edited_look_brings_its_own_colours() {
+        let cfg = parsed(
+            r##"{"look":"dial","theme_look":"market","theme":{"accent_gold":"#112233"},
+                "look_themes":{"dial":{"accent_gold":"#445566"}}}"##,
+        );
+        assert_eq!(cfg.theme, gold("#445566"));
+        assert_eq!(cfg.theme_look, "dial");
+        assert_eq!(cfg.look_themes.get("market"), Some(&gold("#112233")));
     }
 }

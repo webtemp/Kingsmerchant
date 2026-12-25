@@ -4,16 +4,16 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
 
-use parser::{Item, Rarity};
+use parser::{Item, Modifier, Rarity};
 use tokio::task::AbortHandle;
-use trade_api::{DetailedFilters, MiscSelection};
+use trade_api::{DetailedFilters, LocalContext, MappedStat, MiscSelection, StatDefinitions};
 
 use crate::model::{
-    build_equipment_rows, fmt_amount, item_hash, open_affix_slots, parse_status, scaled_min,
-    waystone_tier, EquipmentRow, ExchangePhase, MinFilter, Msg, Phase, PriceFilterState, PriceMode,
-    ScoutPhase, SessionCheck, StatFilterRow,
+    build_equipment_rows, capitalised, fmt_amount, item_hash, open_affix_slots, parse_status,
+    scaled_min, waystone_tier, EquipmentRow, ExchangePhase, MinFilter, ModOrigin, Msg, Phase,
+    PriceFilterState, PriceMode, ScoutPhase, SessionCheck, StatFilterRow,
 };
-use crate::{view, CopyStatus, QuickModeApp, SAMPLE};
+use crate::{looks, CopyStatus, QuickModeApp, SAMPLE};
 
 /// Pseudo stat ids for open prefix / suffix slots on craftable rares.
 const EMPTY_PREFIX_STAT: &str = "pseudo.pseudo_number_of_empty_prefix_mods";
@@ -53,13 +53,14 @@ impl QuickModeApp {
         self.reset_estimate();
         self.icon_url = None;
         self.copy_status = None;
+        self.looks.next_item();
         self.phase = Phase::Idle;
         self.scout_phase = ScoutPhase::Idle;
         let item = match parser::parse_item(&self.item_text) {
             Ok(item) => item,
             Err(e) => {
                 self.clear_item();
-                view::retain_icons(ctx, &[]);
+                looks::retain_icons(ctx, &[]);
                 self.phase = Phase::Failed(format!("Not a POE2 item: {e}"));
                 return;
             }
@@ -76,7 +77,6 @@ impl QuickModeApp {
         self.mode = PriceMode::Item;
 
         let exceptional = self.is_exceptional_base(&item);
-        self.filter_body_h = 0.0;
         self.filters = self.build_filter_rows(&item);
         self.unfilterable_mods = self.client.stats().unmapped_explicit_lines(&item);
         self.equipment = build_equipment_rows(&item, self.config.filter_min_percent, exceptional);
@@ -378,17 +378,28 @@ impl QuickModeApp {
     fn build_filter_rows(&self, item: &Item) -> Vec<StatFilterRow> {
         let mut rows = Vec::new();
         let mut seen = HashSet::new();
+        let local = LocalContext::for_item(item);
+        let by_mod: Vec<Vec<MappedStat>> = item
+            .modifiers
+            .iter()
+            .map(|m| self.client.stats().map_modifier(m, local))
+            .collect();
         // Most mods start ticked; implicits and configured noise mods start unticked.
+        let sources = mod_sources(self.client.stats(), item);
         for mapped in self.client.stats().map_item(item) {
             if !seen.insert(mapped.id.clone()) {
                 continue;
             }
+            let origin = origin_of(&mapped, &sources);
             let rolled = mapped.filter_value();
             let is_implicit = mapped.stat_type == "implicit";
             let off = self
                 .config
                 .filter_off_by_default(&mapped.template, is_implicit);
             let pct = self.config.filter_min_percent;
+            let mods = (0..by_mod.len())
+                .filter(|i| by_mod[*i].iter().any(|m| same_stat(m, &mapped)))
+                .collect();
             rows.push(StatFilterRow {
                 id: mapped.id,
                 label: mapped.template,
@@ -398,6 +409,9 @@ impl QuickModeApp {
                     .unwrap_or_default(),
                 max: String::new(),
                 is_implicit,
+                origin,
+                values: mapped.values,
+                mods,
             });
         }
 
@@ -420,6 +434,9 @@ impl QuickModeApp {
                 min: level.map(fmt_amount).unwrap_or_default(),
                 max: String::new(),
                 is_implicit: false,
+                origin: ModOrigin::plain(format!("Grants {}", prop.value)),
+                values: mapped.values,
+                mods: Vec::new(),
             });
         }
 
@@ -430,6 +447,9 @@ impl QuickModeApp {
             min,
             max: String::new(),
             is_implicit: false,
+            origin: ModOrigin::plain(capitalised(label.trim_start_matches("# "))),
+            values: Vec::new(),
+            mods: Vec::new(),
         };
 
         // Tablet uses remaining: seed the min with the current count, ticked on (exact count).
@@ -481,6 +501,46 @@ impl QuickModeApp {
         }
         rows
     }
+}
+
+fn affix_key(id: &str) -> (bool, &str) {
+    match id.split_once('.') {
+        Some(("explicit" | "crafted" | "fractured" | "desecrated", stat)) => (true, stat),
+        _ => (false, id),
+    }
+}
+
+fn mod_sources<'a>(
+    stats: &StatDefinitions,
+    item: &'a Item,
+) -> Vec<(String, &'a Modifier, &'a str)> {
+    let ctx = LocalContext::for_item(item);
+    item.modifiers
+        .iter()
+        .flat_map(|m| m.stats.iter().map(move |line| (m, line)))
+        .filter_map(|(m, line)| {
+            let single = Modifier {
+                stats: vec![line.clone()],
+                ..m.clone()
+            };
+            let mapped = stats.map_modifier(&single, ctx).pop()?;
+            Some((mapped.id, m, line.as_str()))
+        })
+        .collect()
+}
+
+fn origin_of(mapped: &MappedStat, sources: &[(String, &Modifier, &str)]) -> ModOrigin {
+    let from: Vec<(&Modifier, &str)> = sources
+        .iter()
+        .filter(|(id, ..)| affix_key(id) == affix_key(&mapped.id))
+        .map(|(_, m, line)| (*m, *line))
+        .collect();
+    ModOrigin::of(&mapped.template, &mapped.values, &from)
+}
+
+fn same_stat(source: &MappedStat, row: &MappedStat) -> bool {
+    let affix = |m: &MappedStat| !matches!(m.stat_type.as_str(), "implicit" | "enchant" | "rune");
+    affix(source) == affix(row) && source.id.rsplit('.').next() == row.id.rsplit('.').next()
 }
 
 /// Whether an item's rarity makes it a fungible bulk-exchange commodity.

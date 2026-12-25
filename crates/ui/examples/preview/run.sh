@@ -10,8 +10,32 @@ scene=$1 out=$(realpath -m "$2")
 shift 2
 if [ "$scene" = all ]; then dir=$out; else dir=$(dirname "$out"); fi
 mkdir -p "$dir"
+files=()
+args=()
+mount() {
+    file=$(realpath "$1")
+    files+=(--ro-bind "$file" "$file")
+}
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --theme | --config)
+            mount "$2"
+            args+=("$1" "$file")
+            shift 2
+            ;;
+        reload:*)
+            mount "${1#reload:}"
+            args+=("reload:$file")
+            shift
+            ;;
+        *)
+            args+=("$1")
+            shift
+            ;;
+    esac
+done
 exec bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /run/user --tmpfs /tmp \
-    --ro-bind "$root" "$root" --ro-bind "$target" "$target" --bind "$dir" "$dir" \
+    --ro-bind "$root" "$root" --ro-bind "$target" "$target" --bind "$dir" "$dir" "${files[@]}" \
     --unshare-pid --die-with-parent --clearenv --setenv PATH /usr/bin \
     --setenv HOME /tmp --setenv UI_PREVIEW_DEFINITIONS "$defs" \
-    "$target/debug/examples/preview" "$scene" "$out" "$@"
+    "$target/debug/examples/preview" "$scene" "$out" "${args[@]}"

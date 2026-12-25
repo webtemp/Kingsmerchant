@@ -23,13 +23,13 @@ pub(crate) enum Mode {
     RateLimited,
 }
 
-pub(crate) fn serve(mode: Mode) -> Result<String> {
+pub(crate) fn serve(mode: Mode, art: bool) -> Result<String> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let base = format!("http://{}", listener.local_addr()?);
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             std::thread::spawn(move || {
-                let _ = handle(stream, mode);
+                let _ = handle(stream, mode, art);
             });
         }
     });
@@ -44,7 +44,7 @@ fn definitions(name: &str) -> (u16, String) {
     }
 }
 
-fn respond(path: &str, mode: Mode) -> (u16, String) {
+fn respond(path: &str, mode: Mode, art: bool) -> (u16, String) {
     if let Some(name) = path.strip_prefix("/api/trade2/data/") {
         return match name {
             "leagues" => (200, LEAGUES.to_string()),
@@ -74,7 +74,12 @@ fn respond(path: &str, mode: Mode) -> (u16, String) {
         };
     }
     if path.starts_with("/api/trade2/fetch") {
-        return (200, LISTINGS.to_string());
+        let listings = if art {
+            LISTINGS.to_string()
+        } else {
+            LISTINGS.replace("\"icon\":", "\"hidden\":")
+        };
+        return (200, listings);
     }
     if path.starts_with("/api/trade2/exchange") {
         return (200, EXCHANGE.to_string());
@@ -91,7 +96,7 @@ fn respond(path: &str, mode: Mode) -> (u16, String) {
     (404, "{}".to_string())
 }
 
-fn handle(mut stream: TcpStream, mode: Mode) -> Result<()> {
+fn handle(mut stream: TcpStream, mode: Mode, art: bool) -> Result<()> {
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut first = String::new();
     reader.read_line(&mut first)?;
@@ -116,7 +121,7 @@ fn handle(mut stream: TcpStream, mode: Mode) -> Result<()> {
             String::from_utf8_lossy(&body)
         );
     }
-    let (status, reply) = respond(path, mode);
+    let (status, reply) = respond(path, mode, art);
     let retry = if status == 429 {
         "Retry-After: 30\r\n"
     } else {

@@ -5,15 +5,15 @@
 mod mock;
 mod raster;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use mock::Mode;
 use ui::config::Config;
-use ui::{Hotkey, HotkeyHandle, QuickModeApp};
+use ui::{Hotkey, HotkeyHandle, Look, QuickModeApp, Surface};
 
 const LAYOUT_HEIGHT: f32 = 1600.0;
 const MIN_HEIGHT: u32 = 80;
@@ -21,16 +21,9 @@ const MAX_HEIGHT: u32 = 1300;
 const FRAME: Duration = Duration::from_millis(16);
 const ITEMS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../parser/tests/items");
 
-#[derive(Clone, Copy, PartialEq)]
-enum Surface {
-    Popup,
-    Settings,
-    Toast,
-}
-
 const SCENES: &[&str] = &[
     "idle", "reading", "missed", "rare", "ring", "sceptre", "normal", "magic", "gem", "currency",
-    "exchange", "loading", "empty", "error", "limited", "notitem", "settings", "toast",
+    "exchange", "loading", "empty", "error", "limited", "notitem", "settings", "looks", "toast",
 ];
 
 struct Scene {
@@ -60,7 +53,7 @@ fn scene(name: &str) -> Result<Scene> {
         "empty" => popup(file("rare_ring.txt"), Mode::Empty),
         "error" => popup(file("rare_ring.txt"), Mode::Error),
         "limited" => popup(file("rare_ring.txt"), Mode::RateLimited),
-        "settings" => Scene {
+        "settings" | "looks" => Scene {
             surface: Surface::Settings,
             item: None,
             mock: Mode::Normal,
@@ -77,16 +70,37 @@ fn scene(name: &str) -> Result<Scene> {
     })
 }
 
+// Like the overlay, every surface has its own egui context.
+struct Screen {
+    ctx: egui::Context,
+    painter: raster::Painter,
+    last: Vec<egui::ClippedPrimitive>,
+    size: (u32, u32),
+}
+
+impl Screen {
+    fn new(icons: bool) -> Self {
+        let ctx = egui::Context::default();
+        if icons {
+            ui::install_loaders(&ctx);
+        }
+        Screen {
+            ctx,
+            painter: raster::Painter::default(),
+            last: Vec::new(),
+            size: (0, MIN_HEIGHT),
+        }
+    }
+}
+
 struct Preview {
     app: QuickModeApp,
-    ctx: egui::Context,
+    screens: [Screen; 3],
     surface: Surface,
     events: Vec<egui::Event>,
     modifiers: egui::Modifiers,
-    painter: raster::Painter,
-    start: Instant,
-    height: u32,
-    last: Vec<egui::ClippedPrimitive>,
+    clock: Duration,
+    next_frame: Duration,
 }
 
 impl Preview {
@@ -94,8 +108,9 @@ impl Preview {
         scene: &Scene,
         config: Config,
         hotkey_rx: std::sync::mpsc::Receiver<Hotkey>,
+        options: &Options,
     ) -> Result<Self> {
-        let base = mock::serve(scene.mock)?;
+        let base = mock::serve(scene.mock, options.art)?;
         let rt = tokio::runtime::Runtime::new()?;
         let impersonate = Arc::new(RwLock::new(trade_api::ImpersonateSettings {
             enabled: false,
@@ -131,89 +146,100 @@ impl Preview {
             hotkeys,
             impersonate,
         );
-        let ctx = egui::Context::default();
-        ui::install_loaders(&ctx);
-        ui::configure_style(&ctx);
         Ok(Preview {
             app,
-            ctx,
+            screens: [(); 3].map(|()| Screen::new(options.icons)),
             surface: scene.surface,
             events: Vec::new(),
             modifiers: egui::Modifiers::default(),
-            painter: raster::Painter::default(),
-            start: Instant::now(),
-            height: MIN_HEIGHT,
-            last: Vec::new(),
+            clock: Duration::ZERO,
+            next_frame: Duration::ZERO,
         })
     }
 
-    fn width(&self) -> u32 {
-        match self.surface {
-            Surface::Popup => self.app.surface_width(),
-            Surface::Settings => ui::SETTINGS_WIDTH,
-            Surface::Toast => ui::TOAST_WIDTH,
-        }
+    fn screen(&self) -> &Screen {
+        &self.screens[self.surface as usize]
     }
 
     fn frame(&mut self) {
-        let width = self.width() as f32;
+        self.clock += FRAME;
+        self.app.pump(&self.screens[Surface::Popup as usize].ctx);
+        self.answer_requests();
+        let surface = self.surface;
+        let width = self.app.surface_width(surface);
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
-                egui::vec2(width, LAYOUT_HEIGHT),
+                egui::vec2(width as f32, LAYOUT_HEIGHT),
             )),
             events: std::mem::take(&mut self.events),
             focused: true,
             modifiers: self.modifiers,
-            time: Some(self.start.elapsed().as_secs_f64()),
+            time: Some(self.clock.as_secs_f64()),
             ..Default::default()
         };
-        let ctx = self.ctx.clone();
-        self.app.pump(&ctx);
-        let (fill, stroke) = (self.app.overlay_fill(), self.app.overlay_stroke());
+        let app = &mut self.app;
+        let screen = &mut self.screens[surface as usize];
+        app.dress(&screen.ctx, surface);
         let mut measured = 0.0;
         let mut grabbed = false;
-        let app = &mut self.app;
-        let surface = self.surface;
-        let full = ctx.run(input, |c| {
-            let frame = ui::show_surface(c, width, fill, stroke, |ui| match surface {
-                Surface::Popup => app.content(ui),
-                Surface::Settings => app.settings_content(ui),
-                Surface::Toast => app.toast_content(ui),
-            });
+        let full = screen.ctx.run(input, |c| {
+            let frame = app.show(c, surface, width as f32);
             measured = frame.height;
             grabbed = frame.grabbed;
         });
-        self.height = (measured.ceil() as u32).clamp(MIN_HEIGHT, MAX_HEIGHT);
+        let height = (measured.ceil() as u32).clamp(MIN_HEIGHT, MAX_HEIGHT);
+        screen.size = (width, height);
         if grabbed {
             eprintln!("app asked to: move the popup");
         }
-        self.painter.update_textures(&full.textures_delta);
-        self.last = ctx.tessellate(full.shapes, full.pixels_per_point);
-        for what in self.app_requests() {
-            eprintln!("app asked to: {what}");
+        screen.painter.update_textures(&full.textures_delta);
+        screen.last = screen.ctx.tessellate(full.shapes, full.pixels_per_point);
+        self.next_frame = full
+            .viewport_output
+            .values()
+            .map(|v| v.repaint_delay)
+            .min()
+            .unwrap_or(Duration::MAX);
+    }
+
+    fn turn_to(&mut self, surface: Surface) {
+        if surface == self.surface {
+            return;
+        }
+        let gone = egui::RawInput {
+            events: vec![egui::Event::PointerGone],
+            ..Default::default()
+        };
+        let left = &mut self.screens[self.surface as usize];
+        let full = left.ctx.run(gone, |_| {});
+        left.painter.update_textures(&full.textures_delta);
+        self.surface = surface;
+    }
+
+    fn answer_requests(&mut self) {
+        if self.app.take_pop_request() && self.surface == Surface::Settings {
+            eprintln!("app asked to: show popup");
+            self.turn_to(Surface::Popup);
+        }
+        if self.app.take_close_request() {
+            eprintln!("app asked to: close popup");
+        }
+        if self.app.take_settings_request() {
+            eprintln!("app asked to: open settings");
+            self.turn_to(Surface::Settings);
+        }
+        if self.app.take_settings_close_request() {
+            eprintln!("app asked to: close settings");
+        }
+        if self.app.take_quit_request() {
+            eprintln!("app asked to: quit");
         }
     }
 
-    fn app_requests(&mut self) -> Vec<&'static str> {
-        [
-            (self.app.take_close_request(), "close popup"),
-            (self.app.take_settings_request(), "open settings"),
-            (self.app.take_settings_close_request(), "close settings"),
-            (self.app.take_quit_request(), "quit"),
-        ]
-        .into_iter()
-        .filter_map(|(on, what)| on.then_some(what))
-        .collect()
-    }
-
     fn run_for(&mut self, time: Duration) {
-        let end = Instant::now() + time;
-        loop {
+        for _ in 0..time.div_duration_f32(FRAME).ceil() as u32 {
             self.frame();
-            if Instant::now() >= end {
-                break;
-            }
             std::thread::sleep(FRAME);
         }
     }
@@ -255,7 +281,7 @@ impl Preview {
         Ok(())
     }
 
-    fn op(&mut self, op: &str, hotkey: &Sender<Hotkey>) -> Result<()> {
+    fn op(&mut self, op: &str, hotkey: &Sender<Hotkey>, out: &Path) -> Result<()> {
         let (kind, arg) = op.split_once(':').unwrap_or((op, ""));
         match kind {
             "hover" => {
@@ -313,20 +339,59 @@ impl Preview {
                 });
                 self.frame();
             }
+            "game" => {
+                let event = match arg {
+                    "copy" => Hotkey::CopyStarted,
+                    "missed" => Hotkey::Missed,
+                    "settings" => Hotkey::OpenSettings,
+                    path => Hotkey::Item {
+                        text: std::fs::read_to_string(PathBuf::from(ITEMS).join(path))?,
+                    },
+                };
+                let _ = hotkey.send(event);
+                self.run_for(Duration::from_millis(300));
+            }
+            "badconfig" => {
+                let error = "expected `,` or `}` at line 12 column 3".to_string();
+                hotkey.send(Hotkey::ConfigReloaded(Box::new((Err(error), 0))))?;
+                self.run_for(Duration::from_millis(100));
+            }
+            "looks" => {
+                self.app.open_look_picker();
+                self.run_for(Duration::from_millis(300));
+            }
+            "reload" => {
+                std::fs::copy(arg, Config::path())?;
+                self.run_for(Duration::from_millis(1500));
+            }
+            "saved" => {
+                std::fs::copy(Config::path(), out.with_file_name(arg))?;
+            }
+            "shot" => self.save(&out.with_file_name(arg), raster::Backdrop::Game, None)?,
             "wait" => self.run_for(Duration::from_millis(arg.parse()?)),
             _ => bail!("unknown step `{op}`"),
         }
         Ok(())
     }
 
-    fn save(&self, out: &std::path::Path, bare: bool) -> Result<()> {
-        let image = self
-            .painter
-            .paint(&self.last, self.width(), self.height, bare);
+    fn save(&self, out: &Path, backdrop: raster::Backdrop, fit: Option<(u32, u32)>) -> Result<()> {
+        let screen = self.screen();
+        let (width, height) = screen.size;
+        let mut image = screen.painter.paint(&screen.last, width, height, backdrop);
+        if let Some((w, h)) = fit {
+            let scale = (w as f32 / width as f32).min(h as f32 / height as f32);
+            let side = |n: u32| (n as f32 * scale).round() as u32;
+            let filter = image::imageops::FilterType::Lanczos3;
+            image = image::imageops::resize(&image, side(width), side(height), filter);
+        }
         image
             .save(out)
             .with_context(|| format!("writing {}", out.display()))?;
-        println!("{} ({}x{})", out.display(), self.width(), self.height);
+        let next = match self.next_frame {
+            Duration::MAX => "idle".to_string(),
+            soon => format!("next frame in {soon:.1?}"),
+        };
+        println!("{} ({width}x{height}, {next})", out.display());
         Ok(())
     }
 }
@@ -348,24 +413,51 @@ fn point(s: &str) -> Result<egui::Pos2> {
     Ok(egui::pos2(x, y))
 }
 
-fn render(
-    name: &str,
-    out: &std::path::Path,
-    steps: &[String],
-    theme: Option<&str>,
-    bare: bool,
-) -> Result<()> {
-    let scene = scene(name)?;
-    let mut config = Config {
-        league: "Standard".to_string(),
-        league_pinned: true,
-        ..Config::default()
-    };
-    if let Some(path) = theme {
-        config.theme = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+struct Options {
+    theme: Option<String>,
+    config: Option<String>,
+    look: Option<String>,
+    icons: bool,
+    art: bool,
+    backdrop: raster::Backdrop,
+    fit: Option<(u32, u32)>,
+}
+
+impl Options {
+    fn config(&self) -> Result<Config> {
+        let base = match &self.config {
+            Some(path) => Config::read_from(Path::new(path))?.context("no such config file")?,
+            None => Config::default(),
+        };
+        let mut config = Config {
+            league: "Standard".to_string(),
+            league_pinned: true,
+            ..base
+        };
+        if let Some(id) = &self.look {
+            config.set_look(Look::from_id(id).with_context(|| {
+                let known = Look::ALL.map(Look::id).join(", ");
+                format!("unknown look `{id}`; try one of {known}")
+            })?);
+        }
+        if let Some(path) = &self.theme {
+            config.theme = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+        }
+        Ok(config)
     }
+}
+
+fn render(name: &str, out: &Path, steps: &[String], options: &Options) -> Result<()> {
+    let scene = scene(name)?;
     let (tx, rx) = channel();
-    let mut preview = Preview::new(&scene, config, rx)?;
+    let mut preview = Preview::new(&scene, options.config()?, rx, options)?;
+    if steps.iter().any(|s| s.starts_with("reload:")) {
+        std::fs::create_dir_all(Config::path().parent().context("no config directory")?)?;
+        ui::spawn_config_watcher(preview.screen().ctx.clone(), tx.clone());
+    }
+    if name == "looks" {
+        preview.app.open_look_picker();
+    }
     preview.run_for(Duration::from_millis(50));
     match name {
         "reading" => tx.send(Hotkey::CopyStarted)?,
@@ -381,38 +473,67 @@ fn render(
     }
     preview.run_for(Duration::from_millis(1500));
     for step in steps {
-        preview.op(step, &tx)?;
+        preview.op(step, &tx, out)?;
     }
-    preview.save(out, bare)
+    preview.save(out, options.backdrop, options.fit)
 }
+
+const USAGE: &str = "usage: run.sh <scene|all> <out.png|dir> [--step hover:x,y]... [--look id] \
+[--theme file.json] [--config file.json] [--no-icons] [--no-art] [--backdrop game|dark|light|noise|bare] [--fit WxH]
+steps: hover:x,y click:x,y rclick:x,y drag:x,y>x,y scroll:x,y,dy text:abc key:Enter mods:ctrl,alt \
+game:copy|missed|settings|<item.txt> looks: badconfig: reload:<config.json> saved:<copy.json> \
+shot:<name.png> wait:ms";
 
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
-    let (mut positional, mut steps, mut theme, mut bare) = (Vec::new(), Vec::new(), None, false);
+    let (mut positional, mut steps) = (Vec::new(), Vec::new());
+    let mut options = Options {
+        theme: None,
+        config: None,
+        look: None,
+        icons: true,
+        art: true,
+        backdrop: raster::Backdrop::Game,
+        fit: None,
+    };
     while let Some(arg) = args.next() {
+        let mut value = || {
+            args.next()
+                .with_context(|| format!("{arg} needs a value\n{USAGE}"))
+        };
         match arg.as_str() {
-            "--step" => steps.push(args.next().context("--step needs a value")?),
-            "--theme" => theme = Some(args.next().context("--theme needs a file")?),
-            "--bare" => bare = true,
+            "--step" => steps.push(value()?),
+            "--theme" => options.theme = Some(value()?),
+            "--config" => options.config = Some(value()?),
+            "--look" => options.look = Some(value()?),
+            "--no-icons" => options.icons = false,
+            "--no-art" => options.art = false,
+            "--bare" => options.backdrop = raster::Backdrop::Bare,
+            "--backdrop" => {
+                options.backdrop = raster::Backdrop::from_name(&value()?).context(USAGE)?;
+            }
+            "--fit" => {
+                let size = value()?;
+                let (w, h) = size.split_once('x').context("--fit WxH")?;
+                options.fit = Some((w.parse()?, h.parse()?));
+            }
             _ => positional.push(arg),
         }
     }
     match &positional[..] {
-        [all, dir] if all == "all" => {
-            std::thread::scope(|s| {
-                let jobs: Vec<_> = SCENES
-                    .iter()
-                    .map(|name| {
-                        let out = PathBuf::from(dir).join(format!("{name}.png"));
-                        let theme = theme.as_deref();
-                        s.spawn(move || render(name, &out, &[], theme, bare))
-                    })
-                    .collect();
-                jobs.into_iter()
-                    .try_for_each(|j| j.join().expect("scene thread panicked"))
-            })
-        }
-        [name, out] => render(name, &PathBuf::from(out), &steps, theme.as_deref(), bare),
-        _ => bail!("usage: ui-preview <scene|all> <out.png|dir> [--step hover:x,y]... [--theme file.json] [--bare]\nscenes: {SCENES:?} or item:<path>\nsteps: hover:x,y click:x,y rclick:x,y drag:x,y>x,y scroll:x,y,dy text:abc key:Enter mods:ctrl,alt wait:ms"),
+        [all, dir] if all == "all" => std::thread::scope(|s| {
+            let jobs: Vec<_> = SCENES
+                .iter()
+                .map(|name| {
+                    let out = PathBuf::from(dir).join(format!("{name}.png"));
+                    let (steps, options) = (&steps, &options);
+                    s.spawn(move || render(name, &out, steps, options))
+                })
+                .collect();
+            jobs.into_iter()
+                .try_for_each(|j| j.join().expect("scene thread panicked"))
+        }),
+        [name, out] => render(name, &PathBuf::from(out), &steps, &options),
+        _ => bail!("{USAGE}\nscenes: {SCENES:?} or item:<path>"),
     }
 }

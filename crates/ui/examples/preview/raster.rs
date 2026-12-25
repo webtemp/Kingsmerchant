@@ -54,7 +54,7 @@ impl Painter {
         primitives: &[egui::ClippedPrimitive],
         width: u32,
         height: u32,
-        bare: bool,
+        backdrop: Backdrop,
     ) -> image::RgbaImage {
         let (w, h) = (width as usize, height as usize);
         let mut canvas = vec![[0.0_f32; 4]; w * h];
@@ -79,11 +79,11 @@ impl Painter {
         let mut out = image::RgbaImage::new(width, height);
         for (i, p) in out.pixels_mut().enumerate() {
             let c = canvas[i];
-            p.0 = if bare {
+            p.0 = if backdrop == Backdrop::Bare {
                 Color32::from_rgba_premultiplied(byte(c[0]), byte(c[1]), byte(c[2]), byte(c[3]))
                     .to_srgba_unmultiplied()
             } else {
-                let back = backdrop(i % w, i / w);
+                let back = backdrop.color(i % w, i / w);
                 let mix = |k: usize| byte(c[k] + back[k] * (1.0 - c[3]));
                 [mix(0), mix(1), mix(2), 255]
             };
@@ -96,10 +96,52 @@ fn byte(v: f32) -> u8 {
     (v * 255.0).round().clamp(0.0, 255.0) as u8
 }
 
-fn backdrop(x: usize, y: usize) -> [f32; 3] {
-    let (x, y) = (x as f32, y as f32);
-    let n = ((x * 0.031).sin() + (y * 0.023).cos() + ((x + y) * 0.013).sin()) / 6.0 + 0.5;
-    [0.10 + 0.22 * n, 0.09 + 0.17 * n, 0.07 + 0.12 * n]
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Backdrop {
+    Bare,
+    Game,
+    Dark,
+    Light,
+    Noise,
+}
+
+impl Backdrop {
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "bare" => Backdrop::Bare,
+            "game" => Backdrop::Game,
+            "dark" => Backdrop::Dark,
+            "light" => Backdrop::Light,
+            "noise" => Backdrop::Noise,
+            _ => return None,
+        })
+    }
+
+    fn color(self, x: usize, y: usize) -> [f32; 3] {
+        let (fx, fy) = (x as f32, y as f32);
+        let wave = ((fx * 0.031).sin() + (fy * 0.023).cos() + ((fx + fy) * 0.013).sin()) / 6.0;
+        let n = wave + 0.5;
+        match self {
+            Backdrop::Bare | Backdrop::Game => [0.10 + 0.22 * n, 0.09 + 0.17 * n, 0.07 + 0.12 * n],
+            Backdrop::Dark => [0.015 + 0.03 * n, 0.015 + 0.03 * n, 0.02 + 0.035 * n],
+            Backdrop::Light => [0.80 + 0.18 * n, 0.82 + 0.16 * n, 0.84 + 0.14 * n],
+            Backdrop::Noise => {
+                let coarse = speckle(x / 9, y / 7);
+                let fine = speckle(x / 2 + 1000, y / 2);
+                let v = 0.62 * coarse + 0.38 * fine;
+                let warm = speckle(x / 23, y / 19);
+                [v, v * (0.55 + 0.4 * warm), v * (0.25 + 0.75 * (1.0 - warm))]
+            }
+        }
+    }
+}
+
+fn speckle(x: usize, y: usize) -> f32 {
+    let mut h = (x as u32).wrapping_mul(0x9e37_79b1) ^ (y as u32).wrapping_mul(0x85eb_ca6b);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0xc2b2_ae35);
+    h ^= h >> 13;
+    (h & 0xffff) as f32 / 65535.0
 }
 
 fn sample(t: &Texture, u: f32, v: f32) -> [f32; 4] {
@@ -129,7 +171,8 @@ fn sample(t: &Texture, u: f32, v: f32) -> [f32; 4] {
 
 fn triangle(canvas: &mut [[f32; 4]], w: usize, clip: [usize; 4], v: [Vertex; 3], t: &Texture) {
     let edge = |a: egui::Pos2, b: egui::Pos2, x: f32, y: f32| {
-        (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x)
+        let [ax, ay, bx, by, x, y] = [a.x, a.y, b.x, b.y, x, y].map(f64::from);
+        (bx - ax) * (y - ay) - (by - ay) * (x - ax)
     };
     let area = edge(v[0].pos, v[1].pos, v[2].pos.x, v[2].pos.y);
     if area == 0.0 || !area.is_finite() {
@@ -137,7 +180,7 @@ fn triangle(canvas: &mut [[f32; 4]], w: usize, clip: [usize; 4], v: [Vertex; 3],
     }
     let v = if area < 0.0 { [v[0], v[2], v[1]] } else { v };
     let area = area.abs();
-    let covers = |a: egui::Pos2, b: egui::Pos2, e: f32| {
+    let covers = |a: egui::Pos2, b: egui::Pos2, e: f64| {
         e > 0.0 || (e == 0.0 && (b.y < a.y || (b.y == a.y && b.x > a.x)))
     };
     let (xs, ys) = (v.map(|p| p.pos.x), v.map(|p| p.pos.y));
@@ -157,7 +200,7 @@ fn triangle(canvas: &mut [[f32; 4]], w: usize, clip: [usize; 4], v: [Vertex; 3],
             {
                 continue;
             }
-            let k = e.map(|e| e / area);
+            let k = e.map(|e| (e / area) as f32);
             let mix = |f: fn(&Vertex) -> f32| f(&v[0]) * k[0] + f(&v[1]) * k[1] + f(&v[2]) * k[2];
             let tex = sample(t, mix(|p| p.uv.x), mix(|p| p.uv.y));
             let color = [

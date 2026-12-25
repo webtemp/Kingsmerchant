@@ -131,6 +131,10 @@ const WARMUP_TEXT: &str = "\
 #[derive(Clone, Copy)]
 pub(crate) enum Placement {
     Center,
+    // A popup taller than `resting` keeps the same top edge.
+    UpperThird {
+        resting: u32,
+    },
     BottomCenter {
         bottom: i32,
     },
@@ -230,8 +234,9 @@ pub(crate) struct WinSurface {
     pub(crate) last_drawn_shown: bool,
     /// Kept alive until the next commit so the compositor reads the region.
     input_region: Option<Region>,
-    /// Last applied (shown, width, height) to skip no-op input region updates.
-    applied_input: Option<(bool, u32, u32)>,
+    /// Last applied rects, to skip no-op input region updates.
+    applied_input: Option<Vec<[i32; 4]>>,
+    solid: Vec<egui::Rect>,
     applied_kbd: Option<bool>,
     /// Remaining frames to pre-warm the font atlas (see [`WARMUP_FRAMES`]).
     warm_frames: u8,
@@ -287,6 +292,7 @@ impl WinSurface {
             last_drawn_shown: false,
             input_region: None,
             applied_input: None,
+            solid: Vec::new(),
             applied_kbd: None,
             warm_frames: WARMUP_FRAMES,
             last_want_h: INITIAL_HEIGHT,
@@ -496,15 +502,12 @@ impl WinSurface {
     /// Returns the delay egui wants before the next paint: `ZERO`/small means it
     /// is animating, `MAX` means idle. The caller schedules the next paint (at a
     /// capped rate) — there is no perpetual frame-callback loop.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw(
         &mut self,
         shared: &mut Shared,
         want_width: u32,
         place: Placement,
-        fill: egui::Color32,
-        stroke: egui::Color32,
-        render: impl FnOnce(&mut egui::Ui),
+        render: impl FnOnce(&egui::Context, f32) -> ui::SurfaceFrame,
     ) -> Result<Duration> {
         let perf_t0 = Instant::now();
         if self.gl.is_none() {
@@ -518,10 +521,11 @@ impl WinSurface {
         }
 
         // Lay content out in a tall space to measure natural height, then shrink.
+        let width = want_width as f32;
         let raw_input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::pos2(0.0, 0.0),
-                egui::vec2(self.width as f32, LAYOUT_HEIGHT),
+                egui::vec2(width, LAYOUT_HEIGHT),
             )),
             events: std::mem::take(&mut self.events),
             focused: self.kbd_focus,
@@ -533,7 +537,6 @@ impl WinSurface {
 
         let ctx = self.egui_ctx.clone();
         let shown = self.shown;
-        let width = self.width as f32;
         let warm = shown && self.warm_frames > 0;
         if warm {
             self.warm_frames -= 1;
@@ -562,9 +565,10 @@ impl WinSurface {
                     });
             }
             if let Some(render) = render.take() {
-                let frame = ui::show_surface(c, width, fill, stroke, render);
+                let frame = render(c, width);
                 measured = frame.height;
                 grabbed = frame.grabbed;
+                self.solid = frame.solid;
             }
         });
 
@@ -613,23 +617,10 @@ impl WinSurface {
             if self.dragging || (self.dragged && !fixed) {
                 self.apply_margin();
             } else {
-                match place {
-                    Placement::Center => {
-                        self.center(shared, self.desired_width, self.desired_height);
-                    }
-                    Placement::BottomCenter { bottom } => {
-                        let (ow, oh) = self.output_size(shared);
-                        self.margin_left = ((ow - self.desired_width as i32) / 2).max(0);
-                        self.margin_top = (oh - self.desired_height as i32 - bottom).max(0);
-                        self.apply_margin();
-                    }
-                    Placement::Fixed { x, y } => {
-                        let output = self.output_size(shared);
-                        let size = (self.desired_width, self.desired_height);
-                        (self.margin_left, self.margin_top) = keep_on_output((x, y), size, output);
-                        self.apply_margin();
-                    }
-                }
+                let size = (self.desired_width, self.desired_height);
+                let output = self.output_size(shared);
+                (self.margin_left, self.margin_top) = position(place, size, output);
+                self.apply_margin();
             }
         }
 
@@ -723,6 +714,10 @@ impl WinSurface {
         Ok(())
     }
 
+    pub(crate) fn rewarm(&mut self) {
+        self.warm_frames = WARMUP_FRAMES;
+    }
+
     /// Take keyboard focus on-demand while shown, drop it when hidden.
     fn apply_keyboard_interactivity(&mut self) {
         let interactive = self.shown && !self.passive;
@@ -740,29 +735,36 @@ impl WinSurface {
         self.applied_kbd = Some(interactive);
     }
 
-    /// Input region = surface bounds when visible, empty when hidden (clicks
+    /// Input region = the painted parts when visible, empty when hidden (clicks
     /// pass through).
+    fn input_rects(&self) -> Vec<[i32; 4]> {
+        if !self.shown || self.passive {
+            return Vec::new();
+        }
+        if self.solid.is_empty() {
+            return vec![[0, 0, self.width as i32, self.height as i32]];
+        }
+        let covering = |r: &egui::Rect| {
+            let (x, y) = (r.left().floor() as i32, r.top().floor() as i32);
+            let (right, bottom) = (r.right().ceil() as i32, r.bottom().ceil() as i32);
+            [x, y, right - x, bottom - y]
+        };
+        self.solid.iter().map(covering).collect()
+    }
+
     fn apply_input_region(&mut self, shared: &Shared) {
-        let state = (self.shown, self.width, self.height);
-        if self.applied_input == Some(state) {
+        let rects = self.input_rects();
+        if self.applied_input.as_ref() == Some(&rects) {
             return;
         }
         if let Ok(region) = Region::new(shared.compositor) {
-            if self.shown && !self.passive {
-                region.add(0, 0, self.width as i32, self.height as i32);
+            for [x, y, w, h] in &rects {
+                region.add(*x, *y, *w, *h);
             }
             self.layer.set_input_region(Some(region.wl_region()));
             self.input_region = Some(region);
-            self.applied_input = Some(state);
+            self.applied_input = Some(rects);
         }
-    }
-
-    /// Center a `w`×`h` surface on its output via top/left margins.
-    fn center(&mut self, shared: &Shared, w: u32, h: u32) {
-        let (ow, oh) = self.output_size(shared);
-        self.margin_left = ((ow - w as i32) / 2).max(0);
-        self.margin_top = ((oh - h as i32) / 2).max(0);
-        self.apply_margin();
     }
 
     fn apply_margin(&self) {
@@ -790,6 +792,19 @@ impl WinSurface {
     }
 }
 
+fn position(place: Placement, size: (u32, u32), output: (i32, i32)) -> (i32, i32) {
+    let (w, h) = (size.0 as i32, size.1 as i32);
+    let (ow, oh) = output;
+    let left = (ow - w) / 2;
+    let at = match place {
+        Placement::Center => (left, (oh - h) / 2),
+        Placement::UpperThird { resting } => (left, (oh - resting as i32) / 3),
+        Placement::BottomCenter { bottom } => (left, oh - h - bottom),
+        Placement::Fixed { x, y } => (x, y),
+    };
+    keep_on_output(at, size, output)
+}
+
 fn keep_on_output((x, y): (i32, i32), (w, h): (u32, u32), (ow, oh): (i32, i32)) -> (i32, i32) {
     (
         x.clamp(0, (ow - w as i32).max(0)),
@@ -809,6 +824,25 @@ mod tests {
         assert_eq!(keep_on_output((1900, 1300), popup, output), (1664, 918));
         assert_eq!(keep_on_output((-5, -5), popup, output), (0, 0));
         assert_eq!(keep_on_output((300, 300), popup, (800, 400)), (0, 0));
+    }
+
+    #[test]
+    fn a_centred_popup_sits_in_the_middle_or_against_the_top_left() {
+        let output = (2560, 1440);
+        assert_eq!(position(Placement::Center, (600, 700), output), (980, 370));
+        assert_eq!(position(Placement::Center, (2600, 1500), output), (0, 0));
+        let toast = Placement::BottomCenter { bottom: 90 };
+        assert_eq!(position(toast, (320, 80), output), (1120, 1270));
+    }
+
+    #[test]
+    fn an_upper_third_popup_keeps_its_top_edge_until_the_screen_runs_out() {
+        let place = Placement::UpperThird { resting: 130 };
+        let top = |h, oh| position(place, (640, h), (2560, oh)).1;
+        assert_eq!(top(130, 1440), 436);
+        assert_eq!(top(600, 1440), 436);
+        assert_eq!(top(1000, 1080), 80);
+        assert_eq!(top(1300, 1080), 0);
     }
 
     #[test]

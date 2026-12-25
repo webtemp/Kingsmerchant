@@ -1,0 +1,538 @@
+//! The filter tabs (modifiers, properties, miscellaneous) and the search row.
+
+use std::time::Instant;
+
+use egui::{pos2, vec2, Align2, Color32, Id, Rect, Sense, Ui};
+use egui_phosphor::fill as ph;
+
+use trade_api::{is_elemental_resistance, MiscState, ResistanceMode};
+
+use super::Screens;
+use crate::model::{MinFilter, StatFilterRow, View};
+
+use super::item_card::{self, rank_color, source_color};
+use super::kit::{
+    button_at, caps, dim, dropdown, elided, entry, fitted_lines, icon_button, plain, put_galley,
+    strip, tick, tip, well_at, write, Choice, Entry, Glow, IconButton, ASH, CREAM, SOOT, TAN,
+};
+use super::origin::{untraced, without_roll_ranges, ModOrigin};
+use super::FilterTab;
+
+const RESISTANCE_MODES: &[Choice<ResistanceMode>] = &[
+    Choice {
+        value: ResistanceMode::Fungible,
+        label: "Fungible",
+        help: "Any element counts: searches Fire/Cold/Lightning as interchangeable, \
+               matched by value so you see the widest pool of comparable items.",
+    },
+    Choice {
+        value: ResistanceMode::Specific,
+        label: "Specific",
+        help: "Each element must match exactly: a Fire roll only finds Fire.",
+    },
+    Choice {
+        value: ResistanceMode::Total,
+        label: "Total",
+        help: "Search by the summed +#% total Elemental Resistance only.",
+    },
+];
+
+const PRICE_CURRENCIES: &[(&str, &str)] = &[
+    ("", "Any"),
+    ("exalted", "Exalted"),
+    ("divine", "Divine"),
+    ("chaos", "Chaos"),
+];
+
+/// `any` emits no rarity filter (search every rarity), matching the trade site.
+const RARITIES: &[(&str, &str)] = &[
+    ("any", "Any"),
+    ("normal", "Normal"),
+    ("magic", "Magic"),
+    ("rare", "Rare"),
+    ("unique", "Unique"),
+];
+
+const MISC_CHOICES: [(MiscState, &str); 3] = [
+    (MiscState::Any, "Any"),
+    (MiscState::Include, "Yes"),
+    (MiscState::Exclude, "No"),
+];
+
+const ROW_H: f32 = 28.0;
+const FIELD_W: f32 = 52.0;
+const TEXT_X: f32 = 60.0;
+const FIELD_H: f32 = 24.0;
+const TICK: f32 = 15.0;
+const MODS_MAX_H: f32 = 12.0 * ROW_H;
+
+fn named(choices: &'static [(&'static str, &'static str)]) -> Vec<Choice<'static, String>> {
+    choices
+        .iter()
+        .map(|(id, label)| Choice {
+            value: (*id).to_string(),
+            label,
+            help: "",
+        })
+        .collect()
+}
+
+fn label_of(choices: &'static [(&'static str, &'static str)], id: &str) -> &'static str {
+    choices
+        .iter()
+        .find(|(i, _)| *i == id)
+        .map_or("Any", |(_, label)| label)
+}
+
+impl Screens<'_> {
+    pub(super) fn active_filters(&self) -> (usize, usize) {
+        let mins = [
+            &self.app.ilvl_filter,
+            &self.app.quality_filter,
+            &self.app.waystone_filter,
+        ];
+        let price = &self.app.price_filter;
+        let props = mins.iter().filter(|f| f.value().is_some()).count()
+            + self.app.equipment.iter().filter(|e| e.enabled).count()
+            + usize::from(!price.min.is_empty() || !price.max.is_empty());
+        let misc = self.app.misc.iter().filter(|m| m.state != MiscState::Any);
+        (props, misc.count())
+    }
+
+    pub(super) fn filter_body(&mut self, ui: &mut Ui, ctx: &egui::Context) {
+        if self.app.view == View::Text {
+            self.text_tab(ui, ctx);
+            return;
+        }
+        if self.app.looks.market.filter_tab == FilterTab::Item {
+            if let Some(item) = &self.app.item {
+                item_card::tooltip(ui, item);
+            }
+            return;
+        }
+        // Pad to the tallest filter tab seen so the listings below don't jump.
+        let top = ui.cursor().top();
+        let changed = match self.app.looks.market.filter_tab {
+            FilterTab::Properties => self.properties_tab(ui),
+            FilterTab::Misc => self.misc_tab(ui),
+            FilterTab::General | FilterTab::Item => self.modifiers_tab(ui),
+        };
+        let used = ui.cursor().top() - top;
+        self.app.looks.market.filter_body_h = self.app.looks.market.filter_body_h.max(used);
+        ui.add_space(self.app.looks.market.filter_body_h - used);
+        if changed {
+            self.app.filter_dirty = true;
+            self.app.filter_changed_at = Instant::now();
+        }
+    }
+
+    fn modifiers_tab(&mut self, ui: &mut Ui) -> bool {
+        let mut changed = false;
+        if self.app.filters.is_empty() {
+            let (r, _) = row(ui, ROW_H + 8.0);
+            write(
+                ui.painter(),
+                r.center(),
+                Align2::CENTER_CENTER,
+                "This item has no modifiers to search by.",
+                plain(14.5),
+                ASH,
+            );
+        }
+        let scrolls = self.app.filters.len() as f32 * ROW_H > MODS_MAX_H;
+        let origins = self.origins(ui.ctx());
+        let filters = &mut self.app.filters;
+        let mut list = |ui: &mut Ui| {
+            if scrolls {
+                ui.set_max_width(ui.available_width() - 12.0);
+            }
+            for (i, f) in filters.iter_mut().enumerate() {
+                let origin = origins.get(&f.id).cloned().unwrap_or_else(|| untraced(f));
+                changed |= stat_row(ui, i, f, &origin);
+            }
+        };
+        if scrolls {
+            egui::ScrollArea::vertical()
+                .max_height(MODS_MAX_H)
+                .auto_shrink([false, true])
+                .show(ui, list);
+        } else {
+            list(ui);
+        }
+
+        for (i, line) in self.app.unfilterable_mods.iter().enumerate() {
+            let (r, resp) = row(ui, ROW_H - 3.0);
+            let p = ui.painter();
+            let line = without_roll_ranges(line);
+            let g = elided(p, &line, caps(14.5), SOOT, r.width() - 160.0);
+            put_galley(
+                p,
+                pos2(r.left() + TEXT_X, r.center().y),
+                Align2::LEFT_CENTER,
+                g,
+            );
+            if i == 0 {
+                write(
+                    p,
+                    pos2(r.right() - 8.0, r.center().y),
+                    Align2::RIGHT_CENTER,
+                    "not searchable",
+                    plain(13.0),
+                    SOOT,
+                );
+            }
+            tip(
+                &resp,
+                &format!(
+                    "{line}\nThe trade site has no filter for this, so it can't narrow the search."
+                ),
+            );
+        }
+
+        if self
+            .app
+            .filters
+            .iter()
+            .any(|r| is_elemental_resistance(&r.id))
+        {
+            let (r, _) = row(ui, ROW_H + 2.0);
+            write(
+                ui.painter(),
+                pos2(r.left() + TEXT_X, r.center().y),
+                Align2::LEFT_CENTER,
+                "Match resistances",
+                caps(15.0),
+                TAN,
+            );
+            let well = Rect::from_min_size(
+                pos2(r.right() - 116.0, r.center().y - 13.0),
+                vec2(112.0, 26.0),
+            );
+            let current = self.app.resistance_mode;
+            let shown = RESISTANCE_MODES
+                .iter()
+                .find(|c| c.value == current)
+                .map_or("Fungible", |c| c.label);
+            let id = Id::new("resistance-mode");
+            if let Some(mode) = dropdown(ui, well, id, &current, shown, RESISTANCE_MODES) {
+                self.app.resistance_mode = mode;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    fn properties_tab(&mut self, ui: &mut Ui) -> bool {
+        let mut changed = false;
+        let is_waystone = self
+            .app
+            .item
+            .as_ref()
+            .is_some_and(|i| i.item_class == "Waystones");
+        let count = 5 + usize::from(is_waystone) + self.app.equipment.len();
+        let mut grid = Grid::new(ui, count);
+
+        let r = grid.next();
+        cell_label(ui, r, 12.0, "Price", true);
+        let price = &mut self.app.price_filter;
+        changed |= fields(
+            ui,
+            r,
+            Id::new("price"),
+            true,
+            &mut price.min,
+            Some(&mut price.max),
+        );
+
+        let r = grid.next();
+        cell_label(ui, r, 12.0, "Priced in", true);
+        let id = Id::new("price-currency");
+        let shown = label_of(PRICE_CURRENCIES, &price.currency);
+        let choices = named(PRICE_CURRENCIES);
+        if let Some(c) = dropdown(ui, cell_well(r), id, &price.currency, shown, &choices) {
+            price.currency = c;
+            changed = true;
+        }
+
+        let r = grid.next();
+        cell_label(ui, r, 12.0, "Item Rarity", true);
+        let id = Id::new("rarity-filter");
+        let shown = label_of(RARITIES, &self.app.rarity_filter);
+        let choices = named(RARITIES);
+        if let Some(c) = dropdown(
+            ui,
+            cell_well(r),
+            id,
+            &self.app.rarity_filter,
+            shown,
+            &choices,
+        ) {
+            self.app.rarity_filter = c;
+            changed = true;
+        }
+
+        changed |= min_cell(ui, grid.next(), "Item Level", &mut self.app.ilvl_filter);
+        changed |= min_cell(
+            ui,
+            grid.next(),
+            "Item Quality",
+            &mut self.app.quality_filter,
+        );
+        if is_waystone {
+            changed |= min_cell(
+                ui,
+                grid.next(),
+                "Waystone Tier",
+                &mut self.app.waystone_filter,
+            );
+        }
+        for row in &mut self.app.equipment {
+            let r = grid.next();
+            changed |= cell_tick(ui, r, &row.label, &mut row.enabled);
+            let on = row.enabled;
+            changed |= fields(
+                ui,
+                r,
+                Id::new(("bound", &row.label)),
+                on,
+                &mut row.min,
+                Some(&mut row.max),
+            );
+        }
+        changed
+    }
+
+    fn misc_tab(&mut self, ui: &mut Ui) -> bool {
+        let mut changed = false;
+        let mut grid = Grid::new(ui, self.app.misc.len());
+        for m in &mut self.app.misc {
+            let r = grid.next();
+            cell_label(ui, r, 12.0, m.label, m.state != MiscState::Any);
+            let well = cell_well(r);
+            well_at(ui.painter(), well, false);
+            let w = (well.width() - 4.0) / 3.0;
+            for (i, (state, label)) in MISC_CHOICES.into_iter().enumerate() {
+                let part = Rect::from_min_size(
+                    well.min + vec2(2.0 + w * i as f32, 2.0),
+                    vec2(w, well.height() - 4.0),
+                );
+                let resp = ui
+                    .interact(part, Id::new(("misc", m.key, i)), Sense::click())
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                let on = m.state == state;
+                if on {
+                    let fill = if state == MiscState::Any { 0.17 } else { 0.34 };
+                    ui.painter().rect_filled(part, 0.0, dim(TAN, fill));
+                }
+                let ink = if on || resp.hovered() { CREAM } else { SOOT };
+                write(
+                    ui.painter(),
+                    part.center(),
+                    Align2::CENTER_CENTER,
+                    label,
+                    plain(14.0),
+                    ink,
+                );
+                if resp.clicked() && !on {
+                    m.state = state;
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
+    /// The search button and outside links. Returns `true` to re-run the search.
+    pub(super) fn search_row(&mut self, ui: &mut Ui) -> bool {
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 50.0), Sense::hover());
+        let c = r.center();
+        let main = Rect::from_center_size(c, vec2(250.0, 36.0));
+        let go = button_at(ui, main, Id::new("apply-now"), "Search", Glow::Amber);
+        tip(&go, "Search again now with these filters");
+        if self.app.filter_dirty {
+            write(
+                ui.painter(),
+                pos2(r.left() + 4.0, c.y),
+                Align2::LEFT_CENTER,
+                "Filters changed\u{2026}",
+                plain(13.5),
+                TAN,
+            );
+        }
+        let s = 34.0;
+        let globe = Rect::from_center_size(pos2(r.right() - s * 0.5, c.y), vec2(s, s));
+        self.trade_site_button(ui, globe);
+        let craft = IconButton {
+            icon: ph::HAMMER,
+            glow: Glow::Amber,
+            enabled: true,
+            quiet: false,
+            help: "Open this item in Craft of Exile's crafting simulator",
+        };
+        let hammer = globe.translate(vec2(-s - 7.0, 0.0));
+        if icon_button(ui, hammer, Id::new("craft-of-exile"), &craft).clicked() {
+            let url = self.app.craft_of_exile_url();
+            self.open_and_close(&url);
+        }
+        go.clicked()
+    }
+}
+
+fn row(ui: &mut Ui, h: f32) -> (Rect, egui::Response) {
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
+    let r = r.with_max_y(r.bottom() - 1.0);
+    let hot = ui.rect_contains_pointer(r);
+    strip(ui.painter(), r, hot);
+    (r, resp)
+}
+
+fn stat_row(ui: &mut Ui, index: usize, f: &mut StatFilterRow, origin: &ModOrigin) -> bool {
+    let color = source_color(origin.source);
+    let color = if f.enabled { color } else { dim(color, 0.5) };
+    let room = ui.available_width() - TEXT_X - 2.0 * FIELD_W - 16.0;
+    let text = fitted_lines(ui.painter(), &origin.line, 15.5, color, room);
+    let (r, resp) = row(
+        ui,
+        if text.rows.len() > 1 {
+            ROW_H + 14.0
+        } else {
+            ROW_H
+        },
+    );
+    let mid = r.center().y;
+    let id = Id::new(("stat", index));
+    let boxed = Rect::from_center_size(pos2(r.left() + 16.0, mid), egui::Vec2::splat(TICK));
+    let mut changed = tick(ui, boxed, id.with("on"), &mut f.enabled).changed();
+    let on = f.enabled;
+    let faded = |c: Color32| if on { c } else { dim(c, 0.5) };
+
+    let p = ui.painter();
+    let tag = origin.rank.as_deref().unwrap_or_default();
+    let tag = if f.is_implicit { "Imp" } else { tag };
+    let tag_color = if f.is_implicit { TAN } else { rank_color(tag) };
+    write(
+        p,
+        pos2(r.left() + 42.0, mid),
+        Align2::CENTER_CENTER,
+        tag,
+        caps(13.0),
+        faded(tag_color),
+    );
+    let left = r.left() + TEXT_X;
+    let cut = text.elided;
+    put_galley(p, pos2(left, mid), Align2::LEFT_CENTER, text);
+
+    let fields_left = r.right() - 2.0 * FIELD_W - 8.0;
+    let over_text = ui
+        .ctx()
+        .pointer_hover_pos()
+        .is_some_and(|m| m.x > left - 30.0 && m.x < fields_left);
+    if over_text {
+        let detail = match (&origin.detail, cut) {
+            (d, _) if !d.is_empty() => d.clone(),
+            (_, true) => origin.line.clone(),
+            _ => String::new(),
+        };
+        tip(&resp, &detail);
+    }
+    changed |= fields(ui, r, id, on, &mut f.min, Some(&mut f.max));
+    changed
+}
+
+fn fields(
+    ui: &mut Ui,
+    r: Rect,
+    salt: Id,
+    live: bool,
+    min: &mut String,
+    max: Option<&mut String>,
+) -> bool {
+    let top = r.center().y - FIELD_H * 0.5;
+    let at = |n: f32| {
+        Rect::from_min_size(
+            pos2(r.right() - 4.0 - n * FIELD_W - (n - 1.0) * 3.0, top),
+            vec2(FIELD_W, FIELD_H),
+        )
+    };
+    let style = |hint, side| Entry {
+        id: salt.with(side),
+        hint,
+        center: true,
+        password: false,
+        live,
+    };
+    let mut changed = entry(ui, at(2.0), min, &style("Min", 0)).changed();
+    if let Some(max) = max {
+        changed |= entry(ui, at(1.0), max, &style("Max", 1)).changed();
+    }
+    changed
+}
+
+struct Grid {
+    area: Rect,
+    next: usize,
+}
+
+const CELL_H: f32 = 31.0;
+const GUTTER: f32 = 6.0;
+
+impl Grid {
+    fn new(ui: &mut Ui, cells: usize) -> Self {
+        let rows = cells.div_ceil(2) as f32;
+        let (area, _) =
+            ui.allocate_exact_size(vec2(ui.available_width(), rows * CELL_H), Sense::hover());
+        Grid { area, next: 0 }
+    }
+
+    fn next(&mut self) -> Rect {
+        let (col, row) = ((self.next % 2) as f32, (self.next / 2) as f32);
+        self.next += 1;
+        let w = (self.area.width() - GUTTER) * 0.5;
+        Rect::from_min_size(
+            self.area.min + vec2(col * (w + GUTTER), row * CELL_H),
+            vec2(w, CELL_H - 2.0),
+        )
+    }
+}
+
+fn cell_well(r: Rect) -> Rect {
+    let w = 2.0 * FIELD_W + 3.0;
+    Rect::from_min_size(
+        pos2(r.right() - 4.0 - w, r.center().y - FIELD_H * 0.5),
+        vec2(w, FIELD_H),
+    )
+}
+
+fn cell_label(ui: &Ui, r: Rect, inset: f32, label: &str, live: bool) {
+    let p = ui.painter();
+    strip(p, r, ui.rect_contains_pointer(r));
+    let ink = if live { TAN } else { dim(TAN, 0.62) };
+    let room = r.width() - inset - 2.0 * FIELD_W - 14.0;
+    let g = elided(p, label, caps(15.0), ink, room);
+    put_galley(
+        p,
+        pos2(r.left() + inset, r.center().y),
+        Align2::LEFT_CENTER,
+        g,
+    );
+}
+
+fn cell_tick(ui: &mut Ui, r: Rect, label: &str, on: &mut bool) -> bool {
+    cell_label(ui, r, 32.0, label, *on);
+    let boxed =
+        Rect::from_center_size(pos2(r.left() + 16.0, r.center().y), egui::Vec2::splat(TICK));
+    tick(ui, boxed, Id::new(("cell", label)), on).changed()
+}
+
+fn min_cell(ui: &mut Ui, r: Rect, label: &str, filter: &mut MinFilter) -> bool {
+    let mut changed = cell_tick(ui, r, label, &mut filter.enabled);
+    changed |= fields(
+        ui,
+        r,
+        Id::new(("bound", label)),
+        filter.enabled,
+        &mut filter.min,
+        None,
+    );
+    changed
+}

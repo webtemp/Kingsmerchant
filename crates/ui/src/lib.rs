@@ -2,11 +2,12 @@
 
 pub mod config;
 
+mod looks;
 mod model;
 mod query;
-mod view;
 mod watchers;
 
+pub use looks::{Look, Surface, SurfaceFrame};
 pub use watchers::{spawn_config_watcher, spawn_hotkey_watcher, HotkeyHandle};
 
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -25,8 +26,8 @@ use trade_api::{
 use query::TaskSlot;
 
 use model::{
-    item_hash, EquipmentRow, ExchangePhase, FilterTab, MinFilter, MiscToggle, Msg, Phase,
-    PriceFilterState, PriceMode, ScoutPhase, SessionCheck, StatFilterRow, View, MISC_OPTIONS,
+    item_hash, EquipmentRow, ExchangePhase, MinFilter, MiscToggle, Msg, Phase, PriceFilterState,
+    PriceMode, ScoutPhase, SessionCheck, StatFilterRow, View, MISC_OPTIONS,
 };
 
 const BASE_URL: &str = "https://www.pathofexile.com";
@@ -48,13 +49,8 @@ pub(crate) const FILTER_DEBOUNCE: Duration = Duration::from_secs(4);
 /// Quiet period after the last POESESSID edit before the live validation fires.
 pub(crate) const POESESSID_DEBOUNCE: Duration = Duration::from_millis(700);
 
-pub const POPUP_WIDTH: u32 = 600;
 /// Saved popup positions are the top-left corner of a popup this wide.
 const FIXED_POS_WIDTH: i32 = 600;
-pub const SETTINGS_WIDTH: u32 = 540;
-pub const TOAST_WIDTH: u32 = 320;
-const SURFACE_PADDING: f32 = 12.0;
-const SURFACE_ROUNDING: f32 = 14.0;
 
 pub type Client = TradeClient<ImpersonateTransport<ReqwestTransport>>;
 
@@ -104,8 +100,6 @@ pub struct QuickModeApp {
     /// writes here so the toggle / cf_clearance take effect without a restart.
     impersonate_settings: Arc<RwLock<ImpersonateSettings>>,
     config: Config,
-    /// Render-time palette parsed from `config.theme`; rebuilt on config change.
-    theme: view::theme::Theme,
     leagues: Vec<League>,
     item_text: String,
     view: View,
@@ -122,9 +116,9 @@ pub struct QuickModeApp {
     /// Selected `type_filters.rarity`; empty = item's own rarity.
     rarity_filter: String,
     misc: Vec<MiscToggle>,
-    filter_tab: FilterTab,
-    /// Tallest filter-tab body seen; shorter tab pads to it so height stays constant.
-    filter_body_h: f32,
+    looks: looks::States,
+    /// The settings surface is showing the look picker.
+    picking_look: bool,
     resistance_mode: trade_api::ResistanceMode,
     filter_dirty: bool,
     filter_changed_at: Instant,
@@ -205,14 +199,12 @@ impl QuickModeApp {
         impersonate_settings: Arc<RwLock<ImpersonateSettings>>,
     ) -> Self {
         let (tx, rx) = channel();
-        let theme = view::theme::Theme::from_config(&config.theme);
         let estimate_league = config.league.clone();
         QuickModeApp {
             rt,
             client,
             impersonate_settings,
             config,
-            theme,
             leagues,
             item_text: String::new(),
             view: View::Item,
@@ -234,8 +226,8 @@ impl QuickModeApp {
                     state: trade_api::MiscState::default(),
                 })
                 .collect(),
-            filter_tab: FilterTab::default(),
-            filter_body_h: 0.0,
+            looks: looks::States::default(),
+            picking_look: false,
             resistance_mode: trade_api::ResistanceMode::default(),
             filter_dirty: false,
             filter_changed_at: Instant::now(),
@@ -288,19 +280,17 @@ impl QuickModeApp {
         self.ctrl_held
     }
 
-    pub fn surface_width(&self) -> u32 {
-        POPUP_WIDTH
-    }
-
     pub fn alt_held(&self) -> bool {
         self.alt_held
     }
 
     pub fn take_pop_request(&mut self) -> bool {
+        self.leave_picker_on(self.pop_requested);
         std::mem::take(&mut self.pop_requested)
     }
 
     pub fn take_close_request(&mut self) -> bool {
+        self.leave_picker_on(self.close_requested);
         std::mem::take(&mut self.close_requested)
     }
 
@@ -309,7 +299,12 @@ impl QuickModeApp {
     }
 
     pub fn take_settings_close_request(&mut self) -> bool {
+        self.leave_picker_on(self.settings_close_requested);
         std::mem::take(&mut self.settings_close_requested)
+    }
+
+    fn leave_picker_on(&mut self, requested: bool) {
+        self.picking_look &= !requested;
     }
 
     pub fn take_quit_request(&mut self) -> bool {
@@ -357,19 +352,11 @@ impl QuickModeApp {
     }
 
     fn fixed_pos_shift(&self) -> i32 {
-        (FIXED_POS_WIDTH - self.surface_width() as i32) / 2
+        (FIXED_POS_WIDTH - self.surface_width(Surface::Popup) as i32) / 2
     }
 
     pub fn perf_metrics_enabled(&self) -> bool {
         self.config.perf_metrics
-    }
-
-    pub fn overlay_fill(&self) -> egui::Color32 {
-        self.theme.overlay_fill
-    }
-
-    pub fn overlay_stroke(&self) -> egui::Color32 {
-        self.theme.overlay_stroke
     }
 
     /// Persist a dragged popup position: switch to fixed mode at `(x, y)` and save.
@@ -412,6 +399,7 @@ impl QuickModeApp {
             Ok(Some(text)) => {
                 self.item_text = text;
                 self.view = View::Item;
+                self.looks.item_copied();
                 self.start_price_check(ctx);
             }
             Ok(None) => self.phase = Phase::Failed("Clipboard is empty.".to_string()),
@@ -541,6 +529,7 @@ impl QuickModeApp {
                     self.awaiting_copy = false;
                     // Always re-show the popup; only the API call is de-duped.
                     self.pop_requested = true;
+                    self.looks.popped();
                     let hash = item_hash(&text);
                     if self.last_query_hash == Some(hash) {
                         // Same item → keep cached results; refresh only if stale (TTL 0 = always stale).
@@ -556,6 +545,7 @@ impl QuickModeApp {
                     } else {
                         self.item_text = text;
                         self.view = View::Item;
+                        self.looks.item_copied();
                         self.start_price_check(ctx);
                     }
                 }
@@ -576,12 +566,13 @@ impl QuickModeApp {
                     self.alt_held = alt;
                 }
                 Hotkey::Macro => {
-                    view::run_chat_macro(self.config.f5_command.clone());
+                    looks::run_chat_macro(self.config.f5_command.clone());
                 }
                 Hotkey::Macro2 => {
-                    view::run_chat_macro(self.config.macro2_command.clone());
+                    looks::run_chat_macro(self.config.macro2_command.clone());
                 }
                 Hotkey::OpenSettings => {
+                    self.picking_look = false;
                     self.settings_requested = true;
                 }
                 Hotkey::Quit => {
@@ -614,11 +605,11 @@ impl QuickModeApp {
                                 .iter()
                                 .filter_map(|e| e.item.get("icon").and_then(|v| v.as_str()))
                                 .collect();
-                            view::retain_icons(ctx, &keep);
+                            looks::retain_icons(ctx, &keep);
                             Phase::Done(pc)
                         }
                         Err(e) => {
-                            view::retain_icons(ctx, &[]);
+                            looks::retain_icons(ctx, &[]);
                             Phase::Failed(e)
                         }
                     };
@@ -643,19 +634,19 @@ impl QuickModeApp {
                                 self.icon_url.clone_from(&price.icon_url);
                             }
                             let keep: Vec<&str> = price.icon_url.as_deref().into_iter().collect();
-                            view::retain_icons(ctx, &keep);
+                            looks::retain_icons(ctx, &keep);
                             ScoutPhase::Done(price)
                         }
                         // No poe2scout data → fall back to the official exchange.
                         Ok(None) => {
                             tracing::info!("poe2scout had no data; falling back to exchange");
-                            view::retain_icons(ctx, &[]);
+                            looks::retain_icons(ctx, &[]);
                             self.spawn_exchange_query(ctx);
                             ScoutPhase::NotFound
                         }
                         Err(e) => {
                             tracing::warn!(error = %e, "poe2scout price failed; falling back to exchange");
-                            view::retain_icons(ctx, &[]);
+                            looks::retain_icons(ctx, &[]);
                             self.spawn_exchange_query(ctx);
                             ScoutPhase::Failed(e)
                         }
@@ -745,11 +736,14 @@ impl QuickModeApp {
         if session_changed {
             self.client.set_poesessid(new.poesessid.clone());
         }
+        let look_changed = new.look != self.config.look;
         self.config = new;
+        if look_changed {
+            self.look_changed();
+        }
         if session_changed {
             self.session_edited(ctx);
         }
-        self.theme = view::theme::Theme::from_config(&self.config.theme);
         self.hotkeys.apply_config(&self.config);
         self.push_impersonate_settings();
         if restart_needed {
@@ -843,67 +837,9 @@ pub fn resolve_log_filter(level: &str) -> String {
     }
 }
 
-pub struct SurfaceFrame {
-    pub height: f32,
-    /// An empty part of the surface is being dragged.
-    pub grabbed: bool,
-}
-
-/// Draw `render` inside the shared surface frame.
-pub fn show_surface(
-    ctx: &egui::Context,
-    width: f32,
-    fill: egui::Color32,
-    stroke: egui::Color32,
-    render: impl FnOnce(&mut egui::Ui),
-) -> SurfaceFrame {
-    let area = egui::Area::new(egui::Id::new("surface"))
-        .fixed_pos(egui::Pos2::ZERO)
-        .sense(egui::Sense::drag())
-        .show(ctx, |ui| {
-            ui.set_max_width(width);
-            egui::Frame::none()
-                .fill(fill)
-                .stroke(egui::Stroke::new(1.0_f32, stroke))
-                .rounding(SURFACE_ROUNDING)
-                .inner_margin(egui::Margin::same(SURFACE_PADDING))
-                .show(ui, |ui| {
-                    ui.set_width(width - 2.0 * SURFACE_PADDING);
-                    render(ui);
-                });
-        });
-    SurfaceFrame {
-        height: area.response.rect.height(),
-        grabbed: grabbed(ctx, &area.response),
-    }
-}
-
-fn grabbed(ctx: &egui::Context, surface: &egui::Response) -> bool {
-    surface.dragged_by(egui::PointerButton::Primary)
-        && ctx.input(|i| i.pointer.is_decidedly_dragging())
-}
-
 /// Install the HTTP/image loaders egui_extras needs for item icons.
 pub fn install_loaders(ctx: &egui::Context) {
     egui_extras::install_image_loaders(ctx);
-}
-
-/// Apply the app's egui style: the Phosphor icon font plus shared spacing/rounding.
-pub fn configure_style(ctx: &egui::Context) {
-    let mut fonts = egui::FontDefinitions::default();
-    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
-    ctx.set_fonts(fonts);
-
-    let mut style = (*ctx.style()).clone();
-    style.spacing.item_spacing = egui::vec2(8.0, 6.0);
-    style.interaction.selectable_labels = false;
-    style.spacing.button_padding = egui::vec2(10.0, 5.0);
-    style.visuals.window_rounding = 8.0.into();
-    style.visuals.widgets.noninteractive.rounding = 6.0.into();
-    style.visuals.widgets.inactive.rounding = 6.0.into();
-    style.visuals.widgets.hovered.rounding = 6.0.into();
-    style.visuals.widgets.active.rounding = 6.0.into();
-    ctx.set_style(style);
 }
 
 /// Is this league id a Hardcore variant (`Hardcore`, `HC <league>`, `Hardcore <league>`)?

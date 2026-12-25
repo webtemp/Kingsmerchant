@@ -32,7 +32,7 @@ use wayland_client::{
 };
 use wayland_protocols::wp::relative_pointer::zv1::client::zwp_relative_pointer_v1;
 
-use ui::{Hotkey, QuickModeApp, SETTINGS_WIDTH, TOAST_WIDTH};
+use ui::{Hotkey, QuickModeApp, Surface};
 
 use crate::surface::{Placement, Shared, WinSurface, POPUP_INIT_WIDTH};
 
@@ -82,10 +82,8 @@ pub fn run() -> Result<()> {
     // One egui context per surface (independent layout + GL).
     let popup_ctx = egui::Context::default();
     ui::install_loaders(&popup_ctx);
-    ui::configure_style(&popup_ctx);
     let settings_ctx = egui::Context::default();
     ui::install_loaders(&settings_ctx);
-    ui::configure_style(&settings_ctx);
 
     let (hk_tx, hk_rx) = channel::<Hotkey>();
     let hotkeys = ui::spawn_hotkey_watcher(popup_ctx.clone(), hk_tx.clone());
@@ -115,6 +113,8 @@ pub fn run() -> Result<()> {
         }
     };
     let quick = ui::build_app(hk_rx, tray, hotkeys).context("building price-check app")?;
+    quick.dress(&popup_ctx, Surface::Popup);
+    quick.dress(&settings_ctx, Surface::Settings);
 
     // Config hot-reload, started after build_app to avoid a spurious reload.
     ui::spawn_config_watcher(popup_ctx.clone(), hk_tx);
@@ -151,7 +151,7 @@ pub fn run() -> Result<()> {
         settings_ctx,
         "kingsmerchant-settings",
         "settings",
-        SETTINGS_WIDTH,
+        quick.surface_width(Surface::Settings),
     );
 
     let mut app = App {
@@ -685,7 +685,7 @@ impl App {
 
     fn show_toast(&mut self) {
         let ctx = egui::Context::default();
-        ui::configure_style(&ctx);
+        self.quick.dress(&ctx, Surface::Toast);
         let output = self.refresh_poe2_output();
         let mut toast = WinSurface::new(
             &self.compositor,
@@ -694,7 +694,7 @@ impl App {
             ctx,
             "kingsmerchant-toast",
             "toast",
-            TOAST_WIDTH,
+            self.quick.surface_width(Surface::Toast),
         );
         if output.is_some() {
             toast.pin_to_output(
@@ -725,8 +725,6 @@ impl App {
     }
 
     fn draw_toast(&mut self, cutoff: Instant) -> Duration {
-        let fill = self.quick.overlay_fill();
-        let stroke = self.quick.overlay_stroke();
         let App {
             toast,
             quick,
@@ -750,8 +748,12 @@ impl App {
         let place = Placement::BottomCenter {
             bottom: TOAST_BOTTOM,
         };
-        let drawn = toast.draw(&mut shared, TOAST_WIDTH, place, fill, stroke, |ui| {
-            quick.toast_content(ui);
+        let width = quick.surface_width(Surface::Toast);
+        if quick.dress(&toast.egui_ctx, Surface::Toast) {
+            toast.rewarm();
+        }
+        let drawn = toast.draw(&mut shared, width, place, |ctx, width| {
+            quick.show(ctx, Surface::Toast, width)
         });
         drawn.unwrap_or_else(|e| {
             tracing::warn!(error = %format!("{e:#}"), "toast draw failed");
@@ -870,22 +872,20 @@ impl App {
         // Record the visibility this frame paints, so a hide transition gets
         // exactly one clearing frame and then [`App::needs_draw`] reports idle.
         self.surf_mut(which).last_drawn_shown = self.surf(which).shown;
-        let (want_w, place) = match which {
+        let (surface, place) = match which {
             Which::Popup => {
-                let place = match self.quick.position_mode() {
-                    "fixed" => {
+                let place = match (self.quick.position_mode(), self.quick.resting_height()) {
+                    ("fixed", _) => {
                         let (x, y) = self.quick.fixed_pos();
                         Placement::Fixed { x, y }
                     }
+                    (_, Some(resting)) => Placement::UpperThird { resting },
                     _ => Placement::Center,
                 };
-                (self.quick.surface_width(), place)
+                (Surface::Popup, place)
             }
-            Which::Settings => (SETTINGS_WIDTH, Placement::Center),
+            Which::Settings => (Surface::Settings, Placement::Center),
         };
-        // Themeable popup colours, read fresh each frame.
-        let fill = self.quick.overlay_fill();
-        let stroke = self.quick.overlay_stroke();
 
         let App {
             popup,
@@ -910,9 +910,12 @@ impl App {
             kbd_modifiers: *kbd_modifiers,
             wake_cutoff: cutoff,
         };
-        let result = surf.draw(&mut shared, want_w, place, fill, stroke, |ui| match which {
-            Which::Popup => quick.content(ui),
-            Which::Settings => quick.settings_content(ui),
+        if surf.shown && quick.dress(&surf.egui_ctx, surface) {
+            surf.rewarm();
+        }
+        let want_width = quick.surface_width(surface);
+        let result = surf.draw(&mut shared, want_width, place, |ctx, width| {
+            quick.show(ctx, surface, width)
         });
         match result {
             Ok(delay) => {

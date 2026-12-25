@@ -1,6 +1,6 @@
 //! Shared data types and pure (egui-free) helpers used across the UI.
 
-use parser::{Item, ModKind, Rarity};
+use parser::{Item, ModKind, ModSource, Modifier, Rarity};
 use trade_api::{
     EquipmentSelection, ExchangeCheck, ListingStatus, MiscState, PriceCheck, PriceEstimate,
     PriceFilter, ScoutPrice, SessionStatus, StatSelection,
@@ -120,6 +120,114 @@ pub(crate) struct StatFilterRow {
     pub(crate) min: String,
     pub(crate) max: String,
     pub(crate) is_implicit: bool,
+    pub(crate) origin: ModOrigin,
+    pub(crate) values: Vec<f64>,
+    // Indices into the item's modifiers.
+    pub(crate) mods: Vec<usize>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct ModOrigin {
+    pub(crate) line: String,
+    pub(crate) source: Option<ModSource>,
+    pub(crate) tier: Option<u32>,
+    pub(crate) detail: String,
+}
+
+impl ModOrigin {
+    pub(crate) fn plain(line: impl Into<String>) -> Self {
+        ModOrigin {
+            line: line.into(),
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn of(template: &str, values: &[f64], from: &[(&Modifier, &str)]) -> Self {
+        let line = match from {
+            [(_, line)] => plain_line(line),
+            [] => fill_template(template, values),
+            [(_, first), ..] => {
+                let plus = if first.starts_with('+') { "+" } else { "" };
+                format!("{plus}{}", fill_template(template, values))
+            }
+        };
+        let mut detail = Vec::new();
+        for (m, raw) in from {
+            detail.push(mod_title(m));
+            detail.push((*raw).to_string());
+        }
+        let source = from.first().and_then(|(m, _)| m.source);
+        ModOrigin {
+            line,
+            source: source.filter(|s| from.iter().all(|(m, _)| m.source == Some(*s))),
+            tier: from.iter().find_map(|(m, _)| m.tier),
+            detail: detail.join("\n"),
+        }
+    }
+}
+
+pub(crate) fn mod_title(m: &Modifier) -> String {
+    let kind = match &m.kind {
+        ModKind::Implicit => "Implicit",
+        ModKind::Prefix => "Prefix",
+        ModKind::Suffix => "Suffix",
+        ModKind::Unique => "Unique",
+        ModKind::Other(s) => s.as_str(),
+    };
+    let mut title = match m.source {
+        Some(ModSource::Fractured) => format!("Fractured {}", kind.to_lowercase()),
+        Some(ModSource::Crafted) => format!("Crafted {}", kind.to_lowercase()),
+        Some(ModSource::Desecrated) => format!("Desecrated {}", kind.to_lowercase()),
+        None => kind.to_string(),
+    };
+    if let Some(name) = &m.name {
+        title.push_str(" \u{201c}");
+        title.push_str(name);
+        title.push('\u{201d}');
+    }
+    if let Some(tier) = m.tier {
+        title.push_str(", tier ");
+        title.push_str(&tier.to_string());
+    }
+    title
+}
+
+pub(crate) fn capitalised(s: &str) -> String {
+    let mut chars = s.chars();
+    chars.next().map_or_else(String::new, |c| {
+        c.to_uppercase().collect::<String>() + chars.as_str()
+    })
+}
+
+fn fill_template(template: &str, values: &[f64]) -> String {
+    let mut values = values.iter();
+    let mut out = String::with_capacity(template.len());
+    for c in template.chars() {
+        match (c, values.as_slice()) {
+            ('#', [v, ..]) => {
+                out.push_str(&fmt_amount(*v));
+                values.next();
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+pub(crate) fn plain_line(line: &str) -> String {
+    let line = line.split(" \u{2014} Unscalable").next().unwrap_or(line);
+    let mut out = String::with_capacity(line.len());
+    let mut depth = 0u32;
+    for c in line.chars() {
+        let glued = out.chars().last().is_some_and(char::is_alphanumeric);
+        match c {
+            '(' if depth > 0 || glued => depth += 1,
+            ')' if depth > 0 => depth -= 1,
+            _ if depth > 0 => {}
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 impl StatFilterRow {
@@ -136,7 +244,7 @@ impl StatFilterRow {
 /// A defence/offence equipment-property filter, built from parsed properties.
 pub(crate) struct EquipmentRow {
     /// Trade filter id (`ev`, `ar`, `es`, …).
-    key: String,
+    pub(crate) key: String,
     pub(crate) label: String,
     pub(crate) enabled: bool,
     pub(crate) min: String,
@@ -243,14 +351,6 @@ impl PriceFilterState {
     }
 }
 
-/// Which tab of the detailed-filter panel is showing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum FilterTab {
-    #[default]
-    General,
-    Misc,
-}
-
 /// A single-value "≥ min" filter with an enable toggle.
 #[derive(Default)]
 pub(crate) struct MinFilter {
@@ -342,6 +442,32 @@ pub(crate) fn fmt_amount(amount: f64) -> String {
     }
 }
 
+pub(crate) fn epoch_secs(timestamp: &str) -> Option<i64> {
+    let (date, time) = timestamp.split_once('T')?;
+    let mut date = date.splitn(3, '-').map(str::parse::<i64>);
+    let (y, m, d) = (date.next()?.ok()?, date.next()?.ok()?, date.next()?.ok()?);
+    let mut time = time.get(..8)?.splitn(3, ':').map(str::parse::<i64>);
+    let (hh, mm, ss) = (time.next()?.ok()?, time.next()?.ok()?, time.next()?.ok()?);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    Some(days * 86_400 + hh * 3600 + mm * 60 + ss)
+}
+
+pub(crate) fn fmt_age(secs: i64) -> String {
+    match secs {
+        i64::MIN..60 => "now".to_string(),
+        60..3600 => format!("{}m", secs / 60),
+        3600..86_400 => format!("{}h", secs / 3600),
+        _ => format!("{}d", secs / 86_400),
+    }
+}
+
 /// Scale a rolled value to the filter-min percentage; integer rolls floor, fractions keep precision.
 ///
 /// For a negative (downside) roll — e.g. `-72` from "reduced Amount Recovered"
@@ -390,6 +516,48 @@ mod tests {
     }
 
     #[test]
+    fn plain_line_drops_roll_ranges_only() {
+        let plain = |s: &str| plain_line(s);
+        assert_eq!(
+            plain("Adds 22(21-24) to 36(32-37) Cold damage to Attacks"),
+            "Adds 22 to 36 Cold damage to Attacks"
+        );
+        assert_eq!(
+            plain("+3(4) to Level of all Minion Skills"),
+            "+3 to Level of all Minion Skills"
+        );
+        assert_eq!(
+            plain("Legacy of Diamond(Amethyst-Topaz) \u{2014} Unscalable Value"),
+            "Legacy of Diamond"
+        );
+        assert_eq!(plain("Gold found (Gold Piles)"), "Gold found (Gold Piles)");
+    }
+
+    #[test]
+    fn merged_mods_show_the_summed_roll_and_every_source() {
+        let item = parser::parse_item(
+            "Item Class: Rings\nRarity: Rare\nName\nTopaz Ring\n--------\nItem Level: 80\n--------\n\
+             { Fractured Suffix Modifier \"of Ice\" (Tier: 2) }\n+30(28-32)% to Cold Resistance\n\
+             { Suffix Modifier \"of Frost\" (Tier: 4) }\n+12(10-14)% to Cold Resistance\n",
+        )
+        .expect("parses");
+        let from: Vec<_> = item
+            .modifiers
+            .iter()
+            .map(|m| (m, m.stats[0].as_str()))
+            .collect();
+        let merged = ModOrigin::of("#% to Cold Resistance", &[42.0], &from);
+        assert_eq!(merged.line, "+42% to Cold Resistance");
+        assert_eq!(merged.source, None);
+        assert!(merged.detail.contains("of Ice") && merged.detail.contains("of Frost"));
+
+        let single = ModOrigin::of("#% to Cold Resistance", &[30.0], &from[..1]);
+        assert_eq!(single.line, "+30% to Cold Resistance");
+        assert_eq!(single.source, Some(ModSource::Fractured));
+        assert_eq!(single.tier, Some(2));
+    }
+
+    #[test]
     fn open_affix_slots_reports_prefix_and_suffix_separately() {
         assert_eq!(open_affix_slots(&item_with("Rare", 1, 1)), (true, true));
         assert_eq!(open_affix_slots(&item_with("Rare", 0, 0)), (true, true));
@@ -425,6 +593,22 @@ mod tests {
         assert_eq!(fmt_amount(2.5), "2.5");
         assert_eq!(fmt_amount(0.17), "0.17");
         assert_eq!(fmt_amount(1.250), "1.25");
+    }
+
+    #[test]
+    fn epoch_secs_reads_trade_timestamps() {
+        assert_eq!(epoch_secs("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(epoch_secs("2000-02-29T12:00:01Z"), Some(951_825_601));
+        assert_eq!(epoch_secs("2026-12-25T10:58:00Z"), Some(1_798_196_280));
+        assert_eq!(epoch_secs("2026-13-25T10:58:00Z"), None);
+        assert_eq!(epoch_secs("yesterday"), None);
+        assert_eq!(epoch_secs("2026-12-25Tnow"), None);
+    }
+
+    #[test]
+    fn ages_use_the_largest_whole_unit() {
+        let ages = [-5, 59, 60, 3599, 3600, 86_399, 200_000].map(fmt_age);
+        assert_eq!(ages, ["now", "now", "1m", "59m", "1h", "23h", "2d"]);
     }
 
     #[test]
