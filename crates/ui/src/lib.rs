@@ -49,6 +49,8 @@ pub(crate) const FILTER_DEBOUNCE: Duration = Duration::from_secs(4);
 pub(crate) const POESESSID_DEBOUNCE: Duration = Duration::from_millis(700);
 
 pub const POPUP_WIDTH: u32 = 600;
+/// Saved popup positions are the top-left corner of a popup this wide.
+const FIXED_POS_WIDTH: i32 = 600;
 pub const SETTINGS_WIDTH: u32 = 540;
 pub const TOAST_WIDTH: u32 = 320;
 const SURFACE_PADDING: f32 = 12.0;
@@ -350,7 +352,12 @@ impl QuickModeApp {
     }
 
     pub fn fixed_pos(&self) -> (i32, i32) {
-        (self.config.fixed_x, self.config.fixed_y)
+        let shift = self.fixed_pos_shift();
+        (self.config.fixed_x + shift, self.config.fixed_y)
+    }
+
+    fn fixed_pos_shift(&self) -> i32 {
+        (FIXED_POS_WIDTH - self.surface_width() as i32) / 2
     }
 
     pub fn perf_metrics_enabled(&self) -> bool {
@@ -367,6 +374,7 @@ impl QuickModeApp {
 
     /// Persist a dragged popup position: switch to fixed mode at `(x, y)` and save.
     pub fn set_fixed_position(&mut self, x: i32, y: i32) {
+        let x = x - self.fixed_pos_shift();
         if self.config.position_mode == "fixed"
             && self.config.fixed_x == x
             && self.config.fixed_y == y
@@ -835,16 +843,23 @@ pub fn resolve_log_filter(level: &str) -> String {
     }
 }
 
-/// Draw `render` inside the shared surface frame and return its measured height.
+pub struct SurfaceFrame {
+    pub height: f32,
+    /// An empty part of the surface is being dragged.
+    pub grabbed: bool,
+}
+
+/// Draw `render` inside the shared surface frame.
 pub fn show_surface(
     ctx: &egui::Context,
     width: f32,
     fill: egui::Color32,
     stroke: egui::Color32,
     render: impl FnOnce(&mut egui::Ui),
-) -> f32 {
+) -> SurfaceFrame {
     let area = egui::Area::new(egui::Id::new("surface"))
-        .fixed_pos(egui::pos2(0.0, 0.0))
+        .fixed_pos(egui::Pos2::ZERO)
+        .sense(egui::Sense::drag())
         .show(ctx, |ui| {
             ui.set_max_width(width);
             egui::Frame::none()
@@ -857,7 +872,15 @@ pub fn show_surface(
                     render(ui);
                 });
         });
-    area.response.rect.height()
+    SurfaceFrame {
+        height: area.response.rect.height(),
+        grabbed: grabbed(ctx, &area.response),
+    }
+}
+
+fn grabbed(ctx: &egui::Context, surface: &egui::Response) -> bool {
+    surface.dragged_by(egui::PointerButton::Primary)
+        && ctx.input(|i| i.pointer.is_decidedly_dragging())
 }
 
 /// Install the HTTP/image loaders egui_extras needs for item icons.
@@ -873,6 +896,7 @@ pub fn configure_style(ctx: &egui::Context) {
 
     let mut style = (*ctx.style()).clone();
     style.spacing.item_spacing = egui::vec2(8.0, 6.0);
+    style.interaction.selectable_labels = false;
     style.spacing.button_padding = egui::vec2(10.0, 5.0);
     style.visuals.window_rounding = 8.0.into();
     style.visuals.widgets.noninteractive.rounding = 6.0.into();

@@ -218,10 +218,11 @@ pub(crate) struct WinSurface {
     pub(crate) pinned_output: Option<wl_output::WlOutput>,
     pub(crate) margin_left: i32,
     pub(crate) margin_top: i32,
-    /// User has Alt-dragged this show (suppresses re-placement).
+    /// User has moved this surface since it was shown (suppresses re-placement).
     pub(crate) dragged: bool,
-    /// An Alt drag is in progress (left button held).
+    /// A move is in progress (left button held).
     pub(crate) dragging: bool,
+    moved: bool,
     pub(crate) shown: bool,
     /// Whether the last painted frame was a shown frame. Lets the event loop give
     /// a just-hidden surface one final clearing frame, then leave it fully idle
@@ -281,6 +282,7 @@ impl WinSurface {
             margin_top: 0,
             dragged: false,
             dragging: false,
+            moved: false,
             shown: false,
             last_drawn_shown: false,
             input_region: None,
@@ -322,7 +324,25 @@ impl WinSurface {
     }
 
     pub(crate) fn end_drag(&mut self) -> Option<(i32, i32)> {
-        std::mem::take(&mut self.dragging).then_some((self.margin_left, self.margin_top))
+        if !std::mem::take(&mut self.dragging) {
+            return None;
+        }
+        // egui saw the press but none of the move, so it still needs the release.
+        let pos = self.egui_ctx.input(|i| i.pointer.latest_pos());
+        self.events.push(egui::Event::PointerButton {
+            pos: pos.unwrap_or_default(),
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::default(),
+        });
+        std::mem::take(&mut self.moved).then_some((self.margin_left, self.margin_top))
+    }
+
+    pub(crate) fn drag_by(&mut self, dx: i32, dy: i32) {
+        self.margin_left = (self.margin_left + dx).max(0);
+        self.margin_top = (self.margin_top + dy).max(0);
+        self.dragged = true;
+        self.moved = true;
     }
 
     pub(crate) fn unmap(&self) {
@@ -519,6 +539,7 @@ impl WinSurface {
             self.warm_frames -= 1;
         }
         let mut measured = 0.0_f32;
+        let mut grabbed = false;
         // `ctx.run` wants `FnMut` but `render` is `FnOnce`; `take` hands it out once.
         let mut render = Some(render);
         self.wake.clear_due(shared.wake_cutoff);
@@ -541,9 +562,13 @@ impl WinSurface {
                     });
             }
             if let Some(render) = render.take() {
-                measured = ui::show_surface(c, width, fill, stroke, render);
+                let frame = ui::show_surface(c, width, fill, stroke, render);
+                measured = frame.height;
+                grabbed = frame.grabbed;
             }
         });
+
+        self.dragging |= grabbed;
 
         // Bridge egui's copy/cut out to the system clipboard.
         if !full.platform_output.copied_text.is_empty() {
@@ -584,7 +609,8 @@ impl WinSurface {
 
         // Placement every visible frame: follow a drag, else apply the place.
         if shown {
-            if self.dragged {
+            let fixed = matches!(place, Placement::Fixed { .. });
+            if self.dragging || (self.dragged && !fixed) {
                 self.apply_margin();
             } else {
                 match place {
@@ -598,8 +624,9 @@ impl WinSurface {
                         self.apply_margin();
                     }
                     Placement::Fixed { x, y } => {
-                        self.margin_left = x.max(0);
-                        self.margin_top = y.max(0);
+                        let output = self.output_size(shared);
+                        let size = (self.desired_width, self.desired_height);
+                        (self.margin_left, self.margin_top) = keep_on_output((x, y), size, output);
                         self.apply_margin();
                     }
                 }
@@ -763,9 +790,26 @@ impl WinSurface {
     }
 }
 
+fn keep_on_output((x, y): (i32, i32), (w, h): (u32, u32), (ow, oh): (i32, i32)) -> (i32, i32) {
+    (
+        x.clamp(0, (ow - w as i32).max(0)),
+        y.clamp(0, (oh - h as i32).max(0)),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixed_position_never_pushes_the_popup_off_the_output() {
+        let output = (2560, 1440);
+        let popup = (896, 522);
+        assert_eq!(keep_on_output((40, 60), popup, output), (40, 60));
+        assert_eq!(keep_on_output((1900, 1300), popup, output), (1664, 918));
+        assert_eq!(keep_on_output((-5, -5), popup, output), (0, 0));
+        assert_eq!(keep_on_output((300, 300), popup, (800, 400)), (0, 0));
+    }
 
     #[test]
     fn wake_slot_keeps_earliest_and_clears_only_due() {

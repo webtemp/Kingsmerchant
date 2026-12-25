@@ -126,7 +126,7 @@ run; `RUST_LOG=debug` turns on detailed logging.
 | **F5**            | Run the hideout chat macro (`/hideout` by default) |
 | **F2**            | Run the second chat macro (`/exit` by default)     |
 | **Escape**        | Close the popup                                    |
-| **Ctrl+Alt+drag** | Move the popup; where you drop it is remembered    |
+| **Drag** any empty part | Move the popup; where you drop it is remembered |
 
 All hotkeys are rebindable in **Settings** (the gear icon, or the tray menu).
 By default they only fire while POE2 is focused, so Ctrl+C elsewhere isn't

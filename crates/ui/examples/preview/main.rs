@@ -172,16 +172,22 @@ impl Preview {
         self.app.pump(&ctx);
         let (fill, stroke) = (self.app.overlay_fill(), self.app.overlay_stroke());
         let mut measured = 0.0;
+        let mut grabbed = false;
         let app = &mut self.app;
         let surface = self.surface;
         let full = ctx.run(input, |c| {
-            measured = ui::show_surface(c, width, fill, stroke, |ui| match surface {
+            let frame = ui::show_surface(c, width, fill, stroke, |ui| match surface {
                 Surface::Popup => app.content(ui),
                 Surface::Settings => app.settings_content(ui),
                 Surface::Toast => app.toast_content(ui),
             });
+            measured = frame.height;
+            grabbed = frame.grabbed;
         });
         self.height = (measured.ceil() as u32).clamp(MIN_HEIGHT, MAX_HEIGHT);
+        if grabbed {
+            eprintln!("app asked to: move the popup");
+        }
         self.painter.update_textures(&full.textures_delta);
         self.last = ctx.tessellate(full.shapes, full.pixels_per_point);
         for what in self.app_requests() {

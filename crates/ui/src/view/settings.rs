@@ -328,7 +328,7 @@ impl QuickModeApp {
                             .changed();
                     });
                     ui.label(
-                        RichText::new("Tip: Alt+drag the popup to set this.")
+                        RichText::new("Tip: drag any empty part of the popup to set this.")
                             .weak()
                             .small(),
                     );

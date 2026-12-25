@@ -208,7 +208,6 @@ impl PointerHandler for App {
                 PointerEventKind::Press { button, .. } => {
                     if button == BTN_LEFT && alt {
                         surf.dragging = true;
-                        surf.dragged = true;
                     } else if let Some(b) = map_button(button) {
                         surf.events.push(egui::Event::PointerButton {
                             pos,
@@ -273,8 +272,7 @@ impl RelativePointerHandler for App {
             None
         };
         if let Some(surf) = surf {
-            surf.margin_left = (surf.margin_left + dx).max(0);
-            surf.margin_top = (surf.margin_top + dy).max(0);
+            surf.drag_by(dx, dy);
             self.repaint_input();
         }
     }
