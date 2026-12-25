@@ -7,10 +7,13 @@ use serde::{Deserialize, Serialize};
 use crate::error::Error;
 use crate::model::{Account, Status};
 
+const ICON_HOST: &str = "https://web.poecdn.com";
+
 /// The `trade2/data/static` snapshot: display name → short exchange id.
 #[derive(Debug, Default)]
 pub struct CurrencyDefinitions {
     by_name: HashMap<String, CurrencyEntry>,
+    icons: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone)]
@@ -36,6 +39,8 @@ struct StaticEntry {
     id: String,
     #[serde(default)]
     text: Option<String>,
+    #[serde(default)]
+    image: Option<String>,
 }
 
 impl CurrencyDefinitions {
@@ -43,8 +48,12 @@ impl CurrencyDefinitions {
         let doc: StaticDoc =
             serde_json::from_str(json).map_err(|e| Error::decode("data/static", e))?;
         let mut by_name = HashMap::new();
+        let mut icons = HashMap::new();
         for group in doc.result {
             for entry in group.entries {
+                if let Some(path) = entry.image.filter(|p| p.starts_with('/')) {
+                    icons.insert(entry.id.clone(), format!("{ICON_HOST}{path}"));
+                }
                 if let Some(text) = entry.text {
                     by_name
                         .entry(text.clone())
@@ -52,12 +61,17 @@ impl CurrencyDefinitions {
                 }
             }
         }
-        Ok(CurrencyDefinitions { by_name })
+        Ok(CurrencyDefinitions { by_name, icons })
     }
 
     /// Exchange entry for an item display name, if it's a known exchangeable currency.
     pub fn lookup(&self, name: &str) -> Option<&CurrencyEntry> {
         self.by_name.get(name.trim())
+    }
+
+    /// Icon URL for an exchange id such as `exalted`.
+    pub fn icon(&self, id: &str) -> Option<&str> {
+        self.icons.get(id).map(String::as_str)
     }
 
     pub fn len(&self) -> usize {
@@ -300,6 +314,11 @@ mod tests {
             "farruls-rune-of-the-chase"
         );
         assert!(defs.lookup("Some Rare Ring").is_none());
+        assert_eq!(
+            defs.icon("exalted"),
+            Some("https://web.poecdn.com/img/ex.png")
+        );
+        assert_eq!(defs.icon("divine"), None);
     }
 
     #[test]

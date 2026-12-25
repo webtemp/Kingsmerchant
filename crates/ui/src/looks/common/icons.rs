@@ -40,6 +40,22 @@ pub(crate) fn track(ctx: &egui::Context, uri: &str) {
     });
 }
 
+/// The texture for a small icon once it has loaded; a failed one is retried on the next price check.
+pub(crate) fn small_icon(ctx: &egui::Context, uri: &str) -> Option<egui::TextureId> {
+    let options = egui::TextureOptions {
+        mipmap_mode: Some(egui::TextureFilter::Linear),
+        ..egui::TextureOptions::LINEAR
+    };
+    if let Ok(poll) = ctx.try_load_texture(uri, options, egui::load::SizeHint::default()) {
+        return poll.texture_id();
+    }
+    ctx.data_mut(|d| {
+        d.get_temp_mut_or_default::<IconRegistry>(egui::Id::NULL)
+            .note(uri, true);
+    });
+    None
+}
+
 /// Drop every icon the UI has shown except `keep`, plus any that failed to load, so they refetch.
 pub(crate) fn retain_icons(ctx: &egui::Context, keep: &[&str]) {
     let stale = ctx.data_mut(|d| {

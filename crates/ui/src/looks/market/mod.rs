@@ -35,6 +35,8 @@ enum Tab {
 struct Headline {
     title: String,
     caption: String,
+    coin: Option<String>,
+    caption_coin: Option<&'static str>,
     lit: bool,
     busy: bool,
 }
@@ -44,6 +46,8 @@ impl Headline {
         Headline {
             title: title.to_string(),
             caption: String::new(),
+            coin: None,
+            caption_coin: None,
             lit: false,
             busy: false,
         }
@@ -56,12 +60,12 @@ impl Headline {
         }
     }
 
-    fn price(title: String, caption: String) -> Self {
+    fn price(coin: &str, title: &str, caption: String) -> Self {
         Headline {
-            title,
             caption,
+            coin: Some(coin.to_string()),
             lit: true,
-            busy: false,
+            ..Self::quiet(title)
         }
     }
 }
@@ -130,10 +134,13 @@ impl Screens<'_> {
         ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
 
         let headline = self.headline();
+        let known = self.app.client.currencies();
+        let token = |id: &str| kit::coin(&ctx, known, id);
         let top = crown(
             ui,
             &Crown {
                 title: &headline.title,
+                coin: headline.coin.as_deref().map(token),
                 lit: match (headline.lit, headline.busy) {
                     (true, _) => 1.0,
                     (false, true) => 0.65,
@@ -206,7 +213,8 @@ impl Screens<'_> {
                     || Headline::quiet("No Listings"),
                     |p| {
                         Headline::price(
-                            format!("{} {}", fmt_figure(p.amount), capitalised(&p.currency)),
+                            &p.currency,
+                            &format!("{} {}", fmt_figure(p.amount), capitalised(&p.currency)),
                             format!("Median of {} listed", pc.total),
                         )
                     },
@@ -220,21 +228,23 @@ impl Screens<'_> {
 
     fn exchange_headline(&self) -> Headline {
         match (&self.app.scout_phase, &self.app.exchange_phase) {
-            (ScoutPhase::Done(price), _) => Headline::price(
-                format!("{} Exalted", fmt_figure(price.exalted)),
-                price
-                    .divine
-                    .filter(|d| *d >= 0.001)
-                    .map(|d| format!("\u{2248} {} Divine", fmt_figure(d)))
-                    .unwrap_or_default(),
-            ),
+            (ScoutPhase::Done(price), _) => {
+                let divine = price.divine.filter(|d| *d >= 0.001);
+                let title = format!("{} Exalted", fmt_figure(price.exalted));
+                let caption = divine.map(|d| format!("{} Divine", fmt_figure(d)));
+                Headline {
+                    caption_coin: divine.map(|_| "divine"),
+                    ..Headline::price("exalted", &title, caption.unwrap_or_default())
+                }
+            }
             (ScoutPhase::Loading, _) | (_, ExchangePhase::Loading) => Headline::busy("Searching"),
             (_, ExchangePhase::Done(ex)) => ex.median_unit_price().map_or_else(
                 || Headline::quiet("No Offers"),
                 |m| {
                     let pay = exchange::pay_label(&ex.pay_currency);
                     Headline::price(
-                        format!("{} {pay}", fmt_figure(m)),
+                        &ex.pay_currency,
+                        &format!("{} {pay}", fmt_figure(m)),
                         format!("Median each, {} offers", ex.offers.len()),
                     )
                 },
@@ -245,7 +255,7 @@ impl Screens<'_> {
     }
 
     fn body(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, headline: &Headline) {
-        self.under_plaque(ui, ctx, &headline.caption);
+        self.under_plaque(ui, ctx, headline);
         self.config_invalid_banner(ui);
         if let (Some(hint), true) = (&self.app.hint, self.app.item.is_some()) {
             prose(ui, hint, WARN, 14.5, egui::Align::Center);
@@ -350,23 +360,32 @@ impl Screens<'_> {
                 ui.add_space(6.0);
             }
             Phase::Done(pc) => {
-                show_results(ui, pc, copied, teleport);
+                show_results(ui, pc, self.app.client.currencies(), copied, teleport);
                 self.anonymous_results_banner(ui);
             }
         }
     }
 
-    fn under_plaque(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, caption: &str) {
+    fn under_plaque(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, headline: &Headline) {
         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::hover());
         let mid = row.center().y + 1.0;
-        write(
+        let nudge = if headline.caption_coin.is_some() {
+            13.0
+        } else {
+            0.0
+        };
+        let words = write(
             ui.painter(),
-            pos2(row.center().x, mid),
+            pos2(row.center().x + nudge, mid),
             Align2::CENTER_CENTER,
-            caption,
+            &headline.caption,
             caps(15.0),
             TAN,
         );
+        if let Some(id) = headline.caption_coin {
+            let tex = kit::coin(ctx, self.app.client.currencies(), id);
+            kit::orb(ui.painter(), pos2(words.left() - 15.0, mid), 24.0, tex);
+        }
         let x = if self.app.item.is_some() {
             row.left() + 76.0
         } else {

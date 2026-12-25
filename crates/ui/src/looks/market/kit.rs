@@ -5,9 +5,12 @@ use std::sync::Arc;
 use egui::epaint::{Mesh, TextShape, Vertex, WHITE_UV};
 use egui::{
     pos2, vec2, Align2, Color32, FontFamily, FontId, Galley, Id, Painter, Pos2, Rect, Response,
-    Sense, Shape, Stroke, TextureHandle, Ui, Vec2,
+    Sense, Shape, Stroke, Ui, Vec2,
 };
 
+use trade_api::CurrencyDefinitions;
+
+use super::super::common::icons;
 use super::art::{blit, flipped, mirrored, tile, Art, FULL};
 use super::theme::{accent_gold, header_bg, overlay_fill, overlay_stroke};
 
@@ -241,6 +244,7 @@ fn window(p: &Painter, r: Rect, fill: Color32, stroke: Color32) -> Vec<Shape> {
 
 pub(super) struct Crown<'a> {
     pub title: &'a str,
+    pub coin: Option<egui::TextureId>,
     pub lit: f32,
     pub busy: bool,
     pub height: f32,
@@ -293,7 +297,11 @@ pub(super) fn crown(ui: &mut Ui, c: &Crown) -> Rect {
 
 fn plaque_at(p: &Painter, art: &Art, r: Rect, crown: &Crown, lit: f32) {
     let &Crown {
-        title, busy, well, ..
+        title,
+        coin,
+        busy,
+        well,
+        ..
     } = crown;
     let shade = |k: f32| {
         let v = (255.0 * k).clamp(0.0, 255.0) as u8;
@@ -373,11 +381,13 @@ fn plaque_at(p: &Painter, art: &Art, r: Rect, crown: &Crown, lit: f32) {
     blit(p, &art.bracket, right, mirrored(FULL), metal);
 
     if well {
-        lit_title(p, gold, title, r.width() - 72.0, lit);
+        lit_title(p, gold, title, coin, r.width() - 72.0, lit);
     } else {
         engraved_title(p, gold, title, r.width() - 96.0, lit);
     }
 }
+
+const COIN: f32 = 50.0;
 
 fn dark_well(p: &Painter, gold: Rect) {
     let well = gold.shrink2(vec2(20.0, 3.0));
@@ -388,7 +398,14 @@ fn dark_well(p: &Painter, gold: Rect) {
     fade(p, well.with_min_x(core.right()), ink, Color32::TRANSPARENT);
 }
 
-fn lit_title(p: &Painter, gold: Rect, title: &str, room: f32, lit: f32) {
+fn lit_title(
+    p: &Painter,
+    gold: Rect,
+    title: &str,
+    coin: Option<egui::TextureId>,
+    room: f32,
+    lit: f32,
+) {
     let (figure, unit) = match title.split_once(' ') {
         Some((n, u)) if n.starts_with(|c: char| c.is_ascii_digit()) => (n, u),
         _ => ("", title),
@@ -406,6 +423,8 @@ fn lit_title(p: &Painter, gold: Rect, title: &str, room: f32, lit: f32) {
         ]
     };
     let gap = 15.0;
+    let coin_w = if coin.is_some() { COIN + 8.0 } else { 0.0 };
+    let room = room - coin_w;
     let width = |parts: &[Arc<Galley>]| {
         let ink: f32 = parts.iter().map(|g| g.mesh_bounds.width()).sum();
         ink + gap * (parts.len() - 1) as f32
@@ -414,7 +433,7 @@ fn lit_title(p: &Painter, gold: Rect, title: &str, room: f32, lit: f32) {
     if width(&parts) > room {
         parts = layout((room / width(&parts)).max(0.45));
     }
-    let total = width(&parts);
+    let total = width(&parts) + coin_w;
     let c = gold.center();
     let halo = Rect::from_center_size(c, vec2(total + 60.0, gold.height() - 8.0));
     let heat = additive(accent_gold(), 0.22 * lit);
@@ -422,7 +441,10 @@ fn lit_title(p: &Painter, gold: Rect, title: &str, room: f32, lit: f32) {
     fade(p, halo.with_min_x(c.x), heat, Color32::TRANSPARENT);
 
     let top = c.y - parts[parts.len() - 1].mesh_bounds.center().y;
-    let mut x = c.x - total * 0.5;
+    let mut x = c.x - total * 0.5 + coin_w;
+    if let Some(tex) = coin {
+        orb(p, pos2(c.x - (total - COIN) * 0.5, c.y), COIN, tex);
+    }
     for g in parts {
         let ink = g.mesh_bounds;
         let at = pos2(x - ink.left(), top).round();
@@ -1503,12 +1525,20 @@ fn style(style: &mut egui::Style) {
     }
 }
 
-pub(super) fn orb(p: &Painter, center: Pos2, size: f32, tex: &TextureHandle) {
+pub(super) fn coin(ctx: &egui::Context, known: &CurrencyDefinitions, id: &str) -> egui::TextureId {
+    let id = id.to_lowercase();
+    known
+        .icon(&id)
+        .and_then(|uri| icons::small_icon(ctx, uri))
+        .unwrap_or_else(|| Art::get(ctx).orb(&id).id())
+}
+
+pub(super) fn orb(p: &Painter, center: Pos2, size: f32, tex: egui::TextureId) {
     let r = Rect::from_center_size(center, Vec2::splat(size));
     p.circle_filled(
         center + vec2(0.0, 1.0),
         size * 0.42,
         Color32::from_black_alpha(140),
     );
-    blit(p, tex, r, FULL, Color32::WHITE);
+    p.image(tex, r, FULL, Color32::WHITE);
 }

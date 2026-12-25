@@ -124,6 +124,7 @@ impl Screens<'_> {
             ui,
             &Crown {
                 title: "Options",
+                coin: None,
                 lit: 1.0,
                 busy: false,
                 height: 82.0,

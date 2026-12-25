@@ -2,18 +2,17 @@
 
 use egui::{pos2, vec2, Align2, Color32, Id, Rect, Sense, Ui};
 use egui_phosphor::fill as ph;
-use trade_api::{Presence, PriceCheck};
+use trade_api::{CurrencyDefinitions, Presence, PriceCheck};
 
 use crate::looks::common::actions::send_chat_to_poe2;
 use crate::model::fmt_amount;
 use crate::SHOWN;
 
-use super::art::Art;
 use super::item_card::{
     item_preview, show_item_preview_at_cursor, ItemPreview, MIRRORED_TEXT, SANCTIFIED_TEXT,
 };
 use super::kit::{
-    bar, caps, dim, elided, icon_button, orb, plain, prose, put_galley, strip, write, Glow,
+    bar, caps, coin, dim, elided, icon_button, orb, plain, prose, put_galley, strip, write, Glow,
     IconButton, ASH, BAD, SOOT, TAN, VALUE, WARN,
 };
 use super::origin::capitalised;
@@ -116,6 +115,7 @@ fn unix_now() -> i64 {
 pub(super) fn show_results(
     ui: &mut Ui,
     pc: &PriceCheck,
+    known: &CurrencyDefinitions,
     copied: &mut Option<String>,
     teleport: &mut Option<String>,
 ) {
@@ -163,7 +163,7 @@ pub(super) fn show_results(
         ui.add_space(8.0);
         return;
     }
-    results_table(ui, &rows, copied, teleport);
+    results_table(ui, &rows, known, copied, teleport);
 }
 
 pub(super) fn ghost_rows(ui: &mut Ui, text: &str) {
@@ -184,6 +184,7 @@ pub(super) fn ghost_rows(ui: &mut Ui, text: &str) {
 pub(super) fn results_table(
     ui: &mut Ui,
     rows: &[RowData],
+    known: &CurrencyDefinitions,
     copied: &mut Option<String>,
     teleport: &mut Option<String>,
 ) {
@@ -193,7 +194,7 @@ pub(super) fn results_table(
         // contains_pointer() triggers anywhere on the row, unlike hovered().
         let over = resp.contains_pointer();
         strip(ui.painter(), r, over);
-        listing(ui, r, row);
+        listing(ui, r, row, known);
         let actions = r.with_min_x(r.right() - 4.0 * ACTION - 6.0);
         action_buttons(ui, actions, i, row, over, copied, teleport);
         let on_actions = ui
@@ -208,15 +209,14 @@ pub(super) fn results_table(
 
 const ACTION: f32 = 25.0;
 
-fn listing(ui: &Ui, r: Rect, row: &RowData) {
-    let art = Art::get(ui.ctx());
+fn listing(ui: &Ui, r: Rect, row: &RowData, known: &CurrencyDefinitions) {
     let p = ui.painter();
     let mid = r.center().y;
     let gone = row.presence == Presence::Offline;
     let ink = |c: Color32| if gone { dim(c, 0.62) } else { c };
     write(
         p,
-        pos2(r.left() + 56.0, mid),
+        pos2(r.left() + 80.0, mid),
         Align2::RIGHT_CENTER,
         &row.amount,
         plain(16.5),
@@ -225,13 +225,13 @@ fn listing(ui: &Ui, r: Rect, row: &RowData) {
     if !row.currency.is_empty() {
         orb(
             p,
-            pos2(r.left() + 71.0, mid),
-            19.0,
-            art.orb(&row.currency.to_lowercase()),
+            pos2(r.left() + 17.0, mid),
+            22.0,
+            coin(ui.ctx(), known, &row.currency),
         );
     }
     let name = elided(p, &capitalised(&row.currency), caps(14.5), ink(TAN), 72.0);
-    put_galley(p, pos2(r.left() + 85.0, mid), Align2::LEFT_CENTER, name);
+    put_galley(p, pos2(r.left() + 87.0, mid), Align2::LEFT_CENTER, name);
 
     let (word, tint) = match row.presence {
         Presence::Online => ("", online_color()),

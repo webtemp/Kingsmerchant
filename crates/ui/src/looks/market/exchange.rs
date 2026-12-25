@@ -170,7 +170,8 @@ impl Screens<'_> {
                     );
                     ui.add_space(6.0);
                 }
-                results_table(ui, &rows, copied, &mut None);
+                let known = self.app.client.currencies();
+                results_table(ui, &rows, known, copied, &mut None);
                 self.anonymous_results_banner(ui);
                 ui.add_space(9.0);
                 ui.vertical_centered(|ui| {
