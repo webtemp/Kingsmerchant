@@ -63,7 +63,7 @@ pub(super) struct State {
     swatch: Option<(usize, [f32; 3])>,
 }
 
-const FOLDED_HEIGHT: u32 = 130;
+const FOLDED_HEIGHT: u32 = 150;
 const SURFACE_ROUNDING: f32 = 8.0;
 // Above the overlay's 8px resize deadband.
 const HEIGHT_STEP: f32 = 10.0;

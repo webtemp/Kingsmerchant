@@ -135,8 +135,7 @@ impl Screens<'_> {
         ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
 
         let headline = self.headline();
-        let known = self.app.client.currencies();
-        let token = |id: &str| kit::coin(&ctx, known, id);
+        let token = |id: &str| kit::coin(&ctx, id);
         let top = crown(
             ui,
             &Crown {
@@ -358,7 +357,7 @@ impl Screens<'_> {
                 ui.add_space(6.0);
             }
             Phase::Done(pc) => {
-                show_results(ui, pc, self.app.client.currencies(), copied, teleport);
+                show_results(ui, pc, copied, teleport);
                 self.anonymous_results_banner(ui);
             }
         }
@@ -373,25 +372,18 @@ impl Screens<'_> {
             return;
         };
         let p = ui.painter();
-        let known = self.app.client.currencies();
         let parts: Vec<_> = self
             .app
-            .worth(own, amount)
+            .equivalents(own, amount)
             .into_iter()
-            .filter(|(id, _)| *id != own)
-            .map(|(id, value)| {
-                let figure = match value {
-                    None => "\u{2014}".to_string(),
-                    Some(v) if v < 0.001 => "<0.001".to_string(),
-                    Some(v) => fmt_figure(v),
-                };
+            .map(|(id, figure)| {
                 let name = format!(" {}", capitalised(id));
                 let words = runs(
                     p,
                     &[(&figure, plain(18.0), VALUE), (&name, caps(15.5), TAN)],
                     row.width(),
                 );
-                (kit::coin(ui.ctx(), known, id), words)
+                (kit::coin(ui.ctx(), id), words)
             })
             .collect();
         let (coin, gap) = (26.0, 26.0);

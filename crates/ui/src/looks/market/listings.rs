@@ -2,7 +2,7 @@
 
 use egui::{pos2, vec2, Align2, Color32, Id, Rect, Sense, Ui};
 use egui_phosphor::fill as ph;
-use trade_api::{CurrencyDefinitions, Presence, PriceCheck};
+use trade_api::{Presence, PriceCheck};
 
 use crate::looks::common::actions::send_chat_to_poe2;
 use crate::model::fmt_amount;
@@ -115,7 +115,6 @@ fn unix_now() -> i64 {
 pub(super) fn show_results(
     ui: &mut Ui,
     pc: &PriceCheck,
-    known: &CurrencyDefinitions,
     copied: &mut Option<String>,
     teleport: &mut Option<String>,
 ) {
@@ -163,7 +162,7 @@ pub(super) fn show_results(
         ui.add_space(8.0);
         return;
     }
-    results_table(ui, &rows, known, copied, teleport);
+    results_table(ui, &rows, copied, teleport);
 }
 
 pub(super) fn ghost_rows(ui: &mut Ui, text: &str) {
@@ -184,7 +183,6 @@ pub(super) fn ghost_rows(ui: &mut Ui, text: &str) {
 pub(super) fn results_table(
     ui: &mut Ui,
     rows: &[RowData],
-    known: &CurrencyDefinitions,
     copied: &mut Option<String>,
     teleport: &mut Option<String>,
 ) {
@@ -194,7 +192,7 @@ pub(super) fn results_table(
         // contains_pointer() triggers anywhere on the row, unlike hovered().
         let over = resp.contains_pointer();
         strip(ui.painter(), r, over);
-        listing(ui, r, row, known);
+        listing(ui, r, row);
         let actions = r.with_min_x(r.right() - 4.0 * ACTION - 6.0);
         action_buttons(ui, actions, i, row, over, copied, teleport);
         let on_actions = ui
@@ -209,7 +207,7 @@ pub(super) fn results_table(
 
 const ACTION: f32 = 25.0;
 
-fn listing(ui: &Ui, r: Rect, row: &RowData, known: &CurrencyDefinitions) {
+fn listing(ui: &Ui, r: Rect, row: &RowData) {
     let p = ui.painter();
     let mid = r.center().y;
     let gone = row.presence == Presence::Offline;
@@ -227,7 +225,7 @@ fn listing(ui: &Ui, r: Rect, row: &RowData, known: &CurrencyDefinitions) {
             p,
             pos2(r.left() + 17.0, mid),
             22.0,
-            coin(ui.ctx(), known, &row.currency),
+            coin(ui.ctx(), &row.currency),
         );
     }
     let name = elided(p, &capitalised(&row.currency), caps(14.5), ink(TAN), 72.0);

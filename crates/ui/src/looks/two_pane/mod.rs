@@ -397,6 +397,8 @@ impl Screens<'_> {
                 over: "median price",
                 unit: &median.currency,
                 color: accent_gold(),
+                coin: &median.currency,
+                worth: self.app.equivalents(&median.currency, median.amount),
             },
         );
         let marks = market::marks(pc, SHOWN);
@@ -1026,6 +1028,8 @@ fn rate_limit_hero(ui: &Ui, at: egui::Pos2, width: f32, wait: Option<Duration>) 
             over: "rate limited",
             unit: "seconds to go",
             color: WARN,
+            coin: "",
+            worth: Vec::new(),
         },
     );
     let text =
@@ -1054,6 +1058,8 @@ fn estimate_hero(ui: &Ui, at: egui::Pos2, width: f32, e: &trade_api::PriceEstima
             over: &format!("poeprices estimate{sure}"),
             unit: &e.currency,
             color: theme::affix_blue(),
+            coin: &e.currency,
+            worth: Vec::new(),
         },
     );
 }

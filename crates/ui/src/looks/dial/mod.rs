@@ -504,9 +504,10 @@ impl Screens<'_> {
         };
         dial.paint_words(ui, -78.0, &median, small.clone(), ink.mark);
         dial.paint_figure(ui, -21.0, &figure(r.median), 92.0);
-        dial.paint_figure(ui, 41.0, r.unit, 21.0);
+        dial.paint_unit(ui, r.unit);
+        dial.paint_worth(ui, &self.app.equivalents(r.unit, r.median));
         if self.app.estimate_loading {
-            dial.paint_words(ui, 76.0, "asking poeprices\u{2026}", small, ink.dim);
+            dial.paint_words(ui, 84.0, "asking poeprices\u{2026}", small, ink.dim);
         } else if let Some(est) = &self.app.estimate {
             let unit = short_unit(&est.currency);
             let says = format!(
@@ -514,10 +515,10 @@ impl Screens<'_> {
                 fmt_amount(est.min),
                 fmt_amount(est.max)
             );
-            dial.paint_words(ui, 74.0, &says, bold(13.0), ink.guess);
+            dial.paint_words(ui, 83.0, &says, bold(13.0), ink.guess);
             if let Some(sure) = est.confidence {
                 let sure = format!("{sure:.0}% confident");
-                dial.paint_words(ui, 92.0, &sure, small, ink.dim);
+                dial.paint_words(ui, 98.0, &sure, small, ink.dim);
             }
             if est.currency == r.unit && est.max > 0.0 {
                 let (lo, hi) = (r.scale.angle(est.min), r.scale.angle(est.max));

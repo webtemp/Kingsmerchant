@@ -8,6 +8,7 @@ use crate::looks::common::actions::send_chat_to_poe2;
 use crate::model::fmt_amount;
 
 use super::words::{epoch_secs, fmt_age};
+use crate::looks::common::coins;
 use crate::SHOWN;
 
 use super::item_card::{item_preview, ItemPreview, Tag};
@@ -16,7 +17,7 @@ use super::shape::{Blade, Side};
 use super::theme;
 use super::wings::Wings;
 
-const AMOUNT: f32 = 44.0;
+const AMOUNT: f32 = 62.0;
 const UNIT: f32 = 50.0;
 const ACTION: f32 = 29.0;
 
@@ -150,7 +151,10 @@ impl Row<'_> {
         let away = offer.presence == Presence::Offline && !self.hovered;
         let strong = if away { theme::dim() } else { theme::text() };
 
-        let amount = kit::line(ui, &[(&offer.amount, bold(18.0), strong)], AMOUNT + 6.0);
+        let coin = pos2(rect.min.x + 9.0, rect.center().y);
+        coins::paint(ui.painter(), coin, 19.0, &offer.unit);
+        let size = coins::fitting(ui.painter(), &offer.amount, 18.0, AMOUNT - 22.0, bold);
+        let amount = kit::line(ui, &[(&offer.amount, bold(size), strong)], AMOUNT);
         let spot = rect.with_max_x(rect.min.x + AMOUNT);
         kit::right(ui.painter(), spot, amount);
         let unit_color = match offer.unit.as_str() {

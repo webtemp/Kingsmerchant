@@ -104,11 +104,8 @@ impl Screens<'_> {
         dial.paint_pointer(ui.painter(), Side::Right);
         dial.paint_words(ui, -78.0, "economy price", regular(13.0), ink.mark);
         dial.paint_figure(ui, -21.0, &figure(price.exalted), 92.0);
-        dial.paint_figure(ui, 41.0, "exalted", 21.0);
-        if let Some(div) = price.divine {
-            let each = format!("{} divine", figure(div));
-            dial.paint_words(ui, 74.0, &each, bold(14.0), ink.mark);
-        }
+        dial.paint_unit(ui, "exalted");
+        dial.paint_worth(ui, &self.app.equivalents("exalted", price.exalted));
         if self.page(ui) == Page::Filters {
             trace(ui, plan, &scale, price);
         }
@@ -232,9 +229,9 @@ impl Screens<'_> {
                     let words = format!("median of {}", ex.offers.len());
                     dial.paint_words(ui, -78.0, &words, small.clone(), ink.mark);
                     dial.paint_figure(ui, -21.0, &figure(m), 92.0);
-                    let unit = pay_label(&ex.pay_currency).to_lowercase();
-                    dial.paint_figure(ui, 41.0, &unit, 21.0);
-                    dial.paint_words(ui, 74.0, "each", small, ink.dim);
+                    dial.paint_unit(ui, &ex.pay_currency);
+                    dial.paint_worth(ui, &self.app.equivalents(&ex.pay_currency, m));
+                    dial.paint_words(ui, 84.0, "each", small, ink.dim);
                 } else {
                     plan.dial.paint_flag(ui, "NO OFFERS", WARN);
                     let title = format!("Nobody sells this for {}", pay.to_lowercase());

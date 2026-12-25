@@ -10,6 +10,7 @@ use super::kit::{
     self, centred_y, icon, line, medium, on_baseline, para, regular, right_aligned, semibold, Look,
 };
 use super::theme::{accent_gold, affix_blue, fade, mix, Tone};
+use crate::looks::common::coins;
 
 pub(super) const PAD: f32 = 22.0;
 pub(super) const HERO_H: f32 = 62.0;
@@ -23,10 +24,44 @@ pub(super) struct Hero<'a> {
     pub(super) over: &'a str,
     pub(super) unit: &'a str,
     pub(super) color: Color32,
+    pub(super) coin: &'a str,
+    pub(super) worth: Vec<(&'static str, String)>,
 }
 
-pub(super) fn hero(ui: &Ui, at: Pos2, width: f32, hero: &Hero) -> f32 {
+fn worth_table(ui: &Ui, right: f32, base: f32, worth: &[(&'static str, String)]) -> f32 {
     let tone = Tone::of(ui);
+    let set = |text: &str, font, ink| line(ui, text, font, ink, f32::INFINITY);
+    let cells: Vec<_> = worth
+        .iter()
+        .map(|(id, figure)| {
+            let figure = set(figure, semibold(15.0), tone.ink);
+            (*id, figure, set(id, medium(13.0), tone.ink3))
+        })
+        .collect();
+    let figures = cells.iter().map(|c| c.1.size().x).fold(0.0, f32::max);
+    let names = right - cells.iter().map(|c| c.2.size().x).fold(0.0, f32::max);
+    let left = names - figures - 5.0 - 24.0;
+    let mut y = base - 20.0 * cells.len().saturating_sub(1) as f32;
+    for (id, figure, name) in cells {
+        coins::paint(ui.painter(), pos2(left + 9.0, y), 19.0, id);
+        right_aligned(ui.painter(), names - 5.0, y, figure);
+        centred_y(ui.painter(), names, y + 0.5, name);
+        y += 20.0;
+    }
+    left
+}
+
+pub(super) fn hero(ui: &Ui, at: Pos2, width: f32, hero: &Hero) {
+    let tone = Tone::of(ui);
+    let (mut at, mut width) = (at, width);
+    if !hero.worth.is_empty() {
+        width = worth_table(ui, at.x + width, at.y + 50.0, &hero.worth) - at.x - 12.0;
+    }
+    if !hero.coin.is_empty() {
+        coins::paint(ui.painter(), at + vec2(21.0, 28.0), 42.0, hero.coin);
+        at.x += 51.0;
+        width -= 51.0;
+    }
     let unit = line(ui, hero.unit, medium(23.0), fade(hero.color, 0.82), width);
     let over = line(ui, hero.over, medium(12.5), tone.ink3, width);
     let side = unit.size().x.max(over.size().x) + 12.0;
@@ -39,7 +74,7 @@ pub(super) fn hero(ui: &Ui, at: Pos2, width: f32, hero: &Hero) -> f32 {
     let painter = ui.painter();
     let right = on_baseline(painter, pos2(at.x - 2.0, base), number);
     on_baseline(painter, pos2(right + 10.0, base - 30.0), over);
-    on_baseline(painter, pos2(right + 9.0, base), unit)
+    on_baseline(painter, pos2(right + 9.0, base), unit);
 }
 
 pub(super) fn currency_color(currency: &str, tone: Tone) -> Color32 {

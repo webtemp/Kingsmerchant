@@ -53,12 +53,9 @@ impl Screens<'_> {
                 above: "each".to_string(),
                 main: fmt_amount(price.exalted),
                 unit: "exalted".to_string(),
-                below: price
-                    .divine
-                    .map(|d| format!("or {} divine", fmt_amount(d)))
-                    .into_iter()
-                    .collect(),
+                below: Vec::new(),
                 numeral: true,
+                worth: Some(self.app.equivalents("exalted", price.exalted)),
             },
             ScoutPhase::NotFound | ScoutPhase::Failed(_) => match &self.app.exchange_phase {
                 ExchangePhase::Idle | ExchangePhase::Loading => {
@@ -83,6 +80,7 @@ impl Screens<'_> {
                         unit: ex.pay_currency.clone(),
                         below: vec![offers],
                         numeral: true,
+                        worth: Some(self.app.equivalents(&ex.pay_currency, median)),
                     }
                 }
             },

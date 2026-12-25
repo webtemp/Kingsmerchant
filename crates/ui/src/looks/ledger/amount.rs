@@ -10,16 +10,19 @@ use super::paper::{
 use super::theme::{active, legible};
 use super::Screens;
 use super::{band, item_card, pulse};
+use crate::looks::common::coins;
 use crate::looks::common::colors::rarity_color;
 use crate::model::{fmt_amount, ExchangePhase, Phase, PriceMode, ScoutPhase};
 
 const ARTICLE_H: f32 = 62.0;
-const AMOUNT_H: f32 = 106.0;
+const AMOUNT_H: f32 = 134.0;
+const WORTH_H: f32 = 28.0;
 const PHOTO: f32 = 44.0;
 const ASIDE_W: f32 = 148.0;
 
 enum Amount {
     Price {
+        amount: f64,
         figure: String,
         word: String,
         basis: String,
@@ -154,6 +157,14 @@ impl Screens<'_> {
             pos2(r.right() - MARGIN, r.bottom() - 10.0),
         );
         ui.painter().rect_filled(r, 0.0, t.field);
+        let state = self.amount_state();
+        let whole = r;
+        let r = if let Amount::Price { amount, word, .. } = &state {
+            self.worth_line(ui, r, word, *amount);
+            r.with_max_y(r.bottom() - WORTH_H)
+        } else {
+            r
+        };
         let aside = self.aside();
         let split = if aside.is_some() {
             r.right() - ASIDE_W
@@ -161,7 +172,6 @@ impl Screens<'_> {
             r.right()
         };
         let main = r.with_max_x(split);
-        let state = self.amount_state();
         if !matches!(state, Amount::Nil(_) | Amount::Held(_) | Amount::Void(_)) {
             rosette(
                 ui,
@@ -171,7 +181,7 @@ impl Screens<'_> {
             );
         }
         ui.painter()
-            .rect_stroke(r.shrink(1.0), 0.0, Stroke::new(2.0_f32, t.form));
+            .rect_stroke(whole.shrink(1.0), 0.0, Stroke::new(2.0_f32, t.form));
         let title = if self.app.mode == PriceMode::Exchange
             && matches!(self.app.scout_phase, ScoutPhase::Done(_))
         {
@@ -203,6 +213,26 @@ impl Screens<'_> {
                 1,
             );
         }
+    }
+
+    fn worth_line(&self, ui: &Ui, r: Rect, own: &str, amount: f64) {
+        let t = active();
+        let top = r.bottom() - WORTH_H;
+        ui.painter()
+            .hline(r.x_range(), top, Stroke::new(1.0_f32, t.form));
+        on_field(ui, pos2(r.left() + 11.0, top + 18.0), "Worth", true);
+        let worth = self.app.equivalents(own, amount);
+        let parts = worth
+            .iter()
+            .map(|(id, figure)| {
+                let name = format!(" {id}");
+                let figure = (figure.as_str(), typed(15.0), t.field_ink);
+                let name = (name.as_str(), form(12.5), t.field_soft);
+                (*id, coins::words(ui.painter(), &[figure, name]))
+            })
+            .collect();
+        let at = pos2(r.left() + 62.0, top + WORTH_H * 0.5);
+        coins::row(ui.painter(), at, Align::Min, 20.0, 18.0, parts);
     }
 
     fn amount_state(&self) -> Amount {
@@ -257,6 +287,7 @@ impl Screens<'_> {
                         .filter(|q| q.currency == p.currency)
                         .count();
                     Amount::Price {
+                        amount: p.amount,
                         figure: fmt_amount(p.amount),
                         basis: format!("of the {same} cheapest in {}", p.currency),
                         word: p.currency,
@@ -279,6 +310,7 @@ impl Screens<'_> {
             }
             ScoutPhase::Done(price) => {
                 return Amount::Price {
+                    amount: price.exalted,
                     figure: fmt_amount(price.exalted),
                     word: "exalted".to_string(),
                     basis: String::new(),
@@ -295,6 +327,7 @@ impl Screens<'_> {
                 let pay = super::exchange::pay_label(&ex.pay_currency);
                 match ex.median_unit_price() {
                     Some(m) => Amount::Price {
+                        amount: m,
                         figure: fmt_amount(m),
                         word: pay.to_string(),
                         basis: "for one".to_string(),
@@ -310,15 +343,7 @@ impl Screens<'_> {
     fn aside(&self) -> Option<Aside> {
         let item = self.app.item.as_ref()?;
         if self.app.mode == PriceMode::Exchange {
-            let ScoutPhase::Done(price) = &self.app.scout_phase else {
-                return None;
-            };
-            let divine = price.divine?;
-            return Some(Aside {
-                title: "In divine",
-                figure: fmt_amount(divine),
-                note: String::new(),
-            });
+            return None;
         }
         if item.rarity != Rarity::Rare {
             return None;
@@ -367,9 +392,11 @@ fn fill_amount(ui: &Ui, r: Rect, state: Amount) {
             figure,
             word,
             basis,
+            ..
         } => {
             let y = r.bottom() - 13.0;
-            imprint(ui, pos2(left, y), &figure, &word, width);
+            coins::paint(ui.painter(), pos2(left + 22.0, y - 25.0), 44.0, &word);
+            imprint(ui, pos2(left + 53.0, y), &figure, &word, width - 53.0);
             let title = super::paper::wide(ui, "Median asking price", super::paper::bold(11.0));
             let at = pos2(left + title + 8.0, r.top() + 18.0);
             set_cut(

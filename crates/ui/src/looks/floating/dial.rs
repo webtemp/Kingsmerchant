@@ -1,11 +1,12 @@
 use std::time::Duration;
 
-use egui::{pos2, vec2, Align2, Color32, FontId, Pos2, Response, Stroke, Ui};
+use egui::{pos2, vec2, Align, Align2, Color32, FontId, Pos2, Response, Stroke, Ui};
 
 use super::kit::{bold, medium};
 use super::shape::{arc, ease_out, lamp, round_halo, tint};
 use super::wings::BEZEL;
 use super::{kit, theme};
+use crate::looks::common::coins;
 
 pub(super) const FACE: f32 = BEZEL - 10.0;
 const OPENING: f32 = 0.24;
@@ -34,6 +35,7 @@ pub(super) struct Face {
     pub(super) unit: String,
     pub(super) below: Vec<String>,
     pub(super) numeral: bool,
+    pub(super) worth: Option<Vec<(&'static str, String)>>,
 }
 
 impl Face {
@@ -47,6 +49,7 @@ impl Face {
             unit: String::new(),
             below: below.iter().map(ToString::to_string).collect(),
             numeral: false,
+            worth: None,
         }
     }
 
@@ -166,9 +169,27 @@ fn numeral(ui: &Ui, center: Pos2, face: &Face, color: Color32, soft: Color32) {
     let at = |dy: f32| pos2(center.x, center.y + dy);
     write(ui, at(-66.0), &face.above, medium(15.0), soft);
     write(ui, at(-14.0), &face.main, bold(size), color);
-    write(ui, at(43.0), &face.unit, bold(26.0), color);
+    let mut top = 67.0;
+    if let Some(worth) = &face.worth {
+        let unit = kit::line(ui, &[(&face.unit, bold(26.0), color)], 2.0 * FACE);
+        let parts = vec![(face.unit.as_str(), unit)];
+        coins::row(ui.painter(), at(41.0), Align::Center, 28.0, 0.0, parts);
+        let room = chord(74.0) - 4.0;
+        coins::figures(
+            ui.painter(),
+            at(66.0),
+            Align::Center,
+            room,
+            bold,
+            color,
+            worth,
+        );
+        top = 86.0;
+    } else {
+        write(ui, at(43.0), &face.unit, bold(26.0), color);
+    }
     for (i, text) in face.below.iter().enumerate() {
-        write(ui, at(67.0 + 17.0 * i as f32), text, medium(14.0), soft);
+        write(ui, at(top + 17.0 * i as f32), text, medium(14.0), soft);
     }
 }
 

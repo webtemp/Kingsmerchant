@@ -5,6 +5,7 @@ use egui::{pos2, vec2, Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stro
 use super::figures::brief;
 use super::kit::{bold, line, mix, put, regular};
 use super::theme::ink;
+use crate::looks::common::coins;
 
 pub(super) const RING: f32 = 12.0;
 const SWEEP: f32 = 60.0 * TAU / 360.0;
@@ -344,6 +345,20 @@ impl Dial {
             self.c + vec2(0.0, y),
             line(ui, figure, bold(size), color),
         );
+    }
+
+    pub(super) fn paint_unit(&self, ui: &Ui, currency: &str) {
+        let id = currency.to_lowercase();
+        let word = line(ui, id.clone(), bold(21.0), ink().mark);
+        let at = self.c + vec2(0.0, 38.0);
+        let parts = vec![(id.as_str(), word)];
+        coins::row(ui.painter(), at, egui::Align::Center, 26.0, 0.0, parts);
+    }
+
+    pub(super) fn paint_worth(&self, ui: &Ui, worth: &[(&'static str, String)]) {
+        let at = self.c + vec2(0.0, 63.0);
+        let (p, mark) = (ui.painter(), ink().mark);
+        coins::figures(p, at, egui::Align::Center, 176.0, bold, mark, worth);
     }
 
     pub(super) fn paint_words(&self, ui: &Ui, y: f32, words: &str, font: FontId, color: Color32) {

@@ -172,7 +172,10 @@ impl Screens<'_> {
         wants.search |= disc.clicked();
         dial::draw(ui, center, &face, &disc);
         if self.app.item.is_some() {
-            kit::tip(ui, &disc, "Click to search again");
+            let sure = self.app.estimate.as_ref().and_then(|e| e.confidence);
+            let sure = sure.map(|c| format!(". poeprices is {c:.0}% sure of its guess"));
+            let help = format!("Click to search again{}", sure.unwrap_or_default());
+            kit::tip(ui, &disc, &help);
         }
 
         let mut y = wings.bottom() + PITCH / 2.0 - 1.0;
@@ -360,7 +363,7 @@ impl Screens<'_> {
             };
             return Face::message("Nothing", &below);
         };
-        let mut below = vec![format!("{} listed", pc.total)];
+        let mut below = Vec::new();
         if self.app.filter_dirty {
             below = vec![
                 "searching again soon,".to_string(),
@@ -369,17 +372,14 @@ impl Screens<'_> {
         } else if self.app.estimate_loading {
             below.push("poeprices…".to_string());
         } else if let Some(est) = &self.app.estimate {
-            let sure = est
-                .confidence
-                .map(|c| format!(", {c:.0}%"))
-                .unwrap_or_default();
-            let unit = if est.currency == price.currency {
-                String::new()
-            } else {
-                format!(" {}", est.currency)
+            let unit = match est.currency.as_str() {
+                same if same == price.currency => "",
+                "exalted" => " ex",
+                "divine" => " div",
+                other => other,
             };
             let (min, max) = (fmt_amount(est.min), fmt_amount(est.max));
-            below.push(format!("poeprices {min}–{max}{unit}{sure}"));
+            below.push(format!("poeprices {min}–{max}{unit}"));
         }
         let ring = if self.app.filter_dirty {
             let due = self.app.filter_changed_at + FILTER_DEBOUNCE;
@@ -395,7 +395,9 @@ impl Screens<'_> {
             mood: Mood::Lit,
             opened: age(self.app.looks.floating.result_at),
             ring,
-            above: "median".to_string(),
+            above: format!("median, {} listed", pc.total),
+            worth: (!self.app.filter_dirty)
+                .then(|| self.app.equivalents(&price.currency, price.amount)),
             main: fmt_amount(price.amount),
             unit: price.currency,
             below,

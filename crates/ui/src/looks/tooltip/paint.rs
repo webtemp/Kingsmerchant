@@ -8,6 +8,7 @@ use egui::{
 };
 
 use super::theme::{accent_gold, bronze, faint, ground, ink, mix, DANGER};
+use crate::looks::common::coins;
 
 pub(crate) const DISPLAY: &str = "display";
 pub(crate) const CAPS: &str = "caps";
@@ -249,6 +250,10 @@ pub(super) fn currency_color(id: &str) -> Color32 {
 }
 
 pub(super) fn coin(painter: &Painter, c: Pos2, r: f32, id: &str) {
+    if let Some(tex) = coins::texture(painter.ctx(), id) {
+        coins::picture(painter, c, r * 2.7, tex);
+        return;
+    }
     let color = currency_color(id);
     let line = Stroke::new((r * 0.16).max(1.0), color);
     let dark = mix(ground(), color, 0.16);

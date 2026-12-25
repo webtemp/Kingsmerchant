@@ -74,21 +74,10 @@ impl Screens<'_> {
             over: "economy price",
             unit: "exalted",
             color: accent_gold(),
+            coin: "exalted",
+            worth: self.app.equivalents("exalted", price.exalted),
         };
-        let after = market::hero(ui, area.min, area.width(), &hero);
-        if let Some(divine) = price.divine {
-            let color = market::currency_color("divine", tone);
-            let room = area.right() - after - 16.0;
-            let worth = line(
-                ui,
-                format!("{} divine", fmt_amount(divine)),
-                medium(15.0),
-                color,
-                room,
-            );
-            let y = area.top() + 42.0;
-            right_aligned(ui.painter(), area.right(), y, worth);
-        }
+        market::hero(ui, area.min, area.width(), &hero);
         let mut y = area.top() + HERO_H + 10.0;
         if price.history.len() > 1 {
             let chart = Rect::from_min_size(pos2(area.left(), y), vec2(area.width(), 64.0));
@@ -162,7 +151,10 @@ impl Screens<'_> {
     ) -> f32 {
         let tone = Tone::of(ui);
         let ctx = ui.ctx().clone();
-        let paying = Rect::from_min_size(pos2(area.right() - 200.0, area.top()), vec2(210.0, 26.0));
+        let paying = Rect::from_min_size(
+            pos2(area.right() - 200.0, area.top() - 9.0),
+            vec2(210.0, 26.0),
+        );
         let mut paying = ui.new_child(
             UiBuilder::new()
                 .max_rect(paying)
@@ -213,6 +205,8 @@ impl Screens<'_> {
                         over: "median, each",
                         unit: &unit,
                         color: accent_gold(),
+                        coin: &unit,
+                        worth: self.app.equivalents(&unit, median),
                     };
                     market::hero(ui, area.min, area.width(), &hero);
                     let marks: Vec<Mark> = ex

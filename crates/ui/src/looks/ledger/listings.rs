@@ -7,6 +7,7 @@ use trade_api::Presence;
 
 use super::Screens;
 use crate::looks::common::actions::send_chat_to_poe2;
+use crate::looks::common::coins;
 use crate::model::{fmt_amount, Phase};
 use crate::SHOWN;
 
@@ -18,9 +19,9 @@ use super::paper::{
 use super::theme::{active, legible, mix};
 use super::{Asked, TABLE_HEAD_H};
 
-const FIGURE_X: f32 = 62.0;
-const DOT_X: f32 = 142.0;
-const SELLER_X: f32 = 154.0;
+const FIGURE_X: f32 = 76.0;
+const DOT_X: f32 = 154.0;
+const SELLER_X: f32 = 166.0;
 const AGE_X: f32 = 384.0;
 const ICONS_X: f32 = 404.0;
 const ICON_STEP: f32 = 23.5;
@@ -250,7 +251,10 @@ fn offer_row(
             ink
         };
         let figure = fmt_amount(amount);
-        set(ui, at(FIGURE_X), Align::Max, &figure, typed(16.0), color);
+        let coin = pos2(row.left() + 23.0, row.center().y);
+        coins::paint(ui.painter(), coin, 19.0, currency);
+        let size = coins::fitting(ui.painter(), &figure, 16.0, FIGURE_X - 36.0, typed);
+        set(ui, at(FIGURE_X), Align::Max, &figure, typed(size), color);
         let width = DOT_X - FIGURE_X - 18.0;
         let mut size = 13.5;
         while size > 10.0 && wide(ui, currency, typed(size)) > width {

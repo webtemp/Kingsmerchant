@@ -4,6 +4,7 @@ use trade_api::{Presence, PriceCheck};
 
 use super::Screens;
 use crate::looks::common::actions::send_chat_to_poe2;
+use crate::looks::common::coins;
 use crate::model::fmt_amount;
 use crate::{CopyStatus, SHOWN};
 
@@ -13,7 +14,7 @@ use super::paint::{band, body, caps, coin, currency_color, galley, put, text};
 use super::theme::{accent_gold, bronze, faint, ink, mix, muted, online_dot, DANGER, WARN};
 use super::verdict::readable;
 
-const AMOUNT_EDGE: f32 = 46.0;
+const AMOUNT_EDGE: f32 = 62.0;
 const SELLER_LEFT: f32 = 146.0;
 
 pub(super) struct RowData<'a> {
@@ -145,7 +146,7 @@ pub(super) fn ledger_skeleton(ui: &mut Ui) {
         let seller = 110.0 + (i * 37 % 60) as f32;
         for (x, w) in [
             (AMOUNT_EDGE - 20.0, 20.0),
-            (AMOUNT_EDGE + 28.0, 46.0),
+            (AMOUNT_EDGE + 8.0, 46.0),
             (SELLER_LEFT + 14.0, seller),
             (rect.width() - 24.0, 24.0),
         ] {
@@ -197,10 +198,13 @@ fn price_cell(ui: &Ui, rect: Rect, row: &RowData) {
         .amount
         .map_or_else(|| "\u{2014}".to_string(), fmt_amount);
     let bright = mix(tone, Color32::WHITE, 0.35);
-    text(ui.painter(), at, Align::Max, &amount, body(17.0), bright);
-    let c = pos2(rect.left() + AMOUNT_EDGE + 14.0, rect.center().y);
-    coin(ui.painter(), c, 6.0, row.currency);
-    let at = row_at(rect, AMOUNT_EDGE + 25.0);
+    let size = coins::fitting(ui.painter(), &amount, 17.0, AMOUNT_EDGE - 20.0, body);
+    text(ui.painter(), at, Align::Max, &amount, body(size), bright);
+    if !row.currency.is_empty() {
+        let c = pos2(rect.left() + 9.0, rect.center().y);
+        coin(ui.painter(), c, 6.5, row.currency);
+    }
+    let at = row_at(rect, AMOUNT_EDGE + 6.0);
     let color = mix(tone, muted(), 0.4);
     let g = galley(ui.painter(), row.currency, caps(15.0), color, 66.0);
     put(ui.painter(), at, Align::Min, g);

@@ -10,6 +10,7 @@ use super::gauge::{parked, Scale, Side};
 use super::kit::{bold, fit, lamp, line, mix, put, regular, tip};
 use super::theme::{ink, WARN};
 use super::Plan;
+use crate::looks::common::coins;
 
 const GROUP_GAP: f32 = 6.0;
 
@@ -247,24 +248,23 @@ fn row(ui: &Ui, o: &Offer, rect: Rect, hot: bool, pressed: &mut Pressed) {
     let offline = o.presence == Presence::Offline;
     let body = if offline { ink.dim } else { ink.mark };
     let mut x = rect.left() + 9.0;
-    let (figure, unit) = match &o.price {
-        Some((amount, currency)) => (brief(*amount), short_unit(currency)),
-        None => ("unpriced".to_string(), ""),
+    let figure = match &o.price {
+        Some((amount, currency)) => {
+            coins::paint(p, pos2(x + 9.0, y), 18.0, currency);
+            x += 22.0;
+            brief(*amount)
+        }
+        None => "unpriced".to_string(),
     };
-    let figure = put(
-        p,
-        Align2::LEFT_CENTER,
-        pos2(x, y),
-        line(ui, figure, bold(15.0), body),
-    );
-    let name_x = rect.left() + 90.0;
-    x = figure.right() + 4.0;
+    let room = rect.left() + 73.0 - x;
+    let size = coins::fitting(p, &figure, 15.0, room, bold);
     put(
         p,
         Align2::LEFT_CENTER,
         pos2(x, y),
-        fit(ui, unit, regular(13.0), ink.dim, name_x - 16.0 - x),
+        line(ui, figure, bold(size), body),
     );
+    let name_x = rect.left() + 90.0;
     let lit = match o.presence {
         Presence::Online => Some(ink.online),
         Presence::Afk => Some(WARN),

@@ -10,6 +10,7 @@ use crate::model::{epoch_secs, fmt_age, fmt_amount};
 use super::kit::{centred_y, icon, icon_button_at, line, medium, regular, right_aligned, semibold};
 use super::market::{currency_color, PAD};
 use super::theme::{accent_gold, fade, online_dot, Tone, WARN};
+use crate::looks::common::coins;
 
 pub(super) const ROW_H: f32 = 29.0;
 const PRICE_W: f32 = 118.0;
@@ -178,7 +179,8 @@ fn paint_row(ui: &Ui, rect: Rect, row: &RowData, common: &str, hovered: bool, li
     let gone = row.presence == Presence::Offline;
     let price_ink = if gone { tone.ink2 } else { tone.ink };
     let amount = line(ui, &row.amount, semibold(15.0), price_ink, 64.0);
-    let after = centred_y(painter, left, y, amount);
+    coins::paint(painter, pos2(left + 9.0, y), 19.0, &row.currency);
+    let after = centred_y(painter, left + 24.0, y, amount);
     let unit_ink = if row.currency == common {
         tone.ink3
     } else {

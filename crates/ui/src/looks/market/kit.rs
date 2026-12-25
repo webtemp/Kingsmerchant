@@ -8,9 +8,7 @@ use egui::{
     Sense, Shape, Stroke, Ui, Vec2,
 };
 
-use trade_api::CurrencyDefinitions;
-
-use super::super::common::icons;
+use super::super::common::coins;
 use super::art::{blit, flipped, mirrored, tile, Art, FULL};
 use super::theme::{accent_gold, header_bg, overlay_fill, overlay_stroke};
 
@@ -1525,12 +1523,8 @@ fn style(style: &mut egui::Style) {
     }
 }
 
-pub(super) fn coin(ctx: &egui::Context, known: &CurrencyDefinitions, id: &str) -> egui::TextureId {
-    let id = id.to_lowercase();
-    known
-        .icon(&id)
-        .and_then(|uri| icons::small_icon(ctx, uri))
-        .unwrap_or_else(|| Art::get(ctx).orb(&id).id())
+pub(super) fn coin(ctx: &egui::Context, id: &str) -> egui::TextureId {
+    coins::texture(ctx, id).unwrap_or_else(|| Art::get(ctx).orb(&id.to_lowercase()).id())
 }
 
 pub(super) fn orb(p: &Painter, center: Pos2, size: f32, tex: egui::TextureId) {

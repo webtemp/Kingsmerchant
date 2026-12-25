@@ -6,6 +6,7 @@ use trade_api::{ExchangeOffer, Presence, ResultEntry};
 
 use super::Screens;
 use crate::looks::common::actions::send_chat_to_poe2;
+use crate::looks::common::coins;
 use crate::model::{fmt_amount, ExchangePhase, Phase, PriceMode};
 use crate::SHOWN;
 
@@ -329,7 +330,7 @@ impl Screens<'_> {
 }
 
 fn listing_row(ui: &mut Ui, rect: Rect, ask: &Ask, focused: bool, out: &mut Outcome) {
-    const AMOUNT_RIGHT: f32 = 42.0;
+    const AMOUNT_RIGHT: f32 = 51.0;
     const SELLER_LEFT: f32 = 106.0;
     let theme = active();
     let lit = ui.rect_contains_pointer(rect);
@@ -339,15 +340,18 @@ fn listing_row(ui: &mut Ui, rect: Rect, ask: &Ask, focused: bool, out: &mut Outc
     let mid = rect.center().y;
     let at = |x: f32| pos2(rect.left() + x, mid);
 
+    let price = ask.price_text();
+    let size = coins::fitting(ui.painter(), &price, 17.0, AMOUNT_RIGHT - 22.0, numerals);
     write(
         ui,
         at(AMOUNT_RIGHT),
         Align2::RIGHT_CENTER,
-        &ask.price_text(),
-        numerals(17.0),
+        &price,
+        numerals(size),
         theme.ink,
     );
-    let unit = line(ui, short_unit(&ask.unit), body(14.0), theme.dim, 42.0);
+    coins::paint(ui.painter(), at(11.0), 18.0, &ask.unit);
+    let unit = line(ui, short_unit(&ask.unit), body(14.0), theme.dim, 35.0);
     put(ui, at(AMOUNT_RIGHT + 4.0), Align2::LEFT_CENTER, unit);
 
     let dot = at(SELLER_LEFT - 12.0);

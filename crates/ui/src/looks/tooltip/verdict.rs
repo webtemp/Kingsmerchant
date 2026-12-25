@@ -5,6 +5,7 @@ use parser::{Item, ModSource, Rarity};
 use trade_api::{PriceCheck, PriceEstimate};
 
 use super::Screens;
+use crate::looks::common::coins;
 use crate::looks::common::colors::rarity_color;
 use crate::model::{capitalised, fmt_amount, ExchangePhase, Phase, PriceMode, ScoutPhase};
 
@@ -17,7 +18,7 @@ use super::paint::{
 use super::theme::{accent_gold, bronze, faint, ground, header_bg, ink, mix, muted, DANGER, WARN};
 
 const ESTIMATE_BLUE: Color32 = Color32::from_rgb(0x7e, 0xc8, 0xff);
-const PLAQUE: f32 = 178.0;
+const PLAQUE: f32 = 204.0;
 const ESTIMATE: f32 = 20.0;
 const BLANK: f32 = 138.0;
 
@@ -25,7 +26,6 @@ enum Headline {
     Price {
         amount: f64,
         currency: String,
-        aside: Option<String>,
         under: String,
         scale: Option<Scale>,
     },
@@ -71,25 +71,29 @@ impl Screens<'_> {
             Headline::Price {
                 amount,
                 currency,
-                aside,
                 under,
                 scale,
             } => {
                 let base = pos2(mid, rect.top() + 101.0);
-                price_line(
-                    ui.painter(),
-                    base,
-                    rect,
-                    *amount,
-                    currency,
-                    aside.as_deref(),
-                );
-                let at = pos2(mid, rect.top() + 122.0);
+                price_line(ui.painter(), base, rect, *amount, currency);
+                let worth = self.app.equivalents(currency, *amount);
+                let parts = worth
+                    .iter()
+                    .map(|(id, figure)| {
+                        let name = format!(" {id}");
+                        let figure = (figure.as_str(), body(17.0), ink());
+                        let name = (name.as_str(), caps(15.0), muted());
+                        (*id, runs(ui.painter(), &[figure, name], f32::INFINITY))
+                    })
+                    .collect();
+                let at = pos2(mid, rect.top() + 126.0);
+                coins::row(ui.painter(), at, Align::Center, 24.0, 20.0, parts);
+                let at = pos2(mid, rect.top() + 154.0);
                 text(ui.painter(), at, Align::Center, under, body(14.5), muted());
                 if let Some(scale) = scale {
                     let hot = self.app.looks.tooltip.hot_price.as_ref();
                     let hot = hot.filter(|(_, c)| *c == scale.unit).map(|(a, _)| *a);
-                    scale.paint(ui, rect, rect.top() + 146.0, hot);
+                    scale.paint(ui, rect, rect.top() + 173.0, hot);
                 }
             }
             Headline::Working { title, under } => {
@@ -324,7 +328,6 @@ impl Screens<'_> {
         Headline::Price {
             amount: median.amount,
             currency: median.currency.clone(),
-            aside: None,
             under,
             scale: Some(Scale {
                 marks,
@@ -356,7 +359,6 @@ impl Screens<'_> {
                 Headline::Price {
                     amount: p.exalted,
                     currency: "exalted".to_string(),
-                    aside: p.divine.map(|d| format!("{} divine", fmt_amount(d))),
                     under: if scale.is_some() {
                         "each, against its recent low and high"
                     } else {
@@ -397,7 +399,6 @@ impl Screens<'_> {
                 Headline::Price {
                     amount: median,
                     currency: ex.pay_currency.clone(),
-                    aside: None,
                     under: format!("each, median of {} offers", ex.offers.len()),
                     scale: Some(Scale {
                         marks,
@@ -482,32 +483,22 @@ fn foil_shimmer(time: f64) -> Color32 {
     egui::ecolor::Hsva::new(hue, 0.45, 1.0, 1.0).into()
 }
 
-fn price_line(
-    painter: &Painter,
-    base: Pos2,
-    rect: Rect,
-    amount: f64,
-    currency: &str,
-    aside: Option<&str>,
-) {
+fn price_line(painter: &Painter, base: Pos2, rect: Rect, amount: f64, currency: &str) {
     let tone = currency_color(currency);
     let bright = mix(tone, Color32::WHITE, 0.3);
-    let coin_r = 13.0;
+    let coin_r = 16.0;
     let gaps = 2.0 * coin_r + 12.0 + 10.0;
     let amount = fmt_amount(amount);
-    let aside = aside.map(|a| format!("\u{2248} {a}"));
     let set = |k: f32| {
         let part = |words: &str, font, color| galley(painter, words, font, color, f32::INFINITY);
         let number = part(&amount, display(56.0 * k), bright);
         let unit = part(currency, caps(27.0 * k), tone);
-        let aside = aside.as_ref().map(|a| part(a, caps(18.0 * k), ink()));
-        let aside_w = aside.as_ref().map_or(0.0, |g| g.size().x + 14.0);
-        let total = gaps + number.size().x + unit.size().x + aside_w;
-        (total, k, number, unit, aside)
+        let total = gaps + number.size().x + unit.size().x;
+        (total, k, number, unit)
     };
     let sizes = [1.0, 0.85, 0.7, 0.55];
     let fits = sizes.iter().map(|k| set(*k)).find(|s| s.0 <= rect.width());
-    let (total, k, number, unit, aside) = fits.unwrap_or_else(|| set(0.45));
+    let (total, k, number, unit) = fits.unwrap_or_else(|| set(0.45));
     let left = (base.x - total / 2.0).max(rect.left());
     let coin_at = pos2(left + coin_r, base.y - 17.5);
     glow(
@@ -530,9 +521,6 @@ fn price_line(
     );
     let end = put(painter, pos2(x, base.y), Align::Min, number).right();
     let end = put(painter, pos2(end + 10.0, base.y), Align::Min, unit).right();
-    let end = aside.map_or(end, |g| {
-        put(painter, pos2(end + 14.0, base.y), Align::Min, g).right()
-    });
     let y = base.y - 17.0;
     let line = mix(bronze(), accent_gold(), 0.3);
     for (from, to) in [(left - 20.0, rect.left()), (end + 20.0, rect.right())] {

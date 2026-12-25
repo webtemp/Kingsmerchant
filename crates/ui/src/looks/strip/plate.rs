@@ -4,21 +4,22 @@ use trade_api::{Presence, ScoutPrice};
 
 use super::Screens;
 use super::SURFACE_ROUNDING;
+use crate::looks::common::coins;
 use crate::looks::LOOK_TIP;
 use crate::model::{fmt_amount, ExchangePhase, Phase, PriceMode, ScoutPhase, View};
 
 use super::item_card::title_color;
 use super::kit::{self, baseline, body, line, numerals, put, strong, write, Explain, Tone, PAD};
-use super::listings::{short_unit, Ask};
+use super::listings::Ask;
 use super::theme::{active, mix, BAD, WARN};
 use super::Drawer;
 
-pub(super) const PLATE_H: f32 = 98.0;
-const SLAB_W: f32 = 188.0;
+pub(super) const PLATE_H: f32 = 118.0;
+const SLAB_W: f32 = 216.0;
 const HEAD_Y: f32 = 17.0;
-const TILES_Y: f32 = 34.0;
-const TILES_H: f32 = 42.0;
-const FOOT_Y: f32 = 87.0;
+const TILES_Y: f32 = 36.0;
+const TILES_H: f32 = 52.0;
+const FOOT_Y: f32 = 103.0;
 const SLOTS: usize = 10;
 
 const PAY_CURRENCIES: [(&str, &str, &str); 3] = [
@@ -45,6 +46,7 @@ struct Price {
     unit: String,
     note: String,
     firm: bool,
+    worth: Option<Vec<(&'static str, String)>>,
 }
 
 impl Screens<'_> {
@@ -74,6 +76,7 @@ impl Screens<'_> {
             Phase::Loading => self.searching(),
             Phase::Done(pc) => pc.median_price().map_or(Answer::NoMatch(pc.total), |p| {
                 Answer::Price(Price {
+                    worth: Some(self.app.equivalents(&p.currency, p.amount)),
                     amount: p.amount,
                     unit: p.currency,
                     note: format!("median, {} listed", pc.total),
@@ -90,11 +93,9 @@ impl Screens<'_> {
             ScoutPhase::Done(price) => Answer::Price(Price {
                 amount: price.exalted,
                 unit: "exalted".to_string(),
-                note: price
-                    .divine
-                    .map(|d| format!("or {} divine", fmt_amount(d)))
-                    .unwrap_or_default(),
+                note: "each, from poe2scout".to_string(),
                 firm: true,
+                worth: Some(self.app.equivalents("exalted", price.exalted)),
             }),
             ScoutPhase::NotFound | ScoutPhase::Failed(_) => match &self.app.exchange_phase {
                 ExchangePhase::Idle | ExchangePhase::Loading => self.searching(),
@@ -106,6 +107,7 @@ impl Screens<'_> {
                             unit: ex.pay_currency.clone(),
                             note: format!("each, median of {}", offers(ex.offers.len())),
                             firm: false,
+                            worth: Some(self.app.equivalents(&ex.pay_currency, amount)),
                         })
                     })
                 }
@@ -329,6 +331,7 @@ impl Screens<'_> {
                     unit: "sec".to_string(),
                     note: "until the next search".to_string(),
                     firm: false,
+                    worth: None,
                 };
                 figure(ui, rect, &price, WARN);
             }
@@ -576,10 +579,6 @@ impl Screens<'_> {
                 vec2(width, TILES_H),
             )
         };
-        let usual = median.map_or_else(
-            || asks.first().map_or("", |a| a.unit.as_str()).to_string(),
-            |(_, unit)| unit.to_string(),
-        );
         let quiet = mix(theme.header_bg, theme.ground_ink, 0.07);
         let open = self.open_drawer() == Drawer::Listings;
         for (i, ask) in asks.iter().take(SLOTS).enumerate() {
@@ -606,18 +605,8 @@ impl Screens<'_> {
                 Align2::CENTER_CENTER,
                 amount,
             );
-            let unit_ink = if ask.unit == usual {
-                theme.ground_dim
-            } else {
-                theme.ground_ink
-            };
-            let unit = line(ui, short_unit(&ask.unit), body(12.5), unit_ink, width - 2.0);
-            put(
-                ui,
-                pos2(rect.center().x, rect.top() + 30.0),
-                Align2::CENTER_CENTER,
-                unit,
-            );
+            let spot = pos2(rect.center().x, rect.top() + 36.0);
+            coins::paint(ui.painter(), spot, 22.0, &ask.unit);
             let mark = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 3.0), rect.max);
             ui.painter().rect_filled(
                 mark,
@@ -800,7 +789,29 @@ fn fit(ui: &Ui, text: &str, size: f32, width: f32, color: Color32) -> std::sync:
 
 fn figure(ui: &Ui, slab: Rect, price: &Price, ink: Color32) {
     const BASE_Y: f32 = 62.0;
-    let inner = slab.shrink2(vec2(PAD, 0.0));
+    let theme = active();
+    let whole = slab.shrink2(vec2(PAD, 0.0));
+    let mut inner = whole;
+    if let Some(worth) = &price.worth {
+        let c = pos2(inner.left() + 19.0, slab.top() + 37.0);
+        ui.painter().circle_filled(c, 22.0, theme.ground);
+        coins::paint(ui.painter(), c, 36.0, &price.unit);
+        inner.min.x += 48.0;
+        let edge = if price.firm { 0.0 } else { 3.0 };
+        let band = Rect::from_min_max(pos2(slab.left(), slab.bottom() - 25.0), slab.max)
+            .shrink2(vec2(edge, edge * 0.5))
+            .translate(vec2(0.0, -edge * 0.5));
+        ui.painter().rect_filled(band, 0.0, theme.ground);
+        coins::figures(
+            ui.painter(),
+            pos2(whole.left(), band.center().y),
+            egui::Align::Min,
+            whole.width(),
+            strong,
+            theme.ground_ink,
+            worth,
+        );
+    }
     let unit = line(ui, &price.unit, strong(18.0), ink, 74.0);
     let room = inner.width() - unit.size().x - 6.0;
     let amount = fit(ui, &fmt_amount(price.amount), 72.0, room, ink);
@@ -817,10 +828,10 @@ fn figure(ui: &Ui, slab: Rect, price: &Price, ink: Color32) {
         Align2::LEFT_TOP,
         unit,
     );
-    let note = line(ui, &price.note, body(14.0), ink, inner.width());
+    let note = line(ui, &price.note, body(14.0), ink, whole.width());
     put(
         ui,
-        pos2(inner.left(), slab.top() + 80.0),
+        pos2(whole.left(), slab.top() + 80.0),
         Align2::LEFT_CENTER,
         note,
     );

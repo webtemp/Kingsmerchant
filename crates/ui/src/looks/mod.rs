@@ -205,6 +205,7 @@ impl QuickModeApp {
     }
 
     pub fn show(&mut self, ctx: &Context, surface: Surface, width: f32) -> SurfaceFrame {
+        common::coins::share(ctx, &self.client);
         match self.dress_for(surface) {
             Dress::Look(look) => (look.design().show)(self, ctx, surface, width),
             Dress::Picker => picker::show(self, ctx, width),
