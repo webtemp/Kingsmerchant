@@ -35,4 +35,4 @@ pub use query::{
     QueryOptions, ResistanceMode, StatSelection,
 };
 pub use rate_limit::{Bucket, RateLimiter};
-pub use scout::{ScoutLeague, ScoutPrice};
+pub use scout::{Rates, ScoutLeague, ScoutPrice};

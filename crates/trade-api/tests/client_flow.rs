@@ -346,6 +346,28 @@ async fn scout_price_resolves_divine_rate_then_prices_currency() {
 }
 
 #[tokio::test]
+async fn rates_convert_a_price_into_exalted_chaos_and_divine() {
+    let leagues = include_str!("fixtures/api/scout_leagues.json");
+    let chaos = r#"{"ApiId":"chaos","CurrentPrice":15.0}"#;
+    let vaal = r#"{"ApiId":"vaal","CurrentPrice":5.0}"#;
+    let (transport, _) = MockTransport::new(vec![ok(leagues), ok(chaos), ok(vaal)]);
+    let client = client_with(transport);
+
+    let rates = client.rates("vaal").await.expect("vaal has a rate");
+    assert_eq!(
+        rates.convert(6.0),
+        [
+            ("exalted", Some(30.0)),
+            ("chaos", Some(2.0)),
+            ("divine", Some(30.0 / 327.0)),
+        ]
+    );
+    let divine = client.rates("divine").await.unwrap();
+    assert_eq!(divine.convert(2.0)[0], ("exalted", Some(654.0)));
+    assert_eq!(divine.convert(2.0)[2], ("divine", Some(2.0)));
+}
+
+#[tokio::test]
 async fn scout_price_caches_within_ttl() {
     let leagues = include_str!("fixtures/api/scout_leagues.json");
     let currency = include_str!("fixtures/api/scout_currency.json");

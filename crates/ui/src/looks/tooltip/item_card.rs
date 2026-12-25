@@ -236,9 +236,8 @@ pub(super) fn item_facts(item: &Item) -> ItemFacts {
 }
 
 pub(super) fn show_icon(ui: &mut egui::Ui, uri: &str, size: f32) {
-    ui.add(egui::Image::new(uri).fit_to_exact_size(egui::vec2(size, size)));
-    let ctx = ui.ctx();
-    icons::track(ctx, uri);
+    let (slot, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+    icons::centered(ui, uri, slot);
 }
 
 const GAP: f32 = 6.0;

@@ -14,7 +14,7 @@ use crate::model::{FetchResponse, Price, ResultEntry, SearchRequest, SearchRespo
 use crate::price;
 use crate::query::{build_detailed_query, build_search_query, DetailedFilters, QueryOptions};
 use crate::rate_limit::RateLimiter;
-use crate::scout::{self, ScoutPrice};
+use crate::scout::{self, Rates, ScoutPrice};
 
 pub const FETCH_BATCH: usize = 10;
 
@@ -359,6 +359,42 @@ impl<T: HttpTransport> TradeClient<T> {
                 (price.clone(), Instant::now()),
             );
         Ok(Some(price))
+    }
+
+    /// Exchange rates for turning a price in `currency` into Exalted, Chaos and Divine.
+    pub async fn rates(&self, currency: &str) -> Option<Rates> {
+        let divine = self
+            .scout_divine_price(&self.league())
+            .await
+            .filter(|r| *r > 0.0);
+        let (chaos, other) = tokio::join!(self.in_exalted("chaos"), async {
+            match currency {
+                "exalted" | "chaos" | "divine" => None,
+                id => self.in_exalted(id).await,
+            }
+        });
+        let unit = match currency {
+            "exalted" => Some(1.0),
+            "chaos" => chaos,
+            "divine" => divine,
+            _ => other,
+        };
+        Some(Rates {
+            unit: unit?,
+            chaos,
+            divine,
+        })
+    }
+
+    async fn in_exalted(&self, id: &str) -> Option<f64> {
+        let name = self.currencies.name_of(id).unwrap_or_default();
+        match self.scout_price(id, name).await {
+            Ok(price) => price.map(|p| p.exalted).filter(|e| *e > 0.0),
+            Err(e) => {
+                tracing::debug!(error = %e, id, "poe2scout rate failed");
+                None
+            }
+        }
     }
 
     async fn scout_currency(

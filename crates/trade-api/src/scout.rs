@@ -71,6 +71,27 @@ pub struct ScoutPrice {
     pub history: Vec<(String, f64)>,
 }
 
+/// What one unit of a currency, one Chaos and one Divine are each worth in Exalted.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rates {
+    pub unit: f64,
+    pub chaos: Option<f64>,
+    pub divine: Option<f64>,
+}
+
+impl Rates {
+    /// `amount` of the currency, in Exalted, Chaos and Divine.
+    #[must_use]
+    pub fn convert(&self, amount: f64) -> [(&'static str, Option<f64>); 3] {
+        let exalted = amount * self.unit;
+        [
+            ("exalted", Some(exalted)),
+            ("chaos", self.chaos.map(|r| exalted / r)),
+            ("divine", self.divine.map(|r| exalted / r)),
+        ]
+    }
+}
+
 /// Turn a display name into poe2scout's `ApiId` slug.
 /// `"Farrul's Rune of the Chase"` → `farruls-rune-of-the-chase`.
 #[must_use]

@@ -74,6 +74,14 @@ impl CurrencyDefinitions {
         self.icons.get(id).map(String::as_str)
     }
 
+    /// Display name for an exchange id.
+    pub fn name_of(&self, id: &str) -> Option<&str> {
+        self.by_name
+            .values()
+            .find(|e| e.id == id)
+            .map(|e| e.text.as_str())
+    }
+
     pub fn len(&self) -> usize {
         self.by_name.len()
     }

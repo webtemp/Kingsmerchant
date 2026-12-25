@@ -36,7 +36,7 @@ struct Headline {
     title: String,
     caption: String,
     coin: Option<String>,
-    caption_coin: Option<&'static str>,
+    amount: Option<f64>,
     lit: bool,
     busy: bool,
 }
@@ -47,7 +47,7 @@ impl Headline {
             title: title.to_string(),
             caption: String::new(),
             coin: None,
-            caption_coin: None,
+            amount: None,
             lit: false,
             busy: false,
         }
@@ -60,12 +60,13 @@ impl Headline {
         }
     }
 
-    fn price(coin: &str, title: &str, caption: String) -> Self {
+    fn price(coin: &str, amount: f64, name: &str, caption: String) -> Self {
         Headline {
             caption,
             coin: Some(coin.to_string()),
+            amount: Some(amount),
             lit: true,
-            ..Self::quiet(title)
+            ..Self::quiet(&format!("{} {name}", fmt_figure(amount)))
         }
     }
 }
@@ -214,7 +215,8 @@ impl Screens<'_> {
                     |p| {
                         Headline::price(
                             &p.currency,
-                            &format!("{} {}", fmt_figure(p.amount), capitalised(&p.currency)),
+                            p.amount,
+                            &capitalised(&p.currency),
                             format!("Median of {} listed", pc.total),
                         )
                     },
@@ -229,13 +231,7 @@ impl Screens<'_> {
     fn exchange_headline(&self) -> Headline {
         match (&self.app.scout_phase, &self.app.exchange_phase) {
             (ScoutPhase::Done(price), _) => {
-                let divine = price.divine.filter(|d| *d >= 0.001);
-                let title = format!("{} Exalted", fmt_figure(price.exalted));
-                let caption = divine.map(|d| format!("{} Divine", fmt_figure(d)));
-                Headline {
-                    caption_coin: divine.map(|_| "divine"),
-                    ..Headline::price("exalted", &title, caption.unwrap_or_default())
-                }
+                Headline::price("exalted", price.exalted, "Exalted", String::new())
             }
             (ScoutPhase::Loading, _) | (_, ExchangePhase::Loading) => Headline::busy("Searching"),
             (_, ExchangePhase::Done(ex)) => ex.median_unit_price().map_or_else(
@@ -244,7 +240,8 @@ impl Screens<'_> {
                     let pay = exchange::pay_label(&ex.pay_currency);
                     Headline::price(
                         &ex.pay_currency,
-                        &format!("{} {pay}", fmt_figure(m)),
+                        m,
+                        pay,
                         format!("Median each, {} offers", ex.offers.len()),
                     )
                 },
@@ -255,6 +252,7 @@ impl Screens<'_> {
     }
 
     fn body(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, headline: &Headline) {
+        self.worth_row(ui, headline);
         self.under_plaque(ui, ctx, headline);
         self.config_invalid_banner(ui);
         if let (Some(hint), true) = (&self.app.hint, self.app.item.is_some()) {
@@ -366,26 +364,60 @@ impl Screens<'_> {
         }
     }
 
+    fn worth_row(&self, ui: &mut egui::Ui, headline: &Headline) {
+        if self.app.item.is_none() || !(headline.lit || headline.busy) {
+            return;
+        }
+        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+        let (Some(amount), Some(own)) = (headline.amount, headline.coin.as_deref()) else {
+            return;
+        };
+        let p = ui.painter();
+        let known = self.app.client.currencies();
+        let parts: Vec<_> = self
+            .app
+            .worth(own, amount)
+            .into_iter()
+            .filter(|(id, _)| *id != own)
+            .map(|(id, value)| {
+                let figure = match value {
+                    None => "\u{2014}".to_string(),
+                    Some(v) if v < 0.001 => "<0.001".to_string(),
+                    Some(v) => fmt_figure(v),
+                };
+                let name = format!(" {}", capitalised(id));
+                let words = runs(
+                    p,
+                    &[(&figure, plain(18.0), VALUE), (&name, caps(15.5), TAN)],
+                    row.width(),
+                );
+                (kit::coin(ui.ctx(), known, id), words)
+            })
+            .collect();
+        let (coin, gap) = (26.0, 26.0);
+        let total: f32 = parts.iter().map(|(_, w)| w.size().x + coin + 5.0).sum();
+        let mut x = row.center().x - (total + gap * (parts.len() as f32 - 1.0)) * 0.5;
+        let mid = row.center().y + 4.0;
+        for (tex, words) in parts {
+            kit::orb(p, pos2(x + coin * 0.5, mid), coin, tex);
+            x += coin + 5.0;
+            let width = words.size().x;
+            kit::put_galley(p, pos2(x, mid), Align2::LEFT_CENTER, words);
+            x += width + gap;
+        }
+    }
+
     fn under_plaque(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, headline: &Headline) {
         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::hover());
         let mid = row.center().y + 1.0;
-        let nudge = if headline.caption_coin.is_some() {
-            13.0
-        } else {
-            0.0
-        };
-        let words = write(
+        write(
             ui.painter(),
-            pos2(row.center().x + nudge, mid),
+            pos2(row.center().x, mid),
             Align2::CENTER_CENTER,
             &headline.caption,
             caps(15.0),
             TAN,
         );
-        if let Some(id) = headline.caption_coin {
-            let tex = kit::coin(ctx, self.app.client.currencies(), id);
-            kit::orb(ui.painter(), pos2(words.left() - 15.0, mid), 24.0, tex);
-        }
         let x = if self.app.item.is_some() {
             row.left() + 76.0
         } else {

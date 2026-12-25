@@ -30,6 +30,15 @@ impl IconRegistry {
     }
 }
 
+pub(crate) fn centered(ui: &egui::Ui, uri: &str, rect: egui::Rect) {
+    let image = egui::Image::new(uri).fit_to_exact_size(rect.size());
+    let size = image
+        .load_and_calc_size(ui, rect.size())
+        .unwrap_or(rect.size());
+    image.paint_at(ui, egui::Rect::from_center_size(rect.center(), size));
+    track(ui.ctx(), uri);
+}
+
 pub(crate) fn track(ctx: &egui::Context, uri: &str) {
     let failed = ctx
         .try_load_image(uri, egui::load::SizeHint::default())

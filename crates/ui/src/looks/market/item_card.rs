@@ -5,7 +5,7 @@ use egui::{pos2, vec2, Align2, Color32, FontId, Rect, Sense};
 use parser::{Item, ModKind, ModSource, Rarity};
 
 use super::kit::{
-    caps, centered, centered_past, dim, elided, hairline, nameplate, place, plain, put_galley, tip,
+    caps, centered, centered_past, dim, elided, hairline, nameplate, plain, put_galley, tip,
     well_at, write, Metal, ASH, BAD, CREAM, TAN, VALUE,
 };
 use super::origin::{mod_rank, mod_title, without_roll_ranges};
@@ -89,9 +89,7 @@ fn titled(
     }
     well_at(p, slot, false);
     if let Some(url) = icon {
-        place(ui, slot.shrink(4.0), egui::Id::new("item-icon"), |ui| {
-            show_icon(ui, url, PLATE_H - 8.0);
-        });
+        icons::centered(ui, url, slot.shrink(4.0));
     }
 }
 
@@ -296,12 +294,6 @@ fn is_foil(item: &Item) -> bool {
 fn foil_shimmer(time: f64) -> Color32 {
     let hue = (time / 7.0).rem_euclid(1.0) as f32;
     egui::ecolor::Hsva::new(hue, 0.45, 1.0, 1.0).into()
-}
-
-fn show_icon(ui: &mut egui::Ui, uri: &str, size: f32) {
-    ui.add(egui::Image::new(uri).fit_to_exact_size(egui::vec2(size, size)));
-    let ctx = ui.ctx();
-    icons::track(ctx, uri);
 }
 
 // ---- hover preview (trade listing JSON) ------------------------------------

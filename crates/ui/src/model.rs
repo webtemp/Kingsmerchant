@@ -47,6 +47,7 @@ pub(crate) enum Msg {
     Exchange(Box<Result<ExchangeCheck, String>>),
     /// poe2scout economy price; `Ok(None)` = unknown → fall back to the exchange.
     Scout(Box<Result<Option<ScoutPrice>, String>>),
+    Rates(String, Option<trade_api::Rates>),
     Teleport(Result<(), String>),
     SessionChecked(SessionStatus),
     ClipboardRead(Result<Option<String>, String>),

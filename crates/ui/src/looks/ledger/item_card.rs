@@ -274,11 +274,7 @@ fn mod_line(ui: &mut Ui, text: &str, mark: Option<Color32>, title: &str) {
 }
 
 pub(super) fn show_icon(ui: &Ui, uri: &str, rect: Rect) {
-    egui::Image::new(uri)
-        .fit_to_exact_size(rect.size())
-        .paint_at(ui, rect);
-    let ctx = ui.ctx();
-    icons::track(ctx, uri);
+    icons::centered(ui, uri, rect);
 }
 
 fn cat_word(cat: ModCat) -> &'static str {

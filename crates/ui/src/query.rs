@@ -169,6 +169,49 @@ impl QuickModeApp {
         self.estimate_task.set(task.abort_handle());
     }
 
+    /// Currency the shown price is in.
+    fn priced_in(&self) -> Option<String> {
+        match self.mode {
+            PriceMode::Item => match &self.phase {
+                Phase::Done(pc) => pc.median_price().map(|p| p.currency),
+                _ => None,
+            },
+            PriceMode::Exchange => match (&self.scout_phase, &self.exchange_phase) {
+                (ScoutPhase::Done(_), _) => Some("exalted".to_string()),
+                (_, ExchangePhase::Done(ex)) => Some(ex.pay_currency.clone()),
+                _ => None,
+            },
+        }
+    }
+
+    pub(crate) fn refresh_rates(&mut self, ctx: &egui::Context) {
+        self.rates_task.abort();
+        let Some(currency) = self.priced_in() else {
+            return;
+        };
+        let client = Arc::clone(&self.client);
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+        let gen = self.query_gen;
+        let task = self.rt.spawn(async move {
+            let rates = client.rates(&currency).await;
+            let _ = tx.send((gen, Msg::Rates(currency, rates)));
+            ctx.request_repaint();
+        });
+        self.rates_task.set(task.abort_handle());
+    }
+
+    /// `amount` of `currency` in Exalted, Chaos and Divine; each `None` while its rate is unknown.
+    pub(crate) fn worth(&self, currency: &str, amount: f64) -> [(&'static str, Option<f64>); 3] {
+        self.rates
+            .as_ref()
+            .filter(|r| r.currency == currency && r.league == self.config.league)
+            .map_or(
+                [("exalted", None), ("chaos", None), ("divine", None)],
+                |r| r.rates.convert(amount),
+            )
+    }
+
     /// Teleport into an Instant Buyout seller's hideout via the trade API. Button-only.
     pub(crate) fn spawn_teleport(&mut self, token: String, ctx: &egui::Context) {
         self.copy_status = Some(CopyStatus::Sent("teleport".to_string()));

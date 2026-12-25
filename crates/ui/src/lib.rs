@@ -93,6 +93,12 @@ pub(crate) enum HotkeySlot {
     Settings,
 }
 
+pub(crate) struct PriceRates {
+    league: String,
+    currency: String,
+    rates: trade_api::Rates,
+}
+
 pub struct QuickModeApp {
     rt: tokio::runtime::Runtime,
     client: Arc<Client>,
@@ -131,6 +137,8 @@ pub struct QuickModeApp {
     scout_task: TaskSlot,
     exchange_task: TaskSlot,
     estimate_task: TaskSlot,
+    rates_task: TaskSlot,
+    rates: Option<PriceRates>,
     phase: Phase,
     tx: Sender<(u64, Msg)>,
     rx: Receiver<(u64, Msg)>,
@@ -239,6 +247,8 @@ impl QuickModeApp {
             scout_task: TaskSlot::default(),
             exchange_task: TaskSlot::default(),
             estimate_task: TaskSlot::default(),
+            rates_task: TaskSlot::default(),
+            rates: None,
             phase: Phase::Idle,
             tx,
             rx,
@@ -613,6 +623,7 @@ impl QuickModeApp {
                             Phase::Failed(e)
                         }
                     };
+                    self.refresh_rates(ctx);
                 }
                 Msg::Estimate(result) => {
                     if gen != self.estimate_gen {
@@ -651,6 +662,7 @@ impl QuickModeApp {
                             ScoutPhase::Failed(e)
                         }
                     };
+                    self.refresh_rates(ctx);
                 }
                 Msg::Exchange(result) => {
                     if gen != self.exchange_gen {
@@ -660,6 +672,16 @@ impl QuickModeApp {
                         Ok(ex) => ExchangePhase::Done(ex),
                         Err(e) => ExchangePhase::Failed(e),
                     };
+                    self.refresh_rates(ctx);
+                }
+                Msg::Rates(currency, rates) => {
+                    if let (true, Some(rates)) = (fresh, rates) {
+                        self.rates = Some(PriceRates {
+                            league: self.config.league.clone(),
+                            currency,
+                            rates,
+                        });
+                    }
                 }
                 Msg::Teleport(result) => {
                     // The popup was already hidden on click. Surface a failure by

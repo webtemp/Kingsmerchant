@@ -91,7 +91,15 @@ fn respond(path: &str, mode: Mode, art: bool) -> (u16, String) {
         return (200, SCOUT_LEAGUES.to_string());
     }
     if path.starts_with("/poe2/Leagues/") && mode != Mode::NoScout {
-        return (200, SCOUT_PRICE.to_string());
+        let id = path.split(['/', '?']).nth(5).unwrap_or_default();
+        return (
+            200,
+            match id {
+                "chaos" => r#"{"ApiId":"chaos","CurrentPrice":15.4}"#.to_string(),
+                "divine" => r#"{"ApiId":"divine","CurrentPrice":327.0}"#.to_string(),
+                _ => SCOUT_PRICE.to_string(),
+            },
+        );
     }
     (404, "{}".to_string())
 }
