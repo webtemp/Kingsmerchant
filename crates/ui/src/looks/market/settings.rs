@@ -127,7 +127,8 @@ impl Screens<'_> {
                 lit: 1.0,
                 busy: false,
                 height: 82.0,
-                plaque: 320.0,
+                plaque: vec2(320.0, 54.0),
+                well: false,
             },
         );
         if disc(

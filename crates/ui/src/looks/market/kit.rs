@@ -244,15 +244,15 @@ pub(super) struct Crown<'a> {
     pub lit: f32,
     pub busy: bool,
     pub height: f32,
-    pub plaque: f32,
+    pub plaque: Vec2,
+    /// Bright title in a dark well, instead of one engraved in the gold.
+    pub well: bool,
 }
-
-pub(super) const PLAQUE_H: f32 = 54.0;
 
 pub(super) fn crown(ui: &mut Ui, c: &Crown) -> Rect {
     let art = Art::get(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(
-        vec2(ui.available_width(), c.height + PLAQUE_H * 0.5),
+        vec2(ui.available_width(), c.height + c.plaque.y * 0.5),
         Sense::hover(),
     );
     let p = ui.painter();
@@ -283,18 +283,18 @@ pub(super) fn crown(ui: &mut Ui, c: &Crown) -> Rect {
     rule(p, band.x_range(), band.bottom() - 1.0, gilt);
     rule(p, band.x_range(), band.bottom(), dim(gilt, 0.4));
 
-    let plaque = Rect::from_center_size(
-        pos2(rect.center().x, band.bottom()),
-        vec2(c.plaque, PLAQUE_H),
-    );
-    plaque_at(p, &art, plaque, c.title, 0.72 + 0.28 * c.lit, c.busy);
+    let plaque = Rect::from_center_size(pos2(rect.center().x, band.bottom()), c.plaque);
+    plaque_at(p, &art, plaque, c, 0.72 + 0.28 * c.lit);
     if c.busy {
         ui.ctx().request_repaint();
     }
     rect
 }
 
-fn plaque_at(p: &Painter, art: &Art, r: Rect, title: &str, lit: f32, busy: bool) {
+fn plaque_at(p: &Painter, art: &Art, r: Rect, crown: &Crown, lit: f32) {
+    let &Crown {
+        title, busy, well, ..
+    } = crown;
     let shade = |k: f32| {
         let v = (255.0 * k).clamp(0.0, 255.0) as u8;
         Color32::from_rgb(v, v, v)
@@ -349,6 +349,9 @@ fn plaque_at(p: &Painter, art: &Art, r: Rect, title: &str, lit: f32, busy: bool)
         heart,
         Color32::TRANSPARENT,
     );
+    if well {
+        dark_well(p, gold);
+    }
     if busy {
         let t = p.ctx().input(|i| i.time) as f32;
         let at = gold.left() + (t * 0.55).fract() * (gold.width() + 120.0) - 60.0;
@@ -369,8 +372,70 @@ fn plaque_at(p: &Painter, art: &Art, r: Rect, title: &str, lit: f32, busy: bool)
     blit(p, &art.bracket, left, FULL, metal);
     blit(p, &art.bracket, right, mirrored(FULL), metal);
 
+    if well {
+        lit_title(p, gold, title, r.width() - 84.0, lit);
+    } else {
+        engraved_title(p, gold, title, r.width() - 96.0, lit);
+    }
+}
+
+fn dark_well(p: &Painter, gold: Rect) {
+    let well = gold.shrink2(vec2(30.0, 3.0));
+    let ink = Color32::from_rgb(10, 7, 4);
+    let core = well.shrink2(vec2(34.0, 0.0));
+    p.rect_filled(core, 0.0, ink);
+    fade(p, well.with_max_x(core.left()), Color32::TRANSPARENT, ink);
+    fade(p, well.with_min_x(core.right()), ink, Color32::TRANSPARENT);
+}
+
+fn lit_title(p: &Painter, gold: Rect, title: &str, room: f32, lit: f32) {
+    let (figure, unit) = match title.split_once(' ') {
+        Some((n, u)) if n.starts_with(|c: char| c.is_ascii_digit()) => (n, u),
+        _ => ("", title),
+    };
+    let layout = |k: f32| {
+        if figure.is_empty() {
+            let color = mix(accent_gold(), CREAM, 0.35 + 0.4 * lit);
+            return vec![galley(p, unit, trajan(33.0 * k), color)];
+        }
+        let bright = Color32::from_rgb(255, 250, 232);
+        let gold = mix(accent_gold(), CREAM, 0.25);
+        vec![
+            galley(p, figure, trajan(50.0 * k), bright),
+            galley(p, unit, trajan(30.0 * k), gold),
+        ]
+    };
+    let gap = 13.0;
+    let width = |parts: &[Arc<Galley>]| {
+        let ink: f32 = parts.iter().map(|g| g.mesh_bounds.width()).sum();
+        ink + gap * (parts.len() - 1) as f32
+    };
+    let mut parts = layout(1.0);
+    if width(&parts) > room {
+        parts = layout((room / width(&parts)).max(0.45));
+    }
+    let total = width(&parts);
+    let c = gold.center();
+    let halo = Rect::from_center_size(c, vec2(total + 60.0, gold.height() - 8.0));
+    let heat = additive(accent_gold(), 0.22 * lit);
+    fade(p, halo.with_max_x(c.x), Color32::TRANSPARENT, heat);
+    fade(p, halo.with_min_x(c.x), heat, Color32::TRANSPARENT);
+
+    let baseline = c.y + parts[0].mesh_bounds.height() * 0.5;
+    let mut x = c.x - total * 0.5;
+    for g in parts {
+        let ink = g.mesh_bounds;
+        let at = pos2(x - ink.left(), baseline - ink.bottom()).round();
+        x += ink.width() + gap;
+        let mut shadow = TextShape::new(at + vec2(0.0, 2.0), Arc::clone(&g), Color32::BLACK);
+        shadow.override_text_color = Some(Color32::BLACK);
+        p.add(shadow);
+        p.add(TextShape::new(at, g, Color32::WHITE));
+    }
+}
+
+fn engraved_title(p: &Painter, gold: Rect, title: &str, room: f32, lit: f32) {
     let mut size = 33.0;
-    let room = r.width() - 96.0;
     let mut g = galley(p, title, trajan(size), Color32::BLACK);
     if g.size().x > room {
         size = (size * room / g.size().x).max(17.0);

@@ -15,7 +15,7 @@ use egui::{pos2, vec2, Align2, Context, Id, Rect, Sense, Ui};
 use egui_phosphor::fill as ph;
 
 use crate::looks::{surface_area, Design, SurfaceFrame, LOOK_TIP};
-use crate::model::{fmt_amount, ExchangePhase, Phase, PriceMode, ScoutPhase, View};
+use crate::model::{fmt_amount, fmt_figure, ExchangePhase, Phase, PriceMode, ScoutPhase, View};
 use crate::{CopyStatus, QuickModeApp, Surface, FILTER_DEBOUNCE};
 
 use kit::{
@@ -67,7 +67,7 @@ impl Headline {
 }
 
 const CROWN_H: f32 = 92.0;
-const PLAQUE_W: f32 = 396.0;
+const PLAQUE: egui::Vec2 = vec2(430.0, 70.0);
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum FilterTab {
@@ -141,7 +141,8 @@ impl Screens<'_> {
                 },
                 busy: headline.busy,
                 height: CROWN_H,
-                plaque: PLAQUE_W,
+                plaque: PLAQUE,
+                well: true,
             },
         );
         if disc(
@@ -205,7 +206,7 @@ impl Screens<'_> {
                     || Headline::quiet("No Listings"),
                     |p| {
                         Headline::price(
-                            format!("{} {}", fmt_amount(p.amount), capitalised(&p.currency)),
+                            format!("{} {}", fmt_figure(p.amount), capitalised(&p.currency)),
                             format!("Median of {} listed", pc.total),
                         )
                     },
@@ -220,10 +221,10 @@ impl Screens<'_> {
     fn exchange_headline(&self) -> Headline {
         match (&self.app.scout_phase, &self.app.exchange_phase) {
             (ScoutPhase::Done(price), _) => Headline::price(
-                format!("{} Exalted", fmt_amount(price.exalted)),
+                format!("{} Exalted", fmt_figure(price.exalted)),
                 price
                     .divine
-                    .map(|d| format!("\u{2248} {} Divine", fmt_amount(d)))
+                    .map(|d| format!("\u{2248} {} Divine", fmt_figure(d)))
                     .unwrap_or_default(),
             ),
             (ScoutPhase::Loading, _) | (_, ExchangePhase::Loading) => Headline::busy("Searching"),
@@ -232,7 +233,7 @@ impl Screens<'_> {
                 |m| {
                     let pay = exchange::pay_label(&ex.pay_currency);
                     Headline::price(
-                        format!("{} {pay}", fmt_amount(m)),
+                        format!("{} {pay}", fmt_figure(m)),
                         format!("Median each, {} offers", ex.offers.len()),
                     )
                 },

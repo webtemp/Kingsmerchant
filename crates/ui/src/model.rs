@@ -442,6 +442,17 @@ pub(crate) fn fmt_amount(amount: f64) -> String {
     }
 }
 
+/// A headline price, rounded to what is worth reading at a glance.
+pub(crate) fn fmt_figure(amount: f64) -> String {
+    let scale = match amount.abs() {
+        a if a >= 100.0 => 1.0,
+        a if a >= 10.0 => 10.0,
+        a if a >= 1.0 => 100.0,
+        _ => 1000.0,
+    };
+    fmt_amount((amount * scale).round() / scale)
+}
+
 pub(crate) fn epoch_secs(timestamp: &str) -> Option<i64> {
     let (date, time) = timestamp.split_once('T')?;
     let mut date = date.splitn(3, '-').map(str::parse::<i64>);
@@ -593,6 +604,19 @@ mod tests {
         assert_eq!(fmt_amount(2.5), "2.5");
         assert_eq!(fmt_amount(0.17), "0.17");
         assert_eq!(fmt_amount(1.250), "1.25");
+    }
+
+    #[test]
+    fn fmt_figure_keeps_about_three_digits() {
+        for (amount, text) in [
+            (939.392, "939"),
+            (19.0, "19"),
+            (45.678, "45.7"),
+            (2.516, "2.52"),
+            (0.0073, "0.007"),
+        ] {
+            assert_eq!(fmt_figure(amount), text);
+        }
     }
 
     #[test]
