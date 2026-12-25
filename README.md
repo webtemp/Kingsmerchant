@@ -41,9 +41,10 @@ whole time, and the overlay stays hidden until your first copy.
   exchange, backed by poe2scout with the official exchange as fallback.
 - 🤖 **ML price estimate** — a poeprices.info machine-learning badge for rares,
   alongside the live-listings median.
+- 🖼️ **Seven looks** — pick the layout you like in game; it changes at once and
+  keeps your item loaded (see [Looks](#️-looks)).
 - 🎨 **Theme manager** — accent colours + popup opacity from Settings or
-  `config.json`, with four built-in presets (Default Gold, Minimal Slate,
-  Crimson Ember, Arcane Violet).
+  `config.json`, with built-in presets. Each look keeps its own colours.
 - 🔨 **Craft of Exile link** — open the current item in the
   [Craft of Exile](https://www.craftofexile.com/?game=poe2) simulator.
 - 🔗 **Open on trade site** — deep-link the exact search, every filter included.
@@ -132,6 +133,21 @@ All hotkeys are rebindable in **Settings** (the gear icon, or the tray menu).
 By default they only fire while POE2 is focused, so Ctrl+C elsewhere isn't
 hijacked.
 
+## 🖼️ Looks
+
+Click the palette icon at the top of the popup, or the **Look** button in
+Settings, then click a card. The look changes at once and is saved.
+
+| Look         | What it is                                                         |
+| ------------ | ------------------------------------------------------------------ |
+| **Market**   | Dressed like the game's own trade window. The default.             |
+| **Tooltip**  | Reads like an item tooltip, price first. For quick checks.         |
+| **Two-Pane** | Prices on the left, filters on the right. For frequent traders.    |
+| **Strip**    | A slim bar that opens only when asked. For seeing more of the game. |
+| **Ledger**   | A bright paper sales form with big figures. For easy reading.      |
+| **Dial**     | Every listing on one price dial. For judging the market by eye.    |
+| **Floating** | Loose panels, game showing between them. If you dislike windows.   |
+
 ## ⚙️ Configuration
 
 Settings live at `~/.config/kingsmerchant/config.json` (honouring
@@ -148,7 +164,10 @@ panel, and **hot-reloaded** on disk change — hand edits apply live.
 | `filter_min_percent`       | How tightly per-mod filter minimums are seeded from the roll |
 | `hotkey_*`                 | Rebindable hotkeys (e.g. `"Ctrl+C"`, `"F5"`, `"Escape"`)     |
 | `poesessid`                | Trade-site session cookie — only for the Teleport button     |
-| `theme`                    | Accent colours + popup opacity (see below)                   |
+| `look`                     | `market`, `tooltip`, `two-pane`, `strip`, `ledger`, `dial` or `floating` |
+| `unfold`                   | What the Strip look opens with: `listings`, `filters`, `item` or `price` |
+| `theme`                    | The current look's accent colours + popup opacity (see below) |
+| `look_themes`              | The colours of the looks not in use                          |
 
 </details>
 
@@ -156,8 +175,9 @@ panel, and **hot-reloaded** on disk change — hand edits apply live.
 <summary><b>Theme block</b></summary>
 
 The `theme` block holds `#rrggbb` accent colours and an `opacity` (`0.0`–`1.0`,
-lower = more see-through to the game). Defaults reproduce the original look; the
-rarity/frame colours are fixed because they mirror the in-game item colours.
+lower = more see-through to the game). A colour left at the default below means
+the look's own colour; the rarity/frame colours are fixed because they mirror
+the in-game item colours.
 
 ```jsonc
 "theme": {
@@ -244,3 +264,6 @@ trademark of Grinding Gear Games.
 
 Licensed under either of [MIT](LICENSE-MIT) or
 [GPL-3.0-or-later](LICENSE-GPL) at your option.
+
+The bundled fonts stay under the SIL Open Font License 1.1; each look's licence
+texts sit next to its fonts in `crates/ui/src/looks`.
