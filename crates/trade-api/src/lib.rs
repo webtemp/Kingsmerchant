@@ -5,6 +5,7 @@ pub mod definitions;
 pub mod error;
 pub mod exchange;
 pub mod http;
+pub mod icons;
 pub mod impersonate;
 pub mod model;
 pub mod poeprices;
@@ -30,7 +31,7 @@ pub use model::{
 };
 pub use poeprices::PriceEstimate;
 pub use query::{
-    build_detailed_query, build_search_query, category_for, is_elemental_resistance,
+    build_detailed_query, build_search_query, category_for, is_elemental_resistance, name_and_type,
     DetailedFilters, EquipmentSelection, ListingStatus, MiscSelection, MiscState, PriceFilter,
     QueryOptions, ResistanceMode, StatSelection,
 };

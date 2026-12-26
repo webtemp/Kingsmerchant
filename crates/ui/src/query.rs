@@ -69,11 +69,50 @@ impl QuickModeApp {
         // Stackables: detected via the bulk-exchange catalogue but priced from poe2scout.
         if let Some(want_id) = self.exchange_id_for(&item) {
             self.mode = PriceMode::Exchange;
+            self.icon_url = self.named_icon(&item).or_else(|| {
+                let known = self.client.currencies().icon(&want_id);
+                known.map(str::to_string)
+            });
             self.exchange_want_id = want_id;
             self.item = Some(item);
             self.spawn_scout_query(ctx);
             return;
         }
+        self.icon_url = self.named_icon(&item);
+        self.price_as_item(ctx, item);
+    }
+
+    /// The bulk exchange only knows catalogued ids, so anything else is searched as an item.
+    pub(crate) fn price_without_scout(&mut self, ctx: &egui::Context) {
+        let currencies = self.client.currencies();
+        let known = currencies.name_of(&self.exchange_want_id).is_some();
+        match self.item.clone() {
+            Some(item) if !known => self.price_as_item(ctx, item),
+            _ => self.spawn_exchange_query(ctx),
+        }
+    }
+
+    /// The picture of a unique, or else of the base, by name.
+    pub(crate) fn named_icon(&self, item: &Item) -> Option<String> {
+        let (name, base) = trade_api::name_and_type(item, self.client.items());
+        match name {
+            Some(unique) => self.icons.url(&unique),
+            None => self.icons.url(base.as_ref().or(item.base_type.as_ref())?),
+        }
+    }
+
+    /// Use `url` where no picture is known, or the known one will not load.
+    pub(crate) fn offer_icon(&mut self, ctx: &egui::Context, url: Option<String>) {
+        let works = self.icon_url.as_deref().is_some_and(|known| {
+            ctx.try_load_image(known, egui::load::SizeHint::default())
+                .is_ok()
+        });
+        if !works && url.is_some() {
+            self.icon_url = url;
+        }
+    }
+
+    fn price_as_item(&mut self, ctx: &egui::Context, item: Item) {
         self.mode = PriceMode::Item;
 
         let exceptional = self.is_exceptional_base(&item);
@@ -256,6 +295,12 @@ impl QuickModeApp {
             .into_iter()
             .flatten()
             .find_map(|name| self.client.currencies().lookup(name).map(|e| e.id.clone()))
+            .or_else(|| {
+                // Sold on the exchange, though the trade site's catalogue leaves them out.
+                let lineage = item.flags.iter().any(|f| f == "Lineage");
+                let name = item.name.as_deref().filter(|_| lineage)?;
+                Some(trade_api::scout::slugify(name))
+            })
     }
 
     /// Price the loaded stackable from poe2scout (the primary source); falls back on failure.
@@ -463,6 +508,10 @@ impl QuickModeApp {
         }
 
         // Granted skills: one row per skill with the exact level as min (not scaled).
+        let mut at = rows
+            .iter()
+            .rposition(|r| r.is_implicit)
+            .map_or(0, |i| i + 1);
         for prop in &item.properties {
             if prop.name != "Grants Skill" {
                 continue;
@@ -474,7 +523,7 @@ impl QuickModeApp {
                 continue;
             }
             let level = mapped.filter_value();
-            rows.push(StatFilterRow {
+            let row = StatFilterRow {
                 id: mapped.id,
                 label: mapped.template,
                 enabled: true,
@@ -484,7 +533,9 @@ impl QuickModeApp {
                 origin: ModOrigin::plain(format!("Grants {}", prop.value)),
                 values: mapped.values,
                 mods: Vec::new(),
-            });
+            };
+            rows.insert(at, row);
+            at += 1;
         }
 
         let count_row = |id: &str, label: &str, min: String, enabled: bool| StatFilterRow {

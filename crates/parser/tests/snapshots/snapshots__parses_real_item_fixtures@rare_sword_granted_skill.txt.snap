@@ -1,0 +1,199 @@
+---
+source: crates/parser/tests/snapshots.rs
+expression: item
+input_file: crates/parser/tests/items/rare_sword_granted_skill.txt
+---
+Item {
+    item_class: "Two Hand Swords",
+    rarity: Rare,
+    name: Some(
+        "Gale Gutter",
+    ),
+    base_type: Some(
+        "Greatsword",
+    ),
+    item_level: Some(
+        81,
+    ),
+    quality: Some(
+        20,
+    ),
+    requirements: Requirements {
+        level: Some(
+            73,
+        ),
+        strength: Some(
+            171,
+        ),
+        dexterity: Some(
+            62,
+        ),
+        intelligence: None,
+    },
+    sockets: None,
+    stack_size: None,
+    properties: [
+        Property {
+            name: "Physical Damage",
+            value: "162-381 (augmented)",
+        },
+        Property {
+            name: "Elemental Damage",
+            value: "53-82 (fire), 2-74 (lightning)",
+        },
+        Property {
+            name: "Critical Hit Chance",
+            value: "7.50%",
+        },
+        Property {
+            name: "Attacks per Second",
+            value: "1.00",
+        },
+        Property {
+            name: "Grants Skill",
+            value: "Level 18 Blood Pool",
+        },
+    ],
+    rune_mods: [],
+    modifiers: [
+        Modifier {
+            kind: Implicit,
+            source: None,
+            name: None,
+            tier: None,
+            tags: [
+                "Attack",
+            ],
+            stats: [
+                "25% increased Melee Strike Range with this weapon",
+            ],
+        },
+        Modifier {
+            kind: Prefix,
+            source: Some(
+                Fractured,
+            ),
+            name: Some(
+                "Sparking",
+            ),
+            tier: Some(
+                6,
+            ),
+            tags: [
+                "Damage",
+                "Elemental",
+                "Lightning",
+                "Attack",
+            ],
+            stats: [
+                "Adds 2(1-4) to 74(73-81) Lightning Damage",
+            ],
+        },
+        Modifier {
+            kind: Prefix,
+            source: Some(
+                Fractured,
+            ),
+            name: Some(
+                "Incinerating",
+            ),
+            tier: Some(
+                4,
+            ),
+            tags: [
+                "Damage",
+                "Elemental",
+                "Fire",
+                "Attack",
+            ],
+            stats: [
+                "Adds 53(51-64) to 82(77-98) Fire Damage",
+            ],
+        },
+        Modifier {
+            kind: Prefix,
+            source: None,
+            name: Some(
+                "Emperor's",
+            ),
+            tier: Some(
+                2,
+            ),
+            tags: [
+                "Damage",
+                "Physical",
+                "Attack",
+            ],
+            stats: [
+                "67(65-74)% increased Physical Damage",
+                "+174(150-174) to Accuracy Rating",
+            ],
+        },
+        Modifier {
+            kind: Suffix,
+            source: Some(
+                Fractured,
+            ),
+            name: Some(
+                "of the Vampire",
+            ),
+            tier: Some(
+                1,
+            ),
+            tags: [
+                "Life",
+                "Physical",
+                "Attack",
+            ],
+            stats: [
+                "Leeches 9.05(9-9.9)% of Physical Damage as Life",
+            ],
+        },
+        Modifier {
+            kind: Suffix,
+            source: Some(
+                Fractured,
+            ),
+            name: Some(
+                "of Blood",
+            ),
+            tier: Some(
+                1,
+            ),
+            tags: [],
+            stats: [
+                "Your Sand Disks are Vampiric — Unscalable Value",
+                "Trigger Blood Pool when your Sand Disks expire — Unscalable Value",
+            ],
+        },
+        Modifier {
+            kind: Suffix,
+            source: Some(
+                Crafted,
+            ),
+            name: Some(
+                "of the Essence",
+            ),
+            tier: Some(
+                1,
+            ),
+            tags: [
+                "Attack",
+            ],
+            stats: [
+                "+3 to Level of all Attack Skills",
+            ],
+        },
+    ],
+    flavour_text: [],
+    description: [],
+    notes: [
+        "~b/o 2 chaos",
+    ],
+    corrupted: false,
+    mirrored: false,
+    unidentified: false,
+    fractured: true,
+    flags: [],
+    basic_format: false,
+}

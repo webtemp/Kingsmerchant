@@ -9,6 +9,8 @@ use super::*;
 
 const SID: &str = "0123456789abcdef0123456789abcdef";
 const RING: &str = include_str!("../../parser/tests/items/rare_ring.txt");
+const LINEAGE_GEM: &str = include_str!("../../parser/tests/items/lineage_gem.txt");
+const UNIQUE: &str = "Item Class: Belts\nRarity: Unique\nHeadhunter\nHeavy Belt";
 const COOLDOWN: &str = "X-Rate-Limit-Policy: p\r\nX-Rate-Limit-Rules: Ip\r\n\
                         X-Rate-Limit-Ip: 50:10:60\r\nX-Rate-Limit-Ip-State: 1:10:30\r\n";
 
@@ -17,6 +19,8 @@ struct Site {
     ctx: egui::Context,
     asked: Arc<Mutex<Vec<String>>>,
 }
+
+const VAAL: &str = r#"{"result":[{"id":"Currency","entries":[{"id":"vaal","text":"Vaal Orb","image":"/vaal.png"}]}]}"#;
 
 fn answer(mut stream: TcpStream, fetch_headers: &str, asked: &Mutex<Vec<String>>) -> Option<()> {
     let mut reader = BufReader::new(stream.try_clone().ok()?);
@@ -35,7 +39,13 @@ fn answer(mut stream: TcpStream, fetch_headers: &str, asked: &Mutex<Vec<String>>
         }
     }
     reader.read_exact(&mut vec![0; length]).ok()?;
-    let (status, headers, body) = if path.contains("/trade2/search/") {
+    let (status, headers, body) = if path.contains("/Currencies/arjuns-medal") {
+        (
+            "200 OK",
+            "",
+            r#"{"ApiId":"arjuns-medal","CurrentPrice":6.15,"IconUrl":"http://127.0.0.1/gem.png"}"#,
+        )
+    } else if path.contains("/trade2/search/") {
         ("200 OK", "", r#"{"id":"q","result":["a"],"total":1}"#)
     } else if path.contains("/trade2/fetch/") {
         ("200 OK", fetch_headers, r#"{"result":[]}"#)
@@ -88,7 +98,7 @@ impl Site {
             client_config,
             StatDefinitions::default(),
             ItemDefinitions::default(),
-            CurrencyDefinitions::default(),
+            CurrencyDefinitions::from_json(VAAL).unwrap(),
         ));
         client.set_poesessid(Some(SID.to_string()));
         let config = Config {
@@ -129,10 +139,15 @@ impl Site {
     }
 
     fn settle(&mut self) {
+        self.until(|app| {
+            !matches!(app.phase, Phase::Loading)
+                && !matches!(app.session_status, SessionCheck::Checking)
+        });
+    }
+
+    fn until(&mut self, done: impl Fn(&QuickModeApp) -> bool) {
         let end = Instant::now() + Duration::from_secs(20);
-        while matches!(self.app.phase, Phase::Loading)
-            || matches!(self.app.session_status, SessionCheck::Checking)
-        {
+        while !done(&self.app) {
             assert!(Instant::now() < end, "timed out");
             self.app.pump(&self.ctx);
             std::thread::sleep(Duration::from_millis(5));
@@ -201,6 +216,60 @@ fn a_new_cookie_does_not_relabel_a_search_sent_with_the_old_one() {
     site.settle();
     assert!(matches!(site.app.session_status, SessionCheck::Invalid));
     assert_eq!(site.app.results_anonymous, None);
+}
+
+#[test]
+fn a_lineage_gem_is_priced_from_the_exchange() {
+    let mut site = Site::new().checked(Duration::ZERO);
+    site.app.item_text = LINEAGE_GEM.to_string();
+    site.app.start_price_check(&site.ctx);
+    site.until(|app| !matches!(app.scout_phase, ScoutPhase::Loading));
+    assert!(matches!(&site.app.scout_phase, ScoutPhase::Done(p) if p.api_id == "arjuns-medal"));
+    assert_eq!(
+        site.app.icon_url.as_deref(),
+        Some("http://127.0.0.1/gem.png")
+    );
+}
+
+#[test]
+fn a_lineage_gem_poe2scout_lacks_is_searched_as_an_item() {
+    let mut site = Site::new().checked(Duration::ZERO);
+    site.app.item_text = LINEAGE_GEM.replace("Arjun's Medal", "Nobody's Medal");
+    site.app.start_price_check(&site.ctx);
+    site.until(|app| matches!(app.phase, Phase::Done(_)));
+    assert!(matches!(site.app.mode, PriceMode::Item));
+    let asked = site.asked.lock().unwrap();
+    assert!(!asked.iter().any(|p| p.contains("/trade2/exchange/")));
+}
+
+#[test]
+fn a_currency_has_its_icon_without_poe2scout() {
+    let mut site = Site::new().checked(Duration::ZERO);
+    site.app.item_text = "Rarity: Currency\nVaal Orb\n".to_string();
+    site.app.start_price_check(&site.ctx);
+    site.until(|app| !matches!(app.scout_phase, ScoutPhase::Loading));
+    assert!(matches!(site.app.scout_phase, ScoutPhase::NotFound));
+    let icon = site.app.icon_url.as_deref().unwrap_or_default();
+    assert!(icon.ends_with("/vaal.png"), "{icon}");
+}
+
+#[test]
+fn an_item_nobody_lists_still_has_its_icon() {
+    let mut site = Site::new().checked(Duration::ZERO);
+    let art = [("Topaz Ring", "ring"), ("Headhunter", "belt")]
+        .map(|(name, art)| (name.to_string(), art.to_string()));
+    let icons = trade_api::icons::ItemIcons::new("http://127.0.0.1", art.into());
+    site.price_a_ring();
+    assert_eq!(site.app.icon_url, None);
+    site.app.tx.send((0, Msg::Icons(icons))).unwrap();
+    site.app.pump(&site.ctx);
+    let ring = Some("http://127.0.0.1/ring.png");
+    assert_eq!(site.app.icon_url.as_deref(), ring);
+    for (text, icon) in [(UNIQUE, Some("http://127.0.0.1/belt.png")), (RING, ring)] {
+        site.app.item_text = text.to_string();
+        site.app.start_price_check(&site.ctx);
+        assert_eq!(site.app.icon_url.as_deref(), icon);
+    }
 }
 
 #[test]

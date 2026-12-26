@@ -809,7 +809,7 @@ impl<T: HttpTransport> DefsSource<'_, T> {
     }
 }
 
-fn write_atomic(path: &std::path::Path, body: &str) -> std::io::Result<()> {
+pub(crate) fn write_atomic(path: &std::path::Path, body: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -839,7 +839,7 @@ pub async fn fetch_leagues<T: HttpTransport>(
     Ok(parsed.result)
 }
 
-async fn get_body<T: HttpTransport>(transport: &T, url: &str) -> Result<String, Error> {
+pub(crate) async fn get_body<T: HttpTransport>(transport: &T, url: &str) -> Result<String, Error> {
     let resp = transport
         .execute(HttpRequest {
             method: Method::Get,

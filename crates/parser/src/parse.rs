@@ -201,6 +201,8 @@ fn classify_section(section: &[&str], item: &mut Item) -> bool {
             item.fractured = true;
         } else if STANDALONE_FLAGS.contains(&t) {
             item.flags.push(t.to_string());
+        } else if item.rarity == Rarity::Gem && t.split(", ").any(|tag| tag == "Lineage") {
+            item.flags.push("Lineage".to_string());
         } else if let Some((key, value)) = t.split_once(": ") {
             item.properties.push(Property {
                 name: key.to_string(),

@@ -254,6 +254,12 @@ pub struct ResultEntry {
     pub item: serde_json::Value,
 }
 
+impl ResultEntry {
+    pub fn icon(&self) -> Option<String> {
+        self.item.get("icon")?.as_str().map(str::to_string)
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Listing {
     #[serde(default)]

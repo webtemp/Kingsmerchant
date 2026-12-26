@@ -1,0 +1,38 @@
+Item Class: Two Hand Swords
+Rarity: Rare
+Gale Gutter
+Greatsword
+--------
+Quality: +20% (augmented)
+Physical Damage: 162-381 (augmented)
+Elemental Damage: 53-82 (fire), 2-74 (lightning)
+Critical Hit Chance: 7.50%
+Attacks per Second: 1.00
+--------
+Requires: Level 73, 171 (augmented) Str, 62 (augmented) Dex
+--------
+Item Level: 81
+--------
+{ Implicit Modifier — Attack }
+25% increased Melee Strike Range with this weapon
+--------
+Grants Skill: Level 18 Blood Pool
+--------
+{ Fractured Prefix Modifier "Sparking" (Tier: 6) — Damage, Elemental, Lightning, Attack }
+Adds 2(1-4) to 74(73-81) Lightning Damage
+{ Fractured Prefix Modifier "Incinerating" (Tier: 4) — Damage, Elemental, Fire, Attack }
+Adds 53(51-64) to 82(77-98) Fire Damage
+{ Prefix Modifier "Emperor's" (Tier: 2) — Damage, Physical, Attack }
+67(65-74)% increased Physical Damage
++174(150-174) to Accuracy Rating
+{ Fractured Suffix Modifier "of the Vampire" (Tier: 1) — Life, Physical, Attack }
+Leeches 9.05(9-9.9)% of Physical Damage as Life
+{ Fractured Suffix Modifier "of Blood" (Tier: 1) }
+Your Sand Disks are Vampiric — Unscalable Value
+Trigger Blood Pool when your Sand Disks expire — Unscalable Value
+{ Crafted Suffix Modifier "of the Essence" (Tier: 1) — Attack }
++3 to Level of all Attack Skills
+--------
+Fractured Item
+--------
+Note: ~b/o 2 chaos

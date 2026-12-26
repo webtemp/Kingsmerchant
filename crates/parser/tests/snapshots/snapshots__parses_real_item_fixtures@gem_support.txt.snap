@@ -1,6 +1,5 @@
 ---
 source: crates/parser/tests/snapshots.rs
-assertion_line: 11
 expression: item
 input_file: crates/parser/tests/items/gem_support.txt
 ---
@@ -38,6 +37,8 @@ Item {
     mirrored: false,
     unidentified: false,
     fractured: false,
-    flags: [],
+    flags: [
+        "Lineage",
+    ],
     basic_format: false,
 }

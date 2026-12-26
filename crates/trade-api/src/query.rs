@@ -427,7 +427,7 @@ fn rarity_option(rarity: &Rarity) -> Option<&'static str> {
 }
 
 /// Derive the exact-match `(name, type)` pair for the query.
-fn name_and_type(item: &Item, items: &ItemDefinitions) -> (Option<String>, Option<String>) {
+pub fn name_and_type(item: &Item, items: &ItemDefinitions) -> (Option<String>, Option<String>) {
     // Resolve a possible display-tier prefix ("Exceptional Crude Bow") to a base.
     let resolved_base = || {
         item.base_type

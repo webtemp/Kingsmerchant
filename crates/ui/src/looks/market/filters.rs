@@ -409,7 +409,11 @@ fn stat_row(ui: &mut Ui, index: usize, f: &mut StatFilterRow, origin: &ModOrigin
 
     let p = ui.painter();
     let tag = origin.rank.as_deref().unwrap_or_default();
-    let tag = if f.is_implicit { "Imp" } else { tag };
+    let tag = match f.is_implicit {
+        true => "Imp",
+        false if f.id.starts_with("skill.") => "Gem",
+        false => tag,
+    };
     let tag_color = if f.is_implicit { TAN } else { rank_color(tag) };
     write(
         p,

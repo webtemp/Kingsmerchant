@@ -48,6 +48,7 @@ pub(crate) enum Msg {
     /// poe2scout economy price; `Ok(None)` = unknown → fall back to the exchange.
     Scout(Box<Result<Option<ScoutPrice>, String>>),
     Rates(String, Option<trade_api::Rates>),
+    Icons(trade_api::icons::ItemIcons),
     Teleport(Result<(), String>),
     SessionChecked(SessionStatus),
     ClipboardRead(Result<Option<String>, String>),

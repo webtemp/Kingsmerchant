@@ -118,6 +118,7 @@ pub struct QuickModeApp {
     view: View,
     item: Option<Item>,
     icon_url: Option<String>,
+    icons: trade_api::icons::ItemIcons,
     filters: Vec<StatFilterRow>,
     /// Explicit mods with no GGG trade filter, shown read-only.
     unfilterable_mods: Vec<String>,
@@ -229,6 +230,7 @@ impl QuickModeApp {
             view: View::Item,
             item: None,
             icon_url: None,
+            icons: trade_api::icons::ItemIcons::default(),
             filters: Vec::new(),
             unfilterable_mods: Vec::new(),
             equipment: Vec::new(),
@@ -548,6 +550,20 @@ impl QuickModeApp {
         }
     }
 
+    fn load_icons(&self) -> anyhow::Result<()> {
+        let transport = ReqwestTransport::new(USER_AGENT)?;
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            let dir = Config::definitions_cache_dir();
+            let site = trade_api::icons::DEFAULT_BASE_URL;
+            match trade_api::icons::fetch_icons_cached(&transport, site, &dir).await {
+                Ok(icons) => drop(tx.send((0, Msg::Icons(icons)))),
+                Err(e) => tracing::warn!(error = %e, "could not load the item icons"),
+            }
+        });
+        Ok(())
+    }
+
     /// Push the current Cloudflare-bypass config into the shared transport state
     /// so a Settings change (toggle / cf_clearance) takes effect immediately.
     pub(crate) fn push_impersonate_settings(&self) {
@@ -653,16 +669,13 @@ impl QuickModeApp {
                     }
                     self.phase = match *result {
                         Ok(pc) => {
-                            self.icon_url = pc
-                                .listings
-                                .first()
-                                .and_then(|e| e.item.get("icon"))
-                                .and_then(|v| v.as_str())
-                                .map(str::to_string);
+                            let first = pc.listings.first();
+                            self.offer_icon(ctx, first.and_then(trade_api::ResultEntry::icon));
                             let keep: Vec<&str> = pc
                                 .listings
                                 .iter()
                                 .filter_map(|e| e.item.get("icon").and_then(|v| v.as_str()))
+                                .chain(self.icon_url.as_deref())
                                 .collect();
                             looks::retain_icons(ctx, &keep);
                             Phase::Done(pc)
@@ -690,24 +703,22 @@ impl QuickModeApp {
                     }
                     self.scout_phase = match *result {
                         Ok(Some(price)) => {
-                            if price.icon_url.is_some() {
-                                self.icon_url.clone_from(&price.icon_url);
-                            }
-                            let keep: Vec<&str> = price.icon_url.as_deref().into_iter().collect();
+                            self.offer_icon(ctx, price.icon_url.clone());
+                            let keep: Vec<&str> = self.icon_url.as_deref().into_iter().collect();
                             looks::retain_icons(ctx, &keep);
                             ScoutPhase::Done(price)
                         }
                         // No poe2scout data → fall back to the official exchange.
                         Ok(None) => {
-                            tracing::info!("poe2scout had no data; falling back to exchange");
+                            tracing::info!("poe2scout had no data; falling back");
                             looks::retain_icons(ctx, &[]);
-                            self.spawn_exchange_query(ctx);
+                            self.price_without_scout(ctx);
                             ScoutPhase::NotFound
                         }
                         Err(e) => {
-                            tracing::warn!(error = %e, "poe2scout price failed; falling back to exchange");
+                            tracing::warn!(error = %e, "poe2scout price failed; falling back");
                             looks::retain_icons(ctx, &[]);
-                            self.spawn_exchange_query(ctx);
+                            self.price_without_scout(ctx);
                             ScoutPhase::Failed(e)
                         }
                     };
@@ -731,6 +742,11 @@ impl QuickModeApp {
                             rates,
                         });
                     }
+                }
+                Msg::Icons(icons) => {
+                    self.icons = icons;
+                    let url = self.item.as_ref().and_then(|item| self.named_icon(item));
+                    self.offer_icon(ctx, url);
                 }
                 Msg::Teleport(result) => {
                     // The popup was already hidden on click. Surface a failure by
@@ -1026,6 +1042,7 @@ pub fn build_app(
         impersonate_settings,
     );
     app.config_file = config_file;
+    app.load_icons()?;
     Ok(app)
 }
 
