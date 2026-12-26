@@ -59,6 +59,24 @@ pub fn copy_item_under_cursor() -> anyhow::Result<()> {
     anyhow::bail!("platform-windows: copy_item_under_cursor not yet implemented")
 }
 
+pub struct ItemCopy {
+    _private: (),
+}
+
+pub fn begin_item_copy() -> ItemCopy {
+    ItemCopy { _private: () }
+}
+
+impl ItemCopy {
+    pub fn wait_for_chat(&self) {}
+
+    pub fn chat_waiting(&self) -> bool {
+        false
+    }
+
+    pub fn finish(self) {}
+}
+
 /// Pre-warm the injection path so the first synthetic keypress isn't slow.
 /// No-op on Windows (`SendInput` has no device-open cost); kept for API parity.
 pub fn warm_up_injection() {}

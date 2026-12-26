@@ -1,6 +1,6 @@
 [package]
 name = "platform-windows"
-version = "0.1.0"
+version = "0.1.1"
 description = "Windows platform glue for kingsmerchant: hotkeys, clipboard, input injection, tray, window focus."
 edition.workspace = true
 license.workspace = true
