@@ -1,0 +1,92 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  # Builds the package without publishing it.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Arch package
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install git
+        run: pacman -Syu --noconfirm --needed git
+
+      - uses: actions/checkout@v4
+
+      - name: Check that the tag matches the package version
+        if: github.ref_type == 'tag'
+        run: |
+          source packaging/arch/PKGBUILD
+          if [ "$GITHUB_REF_NAME" != "v$pkgver" ]; then
+            echo "::error::tag $GITHUB_REF_NAME, but PKGBUILD says $pkgver"
+            exit 1
+          fi
+
+      - name: Build
+        run: |
+          git config --global --add safe.directory "$PWD"
+          source packaging/arch/PKGBUILD
+          pacman -S --noconfirm --needed "${depends[@]}" "${makedepends[@]}"
+          useradd --create-home builder
+          install -d -o builder /build
+          install -m644 -o builder packaging/arch/{PKGBUILD,kingsmerchant.install} /build
+          # makepkg uses this archive of the commit instead of downloading the tag.
+          git archive --prefix="$_reponame-$pkgver/" -o "/build/$pkgname-$pkgver.tar.gz" HEAD
+          cd /build
+          runuser -u builder -- makepkg --skipchecksums
+          mkdir "$GITHUB_WORKSPACE/dist"
+          cp ./*.pkg.tar.zst "$GITHUB_WORKSPACE/dist"
+          cd "$GITHUB_WORKSPACE/dist"
+          sha256sum -- * > SHA256SUMS
+
+      - name: Try installing it
+        run: |
+          pacman -U --noconfirm dist/*.pkg.tar.zst
+          ! ldd /usr/bin/kingsmerchant | grep "not found"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch-package
+          path: dist
+          if-no-files-found: error
+
+  publish:
+    name: GitHub release
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: arch-package
+          path: dist
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          package=$(cd dist && ls ./*.pkg.tar.zst)
+          url="https://github.com/$GH_REPO/releases/download/$TAG/${package#./}"
+          {
+            echo "Install or update on Arch, CachyOS, EndeavourOS and other Arch-based systems:"
+            echo
+            echo '```sh'
+            echo "sudo pacman -U $url"
+            echo '```'
+          } > notes.md
+          gh release create "$TAG" dist/* --verify-tag --title "$TAG" \
+            --notes-file notes.md --generate-notes
