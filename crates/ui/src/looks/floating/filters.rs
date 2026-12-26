@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use egui::{pos2, vec2, Align, Color32, Id, Rect, Stroke, Ui};
 use egui_phosphor::regular as ph;
 
@@ -110,10 +108,8 @@ impl Screens<'_> {
     }
 
     fn mark_changed(&mut self, changed: bool) {
-        // Any edit (re)starts the debounce timer; the popup body fires the re-query.
         if changed {
-            self.app.filter_dirty = true;
-            self.app.filter_changed_at = Instant::now();
+            self.app.filters_edited();
         }
     }
 

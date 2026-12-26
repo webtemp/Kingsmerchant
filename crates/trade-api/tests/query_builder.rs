@@ -293,6 +293,29 @@ fn detailed_query_attaches_price_range_filter() {
 }
 
 #[test]
+fn a_price_currency_filters_without_a_range() {
+    let price = PriceFilter {
+        currency: Some("divine".to_string()),
+        ..Default::default()
+    };
+    let filters = DetailedFilters {
+        price,
+        ..Default::default()
+    };
+    let req = build_detailed_query(&parse_item(RARE_RING).unwrap(), &items(), &filters);
+    let price = req
+        .query
+        .filters
+        .trade_filters
+        .unwrap()
+        .filters
+        .price
+        .unwrap();
+    assert_eq!(price.option.as_deref(), Some("divine"));
+    assert!(price.min.is_none() && price.max.is_none());
+}
+
+#[test]
 fn detailed_query_with_nothing_active_is_a_bare_base_search() {
     let item = parse_item(RARE_RING).unwrap();
     let req = build_detailed_query(&item, &items(), &DetailedFilters::default());

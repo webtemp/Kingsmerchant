@@ -1,7 +1,5 @@
 //! The two filter copies: the item's own lines, and everything else a search can ask for.
 
-use std::time::Instant;
-
 use egui::{pos2, vec2, Align, Color32, Id, Rect, Sense, Ui};
 use parser::ModSource;
 use trade_api::{is_elemental_resistance, MiscState, ResistanceMode};
@@ -413,8 +411,7 @@ impl Screens<'_> {
 
     fn touch(&mut self, changed: bool) {
         if changed {
-            self.app.filter_dirty = true;
-            self.app.filter_changed_at = Instant::now();
+            self.app.filters_edited();
         }
     }
 }

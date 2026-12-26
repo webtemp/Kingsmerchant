@@ -173,7 +173,7 @@ pub struct PriceRange {
 
 impl PriceRange {
     pub fn new(min: Option<f64>, max: Option<f64>, option: Option<String>) -> Option<Self> {
-        if min.is_none() && max.is_none() {
+        if min.is_none() && max.is_none() && option.is_none() {
             return None;
         }
         Some(PriceRange {

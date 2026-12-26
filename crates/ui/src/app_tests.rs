@@ -332,3 +332,122 @@ fn changes_made_while_the_config_was_broken_survive_the_fix() {
     assert_eq!(app.settings_note.as_deref(), Some(CARRIED_NOTE));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn typing_a_bound_switches_its_filter_on_and_clearing_it_off() {
+    let mut site = Site::new().checked(Duration::ZERO);
+    site.price_a_ring();
+    let app = &mut site.app;
+    app.equipment.push(EquipmentRow {
+        key: "ev".to_string(),
+        label: "Evasion Rating".to_string(),
+        enabled: false,
+        min: String::new(),
+        max: String::new(),
+    });
+    app.remember_filter_texts();
+
+    app.quality_filter.min = "2".to_string();
+    app.equipment[0].max = "90".to_string();
+    app.filters_edited();
+    assert!(app.quality_filter.enabled && app.equipment[0].enabled);
+    assert!(!app.ilvl_filter.enabled, "nobody touched the item level");
+    assert!(app.filter_dirty);
+
+    app.quality_filter.enabled = false;
+    app.filters_edited();
+    assert!(
+        !app.quality_filter.enabled,
+        "a tick is the user's to remove"
+    );
+
+    app.quality_filter.min = "20".to_string();
+    app.equipment[0].max.clear();
+    app.filters_edited();
+    assert!(app.quality_filter.enabled && !app.equipment[0].enabled);
+}
+
+#[test]
+fn only_a_different_search_is_run_again() {
+    let mut site = Site::new().checked(Duration::ZERO);
+    site.price_a_ring();
+    let app = &mut site.app;
+
+    app.filters_edited();
+    assert!(!app.filter_dirty, "nothing changed");
+    app.quality_filter.enabled = true;
+    app.filters_edited();
+    assert!(!app.filter_dirty, "a tick without a number filters nothing");
+    app.quality_filter.min = "20".to_string();
+    app.filters_edited();
+    assert!(app.filter_dirty);
+    app.quality_filter.min.clear();
+    app.filters_edited();
+    assert!(!app.filter_dirty, "back to what was searched");
+    app.price_filter.currency = "divine".to_string();
+    app.filters_edited();
+    assert!(app.filter_dirty);
+
+    app.rerun_query(&site.ctx);
+    site.settle();
+    site.app.filters_edited();
+    assert!(!site.app.filter_dirty, "already searched for");
+}
+
+#[test]
+fn bounds_stay_within_what_the_game_has() {
+    let mut site = Site::new().checked(Duration::ZERO);
+    site.price_a_ring();
+    let app = &mut site.app;
+    app.equipment = ["rune_sockets", "block", "ar"]
+        .map(|key| EquipmentRow {
+            key: key.to_string(),
+            label: key.to_string(),
+            enabled: false,
+            min: String::new(),
+            max: String::new(),
+        })
+        .into();
+    app.filters.push(crate::model::StatFilterRow {
+        id: "explicit.stat_1".to_string(),
+        label: String::new(),
+        enabled: false,
+        min: String::new(),
+        max: String::new(),
+        is_implicit: false,
+        origin: crate::model::ModOrigin::default(),
+        values: Vec::new(),
+        mods: Vec::new(),
+    });
+    app.remember_filter_texts();
+    let mut kept = |typed: &str| {
+        let typed = || typed.to_string();
+        app.ilvl_filter.min = typed();
+        app.quality_filter.min = typed();
+        app.waystone_filter.min = typed();
+        app.price_filter.max = typed();
+        app.filters[0].min = typed();
+        for e in &mut app.equipment {
+            e.max = typed();
+        }
+        app.filters_edited();
+        [
+            &app.ilvl_filter.min,
+            &app.quality_filter.min,
+            &app.waystone_filter.min,
+            &app.equipment[0].max,
+            &app.equipment[1].max,
+            &app.equipment[2].max,
+            &app.price_filter.max,
+            &app.filters[0].min,
+        ]
+        .map(String::clone)
+    };
+    assert_eq!(kept("0"), ["0"; 8]);
+    let most = ["100", "30", "16", "6", "100", "999", "999", "999"];
+    assert_eq!(kept("999"), most);
+    assert_eq!(kept("-5"), ["5", "5", "5", "5", "5", "5", "5", "-5"]);
+    let decimal = kept("1,5x");
+    assert_eq!(decimal[5..], ["1.5"; 3]);
+    assert_eq!(kept("abc"), [""; 8]);
+}

@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use egui::{pos2, vec2, Align, Color32, CursorIcon, Id, Rect, Sense, Ui};
 use egui_phosphor::regular as ph;
 use parser::ModSource;
@@ -91,8 +89,7 @@ impl Screens<'_> {
             self.filter_drawer(ui, &mut edits);
         }
         if edits.changed {
-            self.app.filter_dirty = true;
-            self.app.filter_changed_at = Instant::now();
+            self.app.filters_edited();
         }
         edits.search
     }

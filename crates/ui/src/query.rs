@@ -6,7 +6,9 @@ use std::time::Instant;
 
 use parser::{Item, Modifier, Rarity};
 use tokio::task::AbortHandle;
-use trade_api::{DetailedFilters, LocalContext, MappedStat, MiscSelection, StatDefinitions};
+use trade_api::{
+    DetailedFilters, EquipmentSelection, LocalContext, MappedStat, MiscSelection, StatDefinitions,
+};
 
 use crate::model::{
     build_equipment_rows, capitalised, fmt_amount, item_hash, open_affix_slots, parse_status,
@@ -40,6 +42,33 @@ fn tablet_uses_remaining(item: &Item) -> Option<u32> {
                 .or_else(|| line.strip_suffix(" use remaining"))?;
             n.trim().parse::<u32>().ok()
         })
+}
+
+const MAX_ITEM_LEVEL: u32 = 100;
+const MAX_QUALITY: u32 = 30;
+const MAX_WAYSTONE_TIER: u32 = 16;
+const MAX_SOCKETS: u32 = 6;
+
+fn tidy_whole(text: &mut String, most: u32) {
+    text.retain(|c| c.is_ascii_digit());
+    if !text.is_empty() && text.parse::<u32>().map_or(true, |n| n > most) {
+        *text = most.to_string();
+    }
+}
+
+fn tidy_number(text: &mut String, signed: bool) {
+    let mut tidy = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '0'..='9' => tidy.push(c),
+            '.' | ',' if !tidy.contains('.') => tidy.push('.'),
+            '-' if signed && tidy.is_empty() => tidy.push('-'),
+            _ => {}
+        }
+    }
+    if *text != tidy {
+        *text = tidy;
+    }
 }
 
 impl QuickModeApp {
@@ -120,7 +149,7 @@ impl QuickModeApp {
         self.unfilterable_mods = self.client.stats().unmapped_explicit_lines(&item);
         self.equipment = build_equipment_rows(&item, self.config.filter_min_percent, exceptional);
         // Quality: on when above the normal 20% cap (bonus quality).
-        let quality = item.quality.unwrap_or(0);
+        let quality = item.quality.unwrap_or(0).min(MAX_QUALITY as i32);
         self.quality_filter = MinFilter::new(quality > 20, (quality > 0).then_some(quality as u32));
         // Item level: default-on only for Normal items (crafting bases).
         let ilvl_on = item.rarity == Rarity::Normal && item.item_level.is_some();
@@ -432,6 +461,75 @@ impl QuickModeApp {
         }
     }
 
+    /// Typing a bound switches its filter on and clearing it switches it off. Only a change to
+    /// what is searched for starts the countdown to a new search.
+    pub(crate) fn filters_edited(&mut self) {
+        self.tidy_bounds();
+        let before = std::mem::take(&mut self.filter_texts);
+        let bounds = self.filter_bounds();
+        for ((enabled, text), before) in bounds.into_iter().zip(&before) {
+            if text != *before {
+                *enabled = text.iter().any(|t| !t.trim().is_empty());
+            }
+        }
+        self.remember_filter_texts();
+        self.filter_dirty = self.applied_filters() != self.searched;
+        self.filter_changed_at = Instant::now();
+    }
+
+    fn tidy_bounds(&mut self) {
+        for f in &mut self.filters {
+            tidy_number(&mut f.min, true);
+            tidy_number(&mut f.max, true);
+        }
+        for e in &mut self.equipment {
+            let most = match e.key.as_str() {
+                "rune_sockets" => Some(MAX_SOCKETS),
+                "block" => Some(100),
+                _ => None,
+            };
+            for text in [&mut e.min, &mut e.max] {
+                match most {
+                    Some(most) => tidy_whole(text, most),
+                    None => tidy_number(text, false),
+                }
+            }
+        }
+        tidy_number(&mut self.price_filter.min, false);
+        tidy_number(&mut self.price_filter.max, false);
+        tidy_whole(&mut self.ilvl_filter.min, MAX_ITEM_LEVEL);
+        tidy_whole(&mut self.quality_filter.min, MAX_QUALITY);
+        tidy_whole(&mut self.waystone_filter.min, MAX_WAYSTONE_TIER);
+    }
+
+    fn filter_bounds(&mut self) -> Vec<(&mut bool, [String; 2])> {
+        let stats = self.filters.iter_mut();
+        let stats = stats.map(|f| (&mut f.enabled, [f.min.clone(), f.max.clone()]));
+        let equipment = self.equipment.iter_mut();
+        let equipment = equipment.map(|e| (&mut e.enabled, [e.min.clone(), e.max.clone()]));
+        let single = [
+            &mut self.ilvl_filter,
+            &mut self.quality_filter,
+            &mut self.waystone_filter,
+        ];
+        let single = single.map(|f| (&mut f.enabled, [f.min.clone(), String::new()]));
+        stats.chain(equipment).chain(single).collect()
+    }
+
+    pub(crate) fn remember_filter_texts(&mut self) {
+        let texts = self.filter_bounds().into_iter().map(|(_, text)| text);
+        self.filter_texts = texts.collect();
+    }
+
+    /// The filters that narrow the search, without those that are off or empty.
+    fn applied_filters(&self) -> DetailedFilters {
+        let mut filters = self.detailed_filters();
+        filters.stats.retain(|s| s.enabled);
+        let bounded = |e: &EquipmentSelection| e.min.is_some() || e.max.is_some();
+        filters.equipment.retain(|e| e.enabled && bounded(e));
+        filters
+    }
+
     /// Spawn the background search/fetch for `item` using the current filters.
     fn spawn_query(&mut self, ctx: &egui::Context, item: Item) {
         tracing::info!(
@@ -442,6 +540,8 @@ impl QuickModeApp {
                 .unwrap_or("?"),
             "search"
         );
+        self.searched = self.applied_filters();
+        self.remember_filter_texts();
         self.phase = Phase::Loading;
         self.results_anonymous = self.session_anonymity();
         self.check_covers_results = true;

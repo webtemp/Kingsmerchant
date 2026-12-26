@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use egui::{pos2, vec2, Align2, Color32, CursorIcon, Rect, Sense, Ui};
 use trade_api::{is_elemental_resistance, MiscState, ResistanceMode};
 
@@ -147,10 +145,8 @@ impl Screens<'_> {
         changed |= self.misc_filters(ui);
         ui.add_space(10.0);
 
-        // Any edit (re)starts the debounce timer; the caller fires the re-query.
         if changed {
-            self.app.filter_dirty = true;
-            self.app.filter_changed_at = Instant::now();
+            self.app.filters_edited();
         }
         self.apply_row(ui)
     }

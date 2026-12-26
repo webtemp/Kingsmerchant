@@ -1,7 +1,5 @@
 //! The filter tabs (modifiers, properties, miscellaneous) and the search row.
 
-use std::time::Instant;
-
 use egui::{pos2, vec2, Align2, Color32, Id, Rect, Sense, Ui};
 use egui_phosphor::fill as ph;
 
@@ -94,7 +92,11 @@ impl Screens<'_> {
         let price = &self.app.price_filter;
         let props = mins.iter().filter(|f| f.value().is_some()).count()
             + self.app.equipment.iter().filter(|e| e.enabled).count()
-            + usize::from(!price.min.is_empty() || !price.max.is_empty());
+            + usize::from(
+                [&price.min, &price.max, &price.currency]
+                    .iter()
+                    .any(|t| !t.is_empty()),
+            );
         let misc = self.app.misc.iter().filter(|m| m.state != MiscState::Any);
         (props, misc.count())
     }
@@ -121,8 +123,7 @@ impl Screens<'_> {
         self.app.looks.market.filter_body_h = self.app.looks.market.filter_body_h.max(used);
         ui.add_space(self.app.looks.market.filter_body_h - used);
         if changed {
-            self.app.filter_dirty = true;
-            self.app.filter_changed_at = Instant::now();
+            self.app.filters_edited();
         }
     }
 

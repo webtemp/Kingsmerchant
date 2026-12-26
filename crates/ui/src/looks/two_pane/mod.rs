@@ -591,8 +591,7 @@ impl Screens<'_> {
 
     fn filters_edited(&mut self, changed: bool) {
         if changed {
-            self.app.filter_dirty = true;
-            self.app.filter_changed_at = Instant::now();
+            self.app.filters_edited();
         }
     }
 

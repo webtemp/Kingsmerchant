@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::time::Instant;
 
 use egui::text::{CCursor, CCursorRange};
 use egui::{pos2, vec2, Align2, Color32, CursorIcon, Galley, Id, Rect, Sense, Stroke, Ui};
@@ -164,8 +163,7 @@ impl Screens<'_> {
 
     pub(super) fn mark_changed(&mut self, changed: bool) {
         if changed {
-            self.app.filter_dirty = true;
-            self.app.filter_changed_at = Instant::now();
+            self.app.filters_edited();
         }
     }
 

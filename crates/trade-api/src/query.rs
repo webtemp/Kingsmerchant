@@ -223,7 +223,7 @@ pub struct MiscSelection {
 }
 
 /// Everything the user can tune in detailed mode.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct DetailedFilters {
     pub status: ListingStatus,
     pub stats: Vec<StatSelection>,

@@ -135,6 +135,9 @@ pub struct QuickModeApp {
     picking_look: bool,
     resistance_mode: trade_api::ResistanceMode,
     filter_dirty: bool,
+    /// What the search on screen was asked for, and the filter fields' text back then.
+    searched: trade_api::DetailedFilters,
+    filter_texts: Vec<[String; 2]>,
     filter_changed_at: Instant,
     estimate: Option<PriceEstimate>,
     estimate_loading: bool,
@@ -251,6 +254,8 @@ impl QuickModeApp {
             picking_look: false,
             resistance_mode: trade_api::ResistanceMode::default(),
             filter_dirty: false,
+            searched: trade_api::DetailedFilters::default(),
+            filter_texts: Vec::new(),
             filter_changed_at: Instant::now(),
             estimate: None,
             estimate_loading: false,
