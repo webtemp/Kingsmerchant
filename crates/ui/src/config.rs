@@ -230,6 +230,56 @@ impl Config {
         }
     }
 
+    fn colours(&self, look: Look) -> ThemeConfig {
+        if look == self.look {
+            return self.theme.clone();
+        }
+        self.look_themes.get(look.id()).cloned().unwrap_or_default()
+    }
+
+    fn set_colours(&mut self, look: Look, colours: ThemeConfig) {
+        if look == self.look {
+            self.theme = colours;
+        } else {
+            self.look_themes.insert(look.id().to_string(), colours);
+        }
+    }
+
+    // Three-way: takes what changed from `base` to `ours`, except where this file changed it too.
+    fn carry_changes(&mut self, base: &Synced, ours: &Config) -> anyhow::Result<bool> {
+        let fields = |c: &Config| -> anyhow::Result<serde_json::Map<_, _>> {
+            Ok(serde_json::from_value(serde_json::to_value(c)?)?)
+        };
+        let (was, now, mut file) = (fields(&base.config)?, fields(ours)?, fields(self)?);
+        let mut carried = false;
+        for (key, value) in now {
+            let themed = ["look", "theme", "theme_look", "look_themes"].contains(&key.as_str());
+            let edited = base.on_disk && file.get(&key) != was.get(&key);
+            if !themed && !edited && was.get(&key) != Some(&value) {
+                carried |= file.insert(key, value.clone()).as_ref() != Some(&value);
+            }
+        }
+        let mut merged: Config = serde_json::from_value(file.into())?;
+        for look in Look::ALL {
+            let (was, now, file) = (
+                base.config.colours(look),
+                ours.colours(look),
+                merged.colours(look),
+            );
+            if now != was && now != file && !(base.on_disk && file != was) {
+                merged.set_colours(look, now);
+                carried = true;
+            }
+        }
+        let (was, file) = (base.config.look, merged.look);
+        if ours.look != was && ours.look != file && !(base.on_disk && file != was) {
+            merged.set_look(ours.look);
+            carried = true;
+        }
+        *self = merged;
+        Ok(carried)
+    }
+
     pub fn load_no_write() -> Self {
         let path = Self::path();
         Self::read_from(&path)
@@ -358,10 +408,18 @@ impl EnvOverrides {
     }
 }
 
+// The effective config that `config.json` last agreed with, or the defaults standing in for it.
+#[derive(Debug)]
+struct Synced {
+    config: Config,
+    on_disk: bool,
+}
+
 #[derive(Debug)]
 pub(crate) struct ConfigFile {
     path: PathBuf,
     invalid: Option<String>,
+    synced: Option<Synced>,
     overrides: EnvOverrides,
     disk_league: String,
     disk_realm: Option<String>,
@@ -372,6 +430,7 @@ impl ConfigFile {
         ConfigFile {
             path,
             invalid: None,
+            synced: None,
             overrides: EnvOverrides::default(),
             disk_league: String::new(),
             disk_realm: None,
@@ -427,6 +486,28 @@ impl ConfigFile {
         self.invalid = error;
     }
 
+    pub(crate) fn mark_synced(&mut self, config: &Config) {
+        let config = self.on_disk(config);
+        self.synced = Some(Synced {
+            config,
+            on_disk: self.invalid.is_none(),
+        });
+    }
+
+    // Returns whether `new` took over in-app changes that the broken file kept from being saved.
+    pub(crate) fn reloaded(&mut self, ours: &Config, new: &mut Config) -> bool {
+        let blocked = self.invalid.take().is_some();
+        self.apply_overrides(new);
+        let base = self.synced.take().filter(|_| blocked);
+        self.mark_synced(new);
+        base.is_some_and(|base| {
+            new.carry_changes(&base, ours).unwrap_or_else(|e| {
+                tracing::error!(error = %e, "could not carry unsaved settings over");
+                false
+            })
+        })
+    }
+
     pub(crate) fn save_implicit(&mut self, config: &Config) -> anyhow::Result<bool> {
         let disk = self.on_disk(config);
         if self.invalid.is_some() {
@@ -440,12 +521,14 @@ impl ConfigFile {
             return Ok(false);
         }
         disk.save_to(&self.path)?;
+        self.mark_synced(config);
         Ok(true)
     }
 
     pub(crate) fn save_explicit(&mut self, config: &Config) -> anyhow::Result<Option<PathBuf>> {
         let backup = self.on_disk(config).save_to(&self.path)?;
         self.invalid = None;
+        self.mark_synced(config);
         Ok(backup)
     }
 }
@@ -888,5 +971,95 @@ mod tests {
         assert_eq!(cfg.theme, gold("#445566"));
         assert_eq!(cfg.theme_look, "dial");
         assert_eq!(cfg.look_themes.get("market"), Some(&gold("#112233")));
+    }
+
+    fn broken_with(synced: &Config, on_disk: bool) -> ConfigFile {
+        let mut file = ConfigFile::new(PathBuf::from("/nonexistent/config.json"));
+        if !on_disk {
+            file.set_invalid(Some("broken at startup".to_string()));
+        }
+        file.mark_synced(synced);
+        file.set_invalid(Some("broken".to_string()));
+        file
+    }
+
+    #[test]
+    fn a_fixed_file_keeps_its_values_and_takes_the_blocked_changes() {
+        let mut ours = Config::default();
+        let mut file = broken_with(&ours, false);
+        ours.league = "Picked".to_string();
+        ours.league_pinned = true;
+        let mut new = parsed(
+            r#"{"league":"Old","league_pinned":true,"hotkey_quick":"F9","poesessid":"abc"}"#,
+        );
+        assert!(file.reloaded(&ours, &mut new));
+        assert_eq!(new.league, "Picked");
+        assert_eq!(new.hotkey_quick, "F9");
+        assert_eq!(new.poesessid.as_deref(), Some("abc"));
+        assert!(file.invalid().is_none());
+    }
+
+    #[test]
+    fn a_hand_edit_beats_a_blocked_change_to_the_same_setting() {
+        let mut ours = Config::default();
+        let mut file = broken_with(&ours, true);
+        ours.hotkey_quick = "F8".to_string();
+        ours.fixed_x = 777;
+        let mut new = parsed(r#"{"hotkey_quick":"F9"}"#);
+        assert!(file.reloaded(&ours, &mut new));
+        assert_eq!(new.hotkey_quick, "F9");
+        assert_eq!(new.fixed_x, 777);
+    }
+
+    #[test]
+    fn a_blocked_league_pick_beats_the_env_override() {
+        let mut file = ConfigFile::new(PathBuf::from("/nonexistent/config.json")).with_overrides(
+            EnvOverrides {
+                league: Some("Env".to_string()),
+                realm: None,
+            },
+        );
+        let mut ours = parsed(r#"{"league":"Old"}"#);
+        file.apply_overrides(&mut ours);
+        file.mark_synced(&ours);
+        file.set_invalid(Some("broken".to_string()));
+
+        let mut untouched = parsed(r#"{"league":"Old"}"#);
+        ours.league = "Picked".to_string();
+        assert!(!file.save_implicit(&ours).unwrap());
+        assert!(file.reloaded(&ours, &mut untouched));
+        assert_eq!(untouched.league, "Picked");
+    }
+
+    #[test]
+    fn a_reload_with_nothing_blocked_is_taken_as_it_is() {
+        let mut ours = Config::default();
+        let mut file = broken_with(&ours, true);
+        let mut new = parsed(r#"{"hotkey_quick":"F9"}"#);
+        assert!(!file.reloaded(&ours, &mut new));
+        assert_eq!(new.hotkey_quick, "F9");
+
+        ours.fixed_x = 777;
+        assert!(!file.reloaded(&ours, &mut new), "the file was not broken");
+        assert_eq!(new.fixed_x, Config::default().fixed_x);
+    }
+
+    #[test]
+    fn a_blocked_look_change_leaves_every_look_its_own_colours() {
+        let mut ours = Config::default();
+        let mut file = broken_with(&ours, false);
+        ours.set_look(Look::Strip);
+        ours.theme = gold("#445566");
+        let mut new = parsed(
+            r##"{"theme":{"accent_gold":"#112233"},
+                "look_themes":{"dial":{"accent_gold":"#778899"}}}"##,
+        );
+        assert!(file.reloaded(&ours, &mut new));
+        assert_eq!(new.look, Look::Strip);
+        assert_eq!(new.theme, gold("#445566"));
+        new.set_look(Look::Market);
+        assert_eq!(new.theme, gold("#112233"));
+        new.set_look(Look::Dial);
+        assert_eq!(new.theme, gold("#778899"));
     }
 }

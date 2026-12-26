@@ -7,6 +7,9 @@ mod model;
 mod query;
 mod watchers;
 
+#[cfg(test)]
+mod app_tests;
+
 pub use looks::{Look, Surface, SurfaceFrame};
 pub use watchers::{spawn_config_watcher, spawn_hotkey_watcher, HotkeyHandle};
 
@@ -48,6 +51,10 @@ pub(crate) const FILTER_DEBOUNCE: Duration = Duration::from_secs(4);
 
 /// Quiet period after the last POESESSID edit before the live validation fires.
 pub(crate) const POESESSID_DEBOUNCE: Duration = Duration::from_millis(700);
+
+const SESSION_REVALIDATE: Duration = Duration::from_mins(10);
+/// Results are only vouched for by a session check younger than this.
+const SESSION_FRESH: Duration = Duration::from_mins(1);
 
 /// Saved popup positions are the top-left corner of a popup this wide.
 const FIXED_POS_WIDTH: i32 = 600;
@@ -182,6 +189,10 @@ pub struct QuickModeApp {
     /// When the session was last validated against the server; drives the
     /// automatic startup + periodic re-check so an expired cookie is noticed.
     last_session_check: Option<Instant>,
+    /// The running session check overlaps the loaded results' search, so its verdict covers them.
+    check_covers_results: bool,
+    /// `session_gen` when the running search took its cookie.
+    search_session_gen: u64,
     /// Whether the loaded item prices via per-item search or the bulk exchange.
     mode: PriceMode,
     scout_phase: ScoutPhase,
@@ -277,6 +288,8 @@ impl QuickModeApp {
             next_wake: None,
             results_anonymous: None,
             last_session_check: None,
+            check_covers_results: false,
+            search_session_gen: 0,
             mode: PriceMode::Item,
             scout_phase: ScoutPhase::Idle,
             exchange_phase: ExchangePhase::Idle,
@@ -388,8 +401,11 @@ impl QuickModeApp {
 
     fn read_clipboard(&mut self, ctx: &egui::Context) {
         let (tx, ctx, gen) = (self.tx.clone(), ctx.clone(), self.query_gen);
+        let copy = platform::begin_item_copy();
         self.rt.spawn_blocking(move || {
+            copy.wait_for_chat();
             let read = platform::read_clipboard_text().map_err(|e| e.to_string());
+            drop(copy);
             if tx.send((gen, Msg::ClipboardRead(read))).is_ok() {
                 ctx.request_repaint();
             }
@@ -412,17 +428,28 @@ impl QuickModeApp {
                 self.looks.item_copied();
                 self.start_price_check(ctx);
             }
-            Ok(None) => self.phase = Phase::Failed("Clipboard is empty.".to_string()),
-            Err(e) => self.phase = Phase::Failed(format!("Clipboard read failed: {e}")),
+            Ok(None) => self.clipboard_failed("Clipboard is empty.".to_string()),
+            Err(e) => self.clipboard_failed(format!("Clipboard read failed: {e}")),
         }
     }
 
-    /// Validate the POESESSID automatically: once on first use, then periodically,
-    /// so an expired cookie flips to `Invalid` on its own — the user never has to
-    /// open Settings to re-validate. [`spawn_session_check`](Self::spawn_session_check)
-    /// stamps `last_session_check`.
-    fn maybe_check_session(&mut self, ctx: &egui::Context) {
-        const REVALIDATE: Duration = Duration::from_mins(10);
+    fn clipboard_failed(&mut self, error: String) {
+        self.hint = None;
+        self.phase = Phase::Failed(error);
+    }
+
+    pub(crate) fn clipboard_error(&self) -> Option<&str> {
+        match &self.phase {
+            Phase::Failed(e) if e.starts_with("Clipboard") => Some(e),
+            _ => None,
+        }
+    }
+
+    /// Validate the POESESSID automatically: once on first use, then periodically and
+    /// as results arrive, so an expired cookie flips to `Invalid` on its own — the user
+    /// never has to open Settings to re-validate.
+    /// [`spawn_session_check`](Self::spawn_session_check) stamps `last_session_check`.
+    fn maybe_check_session(&mut self, max_age: Duration, ctx: &egui::Context) {
         // Only a well-formed value is sent; validating the rest would overwrite Malformed with Invalid.
         if !session_validatable(self.config.poesessid.as_deref()) {
             return;
@@ -437,9 +464,28 @@ impl QuickModeApp {
         }
         if self
             .last_session_check
-            .is_none_or(|t| t.elapsed() >= REVALIDATE)
+            .is_none_or(|t| t.elapsed() >= max_age)
         {
             self.spawn_session_check(ctx);
+        }
+    }
+
+    fn check_session_behind_results(&mut self, ctx: &egui::Context) {
+        if !matches!(self.session_status, SessionCheck::Invalid) {
+            self.maybe_check_session(SESSION_FRESH, ctx);
+        }
+    }
+
+    // Only a search still loading goes out by itself once a rate limit ends.
+    pub(crate) fn if_queued<T>(&self, queued: T, otherwise: T) -> T {
+        let waiting = match self.mode {
+            PriceMode::Item => matches!(self.phase, Phase::Loading),
+            PriceMode::Exchange => matches!(self.exchange_phase, ExchangePhase::Loading),
+        };
+        if waiting {
+            queued
+        } else {
+            otherwise
         }
     }
 
@@ -525,7 +571,7 @@ impl QuickModeApp {
     /// Drain the hotkey + price-check channels. Side-effect only; safe to call every frame.
     pub fn pump(&mut self, ctx: &egui::Context) {
         self.fire_debounced_session_check(ctx);
-        self.maybe_check_session(ctx);
+        self.maybe_check_session(SESSION_REVALIDATE, ctx);
         while let Ok(event) = self.hotkey_rx.try_recv() {
             match event {
                 Hotkey::CopyStarted => {
@@ -601,6 +647,9 @@ impl QuickModeApp {
                 Msg::Result(result) => {
                     if !fresh {
                         continue;
+                    }
+                    if result.is_ok() {
+                        self.check_session_behind_results(ctx);
                     }
                     self.phase = match *result {
                         Ok(pc) => {
@@ -705,6 +754,11 @@ impl QuickModeApp {
                             SessionCheck::Unknown
                         }
                     };
+                    if self.check_covers_results
+                        && !matches!(self.session_status, SessionCheck::Unknown)
+                    {
+                        self.results_anonymous = self.session_anonymity();
+                    }
                 }
                 Msg::ClipboardRead(read) => self.apply_clipboard_read(gen, read, ctx),
                 Msg::SessionPaste(text) => self.apply_session_paste(gen, &text, ctx),
@@ -747,8 +801,7 @@ impl QuickModeApp {
                 return;
             }
         };
-        self.config_file.set_invalid(None);
-        self.config_file.apply_overrides(&mut new);
+        let carried = self.config_file.reloaded(&self.config, &mut new);
         let league_changed = new.league != self.config.league;
         let restart_needed = new.realm != self.config.realm;
         if league_changed {
@@ -768,6 +821,9 @@ impl QuickModeApp {
         }
         self.hotkeys.apply_config(&self.config);
         self.push_impersonate_settings();
+        if carried {
+            self.save_settings(Some(CARRIED_NOTE));
+        }
         if restart_needed {
             self.settings_note =
                 Some("Saved. The realm change applies after a restart.".to_string());
@@ -778,6 +834,8 @@ impl QuickModeApp {
         }
     }
 }
+
+const CARRIED_NOTE: &str = "Saved the changes you made while config.json was invalid.";
 
 /// Longest gap between repaints while a rate-limit countdown is on screen.
 const RATE_LIMIT_TICK: Duration = Duration::from_secs(1);
@@ -956,6 +1014,7 @@ pub fn build_app(
     ));
     client.set_poesessid(config.poesessid.clone());
 
+    config_file.mark_synced(&config);
     let mut app = QuickModeApp::new(
         rt,
         client,

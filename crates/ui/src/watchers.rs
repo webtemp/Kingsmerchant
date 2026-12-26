@@ -15,6 +15,9 @@ use crate::{Hotkey, CLIPBOARD_TIMEOUT, POLL_INTERVAL};
 /// Debounce window for chat macros (swallows duplicate events from multiple event-kbd nodes).
 const MACRO_DEBOUNCE: Duration = Duration::from_millis(300);
 
+/// How long a chat command waits for a slow or skipped item copy.
+const CHAT_PATIENCE: Duration = Duration::from_millis(250);
+
 const CONFIG_DEBOUNCE: Duration = Duration::from_millis(200);
 
 /// A live handle to the running hotkey watcher: rebindable bindings + the POE2-focus gate.
@@ -135,6 +138,7 @@ pub fn spawn_hotkey_watcher(ctx: egui::Context, tx: Sender<Hotkey>) -> HotkeyHan
                 }
                 // Price-check combo: focus check + clipboard poll run off-thread.
                 HotkeyEvent::QuickCopy => {
+                    let copy = platform::begin_item_copy();
                     // Taken on the press, before POE2 can copy, so a later owner change is this copy.
                     let baseline = platform::clipboard_generation();
                     let (tx, ctx, last, require_focus, control) = (
@@ -149,6 +153,7 @@ pub fn spawn_hotkey_watcher(ctx: egui::Context, tx: Sender<Hotkey>) -> HotkeyHan
                             tracing::info!("price-check hotkey ignored — POE2 not focused");
                             return;
                         }
+                        copy.wait_for_chat();
                         // Synthesize the copy BEFORE showing the popup: the popup grabs
                         // keyboard focus, so a synth Ctrl+C sent afterwards lands on the
                         // overlay instead of POE2. Only runs for hotkeys rebound off Ctrl+C;
@@ -165,7 +170,9 @@ pub fn spawn_hotkey_watcher(ctx: egui::Context, tx: Sender<Hotkey>) -> HotkeyHan
 
                         let prev = last.lock().expect("last_seen lock").clone();
                         let start = Instant::now();
-                        let outcome = if let Some(text) = wait_for_item(prev.as_deref(), baseline) {
+                        let item = wait_for_item(prev.as_deref(), baseline, &copy);
+                        copy.finish();
+                        let outcome = if let Some(text) = item {
                             tracing::info!(
                                 elapsed_ms = start.elapsed().as_millis(),
                                 hash = item_hash(&text),
@@ -286,8 +293,12 @@ fn read_config_change(path: &Path) -> Option<(Result<Config, String>, u64)> {
 /// Poll the clipboard until it holds a parseable POE2 item that is a fresh copy:
 /// different text, or the same text re-copied (clipboard owner changed since `baseline`).
 /// On timeout return `None` (→ retry hint) so a failed copy never silently shows the old item.
-fn wait_for_item(last_seen: Option<&str>, baseline: Option<u64>) -> Option<String> {
-    let deadline = Instant::now() + CLIPBOARD_TIMEOUT;
+fn wait_for_item(
+    last_seen: Option<&str>,
+    baseline: Option<u64>,
+    copy: &platform::ItemCopy,
+) -> Option<String> {
+    let start = Instant::now();
     let last = last_seen.map(normalize_item_text);
     loop {
         // Generation before text: a recopy only counts once the read follows it.
@@ -302,7 +313,12 @@ fn wait_for_item(last_seen: Option<&str>, baseline: Option<u64>) -> Option<Strin
                 return Some(text);
             }
         }
-        if Instant::now() >= deadline {
+        let patience = if copy.chat_waiting() {
+            CHAT_PATIENCE
+        } else {
+            CLIPBOARD_TIMEOUT
+        };
+        if start.elapsed() >= patience {
             return None;
         }
         std::thread::sleep(POLL_INTERVAL);

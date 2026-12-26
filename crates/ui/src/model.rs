@@ -436,7 +436,8 @@ pub(crate) fn fmt_amount(amount: f64) -> String {
         format!("{}", amount as i64)
     } else {
         // Up to 3 decimals, trailing zeros trimmed (no rounding, which would over-tighten).
-        format!("{amount:.3}")
+        let places = if amount.abs() < 0.001 { 6 } else { 3 };
+        format!("{amount:.places$}")
             .trim_end_matches('0')
             .trim_end_matches('.')
             .to_string()
@@ -605,6 +606,7 @@ mod tests {
         assert_eq!(fmt_amount(2.5), "2.5");
         assert_eq!(fmt_amount(0.17), "0.17");
         assert_eq!(fmt_amount(1.250), "1.25");
+        assert_eq!(fmt_amount(0.0003), "0.0003");
     }
 
     #[test]

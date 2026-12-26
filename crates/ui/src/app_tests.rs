@@ -1,0 +1,265 @@
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use trade_api::{CurrencyDefinitions, ItemDefinitions, StatDefinitions};
+
+use super::*;
+
+const SID: &str = "0123456789abcdef0123456789abcdef";
+const RING: &str = include_str!("../../parser/tests/items/rare_ring.txt");
+const COOLDOWN: &str = "X-Rate-Limit-Policy: p\r\nX-Rate-Limit-Rules: Ip\r\n\
+                        X-Rate-Limit-Ip: 50:10:60\r\nX-Rate-Limit-Ip-State: 1:10:30\r\n";
+
+struct Site {
+    app: QuickModeApp,
+    ctx: egui::Context,
+    asked: Arc<Mutex<Vec<String>>>,
+}
+
+fn answer(mut stream: TcpStream, fetch_headers: &str, asked: &Mutex<Vec<String>>) -> Option<()> {
+    let mut reader = BufReader::new(stream.try_clone().ok()?);
+    let mut line = String::new();
+    reader.read_line(&mut line).ok()?;
+    let path = line.split_whitespace().nth(1)?.to_string();
+    let mut length = 0;
+    loop {
+        line.clear();
+        reader.read_line(&mut line).ok()?;
+        if line.trim().is_empty() {
+            break;
+        }
+        if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            length = n.trim().parse().ok()?;
+        }
+    }
+    reader.read_exact(&mut vec![0; length]).ok()?;
+    let (status, headers, body) = if path.contains("/trade2/search/") {
+        ("200 OK", "", r#"{"id":"q","result":["a"],"total":1}"#)
+    } else if path.contains("/trade2/fetch/") {
+        ("200 OK", fetch_headers, r#"{"result":[]}"#)
+    } else if path == "/api/profile" {
+        ("401 Unauthorized", "", "{}")
+    } else {
+        ("404 Not Found", "", "{}")
+    };
+    asked.lock().unwrap().push(path);
+    write!(
+        stream,
+        "HTTP/1.1 {status}\r\n{headers}Connection: close\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .ok()
+}
+
+impl Site {
+    fn new() -> Self {
+        Self::with_fetch_headers("")
+    }
+
+    fn with_fetch_headers(headers: &'static str) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&asked);
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let log = Arc::clone(&log);
+                std::thread::spawn(move || answer(stream, headers, &log));
+            }
+        });
+
+        let settings = Arc::new(RwLock::new(ImpersonateSettings {
+            enabled: false,
+            cf_clearance: None,
+        }));
+        let transport = ImpersonateTransport::new(
+            ReqwestTransport::new("ui-test").unwrap(),
+            Arc::clone(&settings),
+        )
+        .unwrap();
+        let mut client_config = ClientConfig::new("Mirage");
+        client_config.base_url.clone_from(&base);
+        client_config.scout_base_url.clone_from(&base);
+        client_config.estimate_base_url = base;
+        let client = Arc::new(TradeClient::new(
+            transport,
+            client_config,
+            StatDefinitions::default(),
+            ItemDefinitions::default(),
+            CurrencyDefinitions::default(),
+        ));
+        client.set_poesessid(Some(SID.to_string()));
+        let config = Config {
+            league: "Mirage".to_string(),
+            poesessid: Some(SID.to_string()),
+            ..Config::default()
+        };
+        let hotkeys = HotkeyHandle::detached(&config);
+        let mut app = QuickModeApp::new(
+            tokio::runtime::Runtime::new().unwrap(),
+            client,
+            config,
+            Vec::new(),
+            channel().1,
+            None,
+            hotkeys,
+            settings,
+        );
+        app.config_file = config::ConfigFile::new(PathBuf::from("/nonexistent/config.json"));
+        app.session_status = SessionCheck::Valid(None);
+        Site {
+            app,
+            ctx: egui::Context::default(),
+            asked,
+        }
+    }
+
+    fn checked(mut self, ago: Duration) -> Self {
+        self.app.last_session_check = Some(Instant::now().checked_sub(ago).unwrap());
+        self
+    }
+
+    fn price_a_ring(&mut self) {
+        self.app.item_text = RING.to_string();
+        self.app.start_price_check(&self.ctx);
+        self.settle();
+        assert!(matches!(self.app.phase, Phase::Done(_)));
+    }
+
+    fn settle(&mut self) {
+        let end = Instant::now() + Duration::from_secs(20);
+        while matches!(self.app.phase, Phase::Loading)
+            || matches!(self.app.session_status, SessionCheck::Checking)
+        {
+            assert!(Instant::now() < end, "timed out");
+            self.app.pump(&self.ctx);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn session_checks(&self) -> usize {
+        let asked = self.asked.lock().unwrap();
+        asked.iter().filter(|p| *p == "/api/profile").count()
+    }
+}
+
+#[test]
+fn an_expired_session_is_noticed_with_the_results_it_spoiled() {
+    let mut site = Site::new().checked(SESSION_FRESH * 2);
+    site.price_a_ring();
+    assert_eq!(site.app.results_anonymous, Some("expired or invalid"));
+    let asked = site.asked.lock().unwrap().clone();
+    let at = |part: &str| asked.iter().position(|p| p.contains(part)).unwrap();
+    assert!(at("/fetch/") < at("/api/profile"), "{asked:?}");
+}
+
+#[test]
+fn a_recent_session_check_is_not_repeated() {
+    let mut site = Site::new().checked(Duration::ZERO);
+    site.price_a_ring();
+    site.price_a_ring();
+    assert_eq!(site.session_checks(), 0);
+    assert_eq!(site.app.results_anonymous, None);
+}
+
+#[test]
+fn a_session_known_to_be_expired_is_not_asked_about_again() {
+    let mut site = Site::new().checked(SESSION_FRESH * 2);
+    site.app.session_status = SessionCheck::Invalid;
+    site.price_a_ring();
+    assert_eq!(site.session_checks(), 0);
+    assert_eq!(site.app.results_anonymous, Some("expired or invalid"));
+}
+
+#[test]
+fn no_session_check_during_a_rate_limit_cooldown() {
+    let mut site = Site::with_fetch_headers(COOLDOWN).checked(SESSION_FRESH * 2);
+    site.price_a_ring();
+    assert!(site.app.client.retry_in().is_some());
+    assert_eq!(site.session_checks(), 0);
+}
+
+#[test]
+fn a_late_verdict_does_not_relabel_older_results() {
+    let mut site = Site::new().checked(Duration::ZERO);
+    site.price_a_ring();
+    site.app.spawn_session_check(&site.ctx);
+    site.settle();
+    assert!(matches!(site.app.session_status, SessionCheck::Invalid));
+    assert_eq!(site.app.results_anonymous, None);
+}
+
+#[test]
+fn a_new_cookie_does_not_relabel_a_search_sent_with_the_old_one() {
+    let mut site = Site::new().checked(Duration::ZERO);
+    site.app.item_text = RING.to_string();
+    site.app.start_price_check(&site.ctx);
+    site.app.session_gen += 1;
+    site.app.spawn_session_check(&site.ctx);
+    site.settle();
+    assert!(matches!(site.app.session_status, SessionCheck::Invalid));
+    assert_eq!(site.app.results_anonymous, None);
+}
+
+#[test]
+fn only_a_loading_search_counts_as_queued() {
+    let mut site = Site::new();
+    let app = &mut site.app;
+    for (phase, queued) in [
+        (Phase::Loading, true),
+        (Phase::Failed(String::new()), false),
+        (Phase::Idle, false),
+    ] {
+        app.phase = phase;
+        assert_eq!(app.if_queued(true, false), queued);
+    }
+    app.phase = Phase::Idle;
+    app.mode = PriceMode::Exchange;
+    app.scout_phase = ScoutPhase::Loading;
+    assert!(!app.if_queued(true, false), "poe2scout is not rate limited");
+    app.scout_phase = ScoutPhase::NotFound;
+    app.exchange_phase = ExchangePhase::Loading;
+    assert!(app.if_queued(true, false));
+    app.exchange_phase = ExchangePhase::Failed(String::new());
+    assert!(!app.if_queued(true, false));
+}
+
+#[test]
+fn changes_made_while_the_config_was_broken_survive_the_fix() {
+    let dir = std::env::temp_dir().join(format!("kingsmerchant-carry-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.json");
+    let mut site = Site::new();
+    let app = &mut site.app;
+    app.config_file = config::ConfigFile::new(path.clone());
+    assert!(app.config_file.save_implicit(&app.config).unwrap());
+
+    std::fs::write(&path, "{").unwrap();
+    app.config.cache_ttl_secs = 77;
+    app.save_settings(None);
+    assert!(app.config_file.invalid().is_some());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "{");
+
+    let fixed = Config {
+        hotkey_quick: "F9".to_string(),
+        league: "Mirage".to_string(),
+        poesessid: Some(SID.to_string()),
+        ..Config::default()
+    };
+    std::fs::write(&path, serde_json::to_string(&fixed).unwrap()).unwrap();
+    let seq = config::own_write_seq(&path);
+    let read = Config::read_from(&path).unwrap().unwrap();
+    app.apply_reloaded_config((Ok(read), seq), &site.ctx);
+
+    let saved = Config::read_from(&path).unwrap().unwrap();
+    for config in [&app.config, &saved] {
+        assert_eq!(config.cache_ttl_secs, 77);
+        assert_eq!(config.hotkey_quick, "F9");
+    }
+    assert!(app.config_file.invalid().is_none());
+    assert_eq!(app.settings_note.as_deref(), Some(CARRIED_NOTE));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

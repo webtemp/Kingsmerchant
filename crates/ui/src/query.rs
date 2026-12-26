@@ -233,6 +233,8 @@ impl QuickModeApp {
     pub(crate) fn spawn_session_check(&mut self, ctx: &egui::Context) {
         self.session_status = SessionCheck::Checking;
         self.last_session_check = Some(Instant::now());
+        self.check_covers_results =
+            matches!(self.phase, Phase::Loading) && self.search_session_gen == self.session_gen;
         let client = Arc::clone(&self.client);
         let tx = self.tx.clone();
         let ctx = ctx.clone();
@@ -397,6 +399,8 @@ impl QuickModeApp {
         );
         self.phase = Phase::Loading;
         self.results_anonymous = self.session_anonymity();
+        self.check_covers_results = true;
+        self.search_session_gen = self.session_gen;
         self.last_query_at = Some(Instant::now());
         let client = Arc::clone(&self.client);
         let tx = self.tx.clone();
