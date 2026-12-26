@@ -13,6 +13,13 @@ pub struct Bucket {
     pub penalty: Duration,
 }
 
+impl Bucket {
+    // Spare requests for clock skew and the user's own browser.
+    fn allowance(&self) -> u32 {
+        self.max - self.max.div_ceil(10).min(self.max / 3)
+    }
+}
+
 #[derive(Debug)]
 struct Tracked {
     rule: String,
@@ -289,7 +296,7 @@ impl Tracked {
             )
             .collect();
         let total: u64 = events.iter().map(|e| e.1).sum();
-        let max = u64::from(self.bucket.max);
+        let max = u64::from(self.bucket.allowance());
         if total < max {
             return Duration::ZERO;
         }
@@ -362,4 +369,27 @@ fn secs(value: &str) -> Option<Duration> {
 
 fn parse_retry_after(value: &str) -> Option<Duration> {
     secs(value).map(|d| d.min(MAX_WAIT))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allowance_keeps_a_margin_but_never_hits_zero() {
+        let allowance = |max| {
+            Bucket {
+                max,
+                window: Duration::from_secs(10),
+                penalty: Duration::ZERO,
+            }
+            .allowance()
+        };
+        assert_eq!(
+            [1, 2, 3, 5, 10, 12, 15, 16, 30, 100].map(allowance),
+            [1, 2, 2, 4, 9, 10, 13, 14, 27, 90]
+        );
+        assert!((1..500).all(|max| (1..=max).contains(&allowance(max))));
+        assert_eq!(allowance(u32::MAX), u32::MAX - u32::MAX.div_ceil(10));
+    }
 }

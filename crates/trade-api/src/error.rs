@@ -8,7 +8,7 @@ pub enum Error {
     #[error("HTTP transport error: {0}")]
     Connect(String),
 
-    #[error("trade API returned HTTP {status}: {body}")]
+    #[error("trade API returned HTTP {status}: {}", said(.body))]
     Api { status: u16, body: String },
 
     #[error(
@@ -27,8 +27,34 @@ pub enum Error {
     },
 }
 
+fn said(body: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| Some(v.pointer("/error/message")?.as_str()?.to_string()))
+        .unwrap_or_else(|| body.to_string())
+}
+
 impl Error {
     pub(crate) fn decode(what: &'static str, source: serde_json::Error) -> Self {
         Error::Decode { what, source }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Error;
+
+    #[test]
+    fn an_api_error_shows_the_sites_own_message() {
+        let shown = |body: &str| {
+            let body = body.to_string();
+            Error::Api { status: 400, body }.to_string()
+        };
+        assert_eq!(
+            shown(r#"{"error":{"code":2,"message":"Invalid query"}}"#),
+            "trade API returned HTTP 400: Invalid query"
+        );
+        assert_eq!(shown("{odd"), "trade API returned HTTP 400: {odd");
+        assert_eq!(shown(""), "trade API returned HTTP 400: ");
     }
 }

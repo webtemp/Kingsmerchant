@@ -324,6 +324,7 @@ async fn scout_price_resolves_divine_rate_then_prices_currency() {
     let currency = include_str!("fixtures/api/scout_currency.json");
     let (transport, requests) = MockTransport::new(vec![ok(leagues), ok(currency)]);
     let client = client_with(transport);
+    client.set_league("Runes of Aldur".to_string());
 
     let price = client
         .scout_price("preserved-cranium", "Preserved Cranium")
@@ -352,6 +353,7 @@ async fn rates_convert_a_price_into_exalted_chaos_and_divine() {
     let vaal = r#"{"ApiId":"vaal","CurrentPrice":5.0}"#;
     let (transport, _) = MockTransport::new(vec![ok(leagues), ok(chaos), ok(vaal)]);
     let client = client_with(transport);
+    client.set_league("Runes of Aldur".to_string());
 
     let rates = client.rates("vaal").await.expect("vaal has a rate");
     assert_eq!(
@@ -368,11 +370,32 @@ async fn rates_convert_a_price_into_exalted_chaos_and_divine() {
 }
 
 #[tokio::test]
+async fn rates_do_not_ask_again_right_after_a_miss() {
+    for status in [404, 429, 500] {
+        let refused = || HttpResponse {
+            status,
+            headers: rate_headers(),
+            body: "{}".to_string(),
+        };
+        let mut replies = vec![ok(include_str!("fixtures/api/scout_leagues.json"))];
+        replies.extend((0..20).map(|_| refused()));
+        let (transport, requests) = MockTransport::new(replies);
+        let client = client_with(transport);
+        client.set_league("Runes of Aldur".to_string());
+        for _ in 0..5 {
+            client.rates("annul").await;
+        }
+        assert_eq!(requests.lock().unwrap().len(), 3, "status {status}");
+    }
+}
+
+#[tokio::test]
 async fn scout_price_caches_within_ttl() {
     let leagues = include_str!("fixtures/api/scout_leagues.json");
     let currency = include_str!("fixtures/api/scout_currency.json");
     let (transport, requests) = MockTransport::new(vec![ok(leagues), ok(currency)]);
     let client = client_with(transport);
+    client.set_league("Runes of Aldur".to_string());
 
     let first = client
         .scout_price("preserved-cranium", "Preserved Cranium")

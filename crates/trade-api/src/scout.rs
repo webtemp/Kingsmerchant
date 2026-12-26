@@ -122,13 +122,12 @@ pub fn parse_leagues(json: &str) -> Result<Vec<ScoutLeague>, Error> {
     serde_json::from_str(json).map_err(|e| Error::decode("poe2scout leagues", e))
 }
 
-/// The Divine rate for `league`: match its name, else the `IsCurrent` league.
+/// The Divine rate for `league`, if poe2scout lists that league.
 #[must_use]
 pub fn resolve_divine_price(leagues: &[ScoutLeague], league: &str) -> Option<f64> {
     leagues
         .iter()
         .find(|l| l.league_name.trim().eq_ignore_ascii_case(league.trim()))
-        .or_else(|| leagues.iter().find(|l| l.is_current))
         .and_then(|l| l.divine_price)
 }
 
@@ -284,7 +283,7 @@ mod tests {
     }
 
     #[test]
-    fn resolve_divine_price_prefers_name_then_current() {
+    fn resolve_divine_price_never_borrows_another_league() {
         let leagues = vec![
             ScoutLeague {
                 league_name: "Standard".into(),
@@ -302,7 +301,7 @@ mod tests {
             Some(327.0)
         );
         assert_eq!(resolve_divine_price(&leagues, "Standard"), Some(100.0));
-        assert_eq!(resolve_divine_price(&leagues, "Nonexistent"), Some(327.0));
+        assert_eq!(resolve_divine_price(&leagues, "Nonexistent"), None);
     }
 
     #[test]

@@ -45,10 +45,10 @@ fn under_the_limit_never_waits() {
     let mut rl = RateLimiter::new();
     rl.observe(S, &ip_headers("5:10:60", "0:10:0"), t0);
 
-    for i in 0..4 {
+    for i in 0..3 {
         rl.on_request(S, t0 + Duration::from_secs(i));
     }
-    assert_eq!(rl.delay_for(S, t0 + Duration::from_secs(4)), Duration::ZERO);
+    assert_eq!(rl.delay_for(S, t0 + Duration::from_secs(3)), Duration::ZERO);
 }
 
 #[test]
@@ -57,7 +57,7 @@ fn fifth_request_in_window_waits_for_the_oldest_to_age_out() {
     let mut rl = RateLimiter::new();
     rl.observe(S, &ip_headers("5:10:60", "0:10:0"), t0);
 
-    for _ in 0..5 {
+    for _ in 0..4 {
         rl.on_request(S, t0);
     }
     assert_eq!(rl.delay_for(S, t0), Duration::from_secs(10));
@@ -77,7 +77,7 @@ fn spread_requests_wait_only_until_the_oldest_relevant_one_expires() {
     let mut rl = RateLimiter::new();
     rl.observe(S, &ip_headers("5:10:60", "0:10:0"), t0);
 
-    for i in 0..5 {
+    for i in 0..4 {
         rl.on_request(S, t0 + Duration::from_secs(i));
     }
     assert_eq!(
@@ -245,6 +245,17 @@ fn try_acquire_reserves_the_slot_it_grants() {
 }
 
 #[test]
+fn a_burst_stops_short_of_the_advertised_limit() {
+    let t0 = Instant::now();
+    for (limit, expected) in [("1", 1), ("2", 2), ("5", 4), ("15", 13), ("30", 27)] {
+        let mut rl = RateLimiter::new();
+        rl.observe(S, &ip_headers(&format!("{limit}:10:60"), "0:10:0"), t0);
+        let granted = (0..60).filter(|_| rl.try_acquire(S, t0).is_ok()).count();
+        assert_eq!(granted, expected, "limit {limit}");
+    }
+}
+
+#[test]
 fn penalty_expiry_admits_only_what_the_bucket_allows() {
     let t0 = Instant::now();
     let mut rl = RateLimiter::new();
@@ -308,8 +319,8 @@ fn first_response_of_a_shared_policy_does_not_double_count_in_flight_hits() {
     let mut rl = RateLimiter::new();
     rl.on_request(S, t0);
     rl.on_request(F, t0);
-    rl.observe(S, &ip_headers("3:10:60", "2:10:0"), t1);
-    rl.observe(F, &ip_headers("3:10:60", "2:10:0"), t1);
+    rl.observe(S, &ip_headers("4:10:60", "2:10:0"), t1);
+    rl.observe(F, &ip_headers("4:10:60", "2:10:0"), t1);
     assert_eq!(rl.delay_for(F, t1), Duration::ZERO);
     rl.on_request(S, t1);
     assert_eq!(rl.delay_for(F, t1), Duration::from_secs(9));

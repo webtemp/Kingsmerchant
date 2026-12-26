@@ -99,6 +99,7 @@ struct ScoutCache {
     divine: HashMap<String, (f64, Instant)>,
     divine_failed_at: Option<Instant>,
     currencies: HashMap<(String, String), (ScoutPrice, Instant)>,
+    unpriced: HashMap<(String, String), (Instant, Duration)>,
 }
 
 pub struct TradeClient<T: HttpTransport> {
@@ -387,14 +388,30 @@ impl<T: HttpTransport> TradeClient<T> {
     }
 
     async fn in_exalted(&self, id: &str) -> Option<f64> {
-        let name = self.currencies.name_of(id).unwrap_or_default();
-        match self.scout_price(id, name).await {
-            Ok(price) => price.map(|p| p.exalted).filter(|e| *e > 0.0),
-            Err(e) => {
-                tracing::debug!(error = %e, id, "poe2scout rate failed");
-                None
+        let key = (self.league(), id.to_string());
+        {
+            let cache = self.scout_cache.lock().expect("scout cache lock");
+            let known = cache.currencies.get(&key);
+            if let Some((price, _)) = known.filter(|(_, at)| at.elapsed() < SCOUT_TTL) {
+                return Some(price.exalted).filter(|e| *e > 0.0);
+            }
+            let missed = cache.unpriced.get(&key);
+            if missed.is_some_and(|(at, wait)| at.elapsed() < *wait) {
+                return None;
             }
         }
+        let name = self.currencies.name_of(id).unwrap_or_default();
+        let wait = match self.scout_price(id, name).await {
+            Ok(Some(price)) => return Some(price.exalted).filter(|e| *e > 0.0),
+            Ok(None) => SCOUT_TTL,
+            Err(e) => {
+                tracing::debug!(error = %e, id, "poe2scout rate failed");
+                SCOUT_RETRY
+            }
+        };
+        let mut cache = self.scout_cache.lock().expect("scout cache lock");
+        cache.unpriced.insert(key, (Instant::now(), wait));
+        None
     }
 
     async fn scout_currency(
