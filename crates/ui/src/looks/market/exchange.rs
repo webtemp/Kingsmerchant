@@ -10,8 +10,8 @@ use crate::model::{fmt_amount, ExchangePhase, ScoutPhase};
 use crate::SHOWN;
 
 use super::kit::{
-    bar, button, caps, dropdown, elided, plain, prose, put_galley, strip, tip, write, Choice, BAD,
-    TAN, VALUE, WARN,
+    button, caps, dropdown, elided, market_bar, plain, prose, put_galley, strip, tip, write,
+    Choice, BAD, TAN, VALUE, WARN,
 };
 use super::listings::{ghost_rows, results_table, RowData};
 
@@ -34,7 +34,12 @@ impl Screens<'_> {
         match &self.app.scout_phase {
             ScoutPhase::Idle => {}
             ScoutPhase::Loading => {
-                bar(ui, "Market Ratio", "asking poe2scout");
+                market_bar(
+                    ui,
+                    "Market Ratio",
+                    "asking poe2scout",
+                    &self.app.config.league,
+                );
             }
             ScoutPhase::Done(price) => self.scout_figures(ui, price, open_trade),
             ScoutPhase::NotFound => {
@@ -57,7 +62,12 @@ impl Screens<'_> {
     }
 
     fn scout_figures(&self, ui: &mut Ui, price: &ScoutPrice, open_trade: &mut Option<String>) {
-        bar(ui, "Market Ratio", "poe2scout economy");
+        market_bar(
+            ui,
+            "Market Ratio",
+            "poe2scout economy",
+            &self.app.config.league,
+        );
         let mut facts: Vec<(&str, String)> = Vec::new();
         if let (Some(lo), Some(hi)) = (price.low, price.high) {
             if hi > lo {
@@ -147,9 +157,11 @@ impl Screens<'_> {
 
         match &self.app.exchange_phase {
             ExchangePhase::Idle => {}
-            ExchangePhase::Loading => ghost_rows(ui, "Checking the exchange"),
+            ExchangePhase::Loading => {
+                ghost_rows(ui, "Checking the exchange", &self.app.config.league);
+            }
             ExchangePhase::Failed(e) => {
-                bar(ui, "Offers", "");
+                market_bar(ui, "Offers", "", &self.app.config.league);
                 ui.add_space(12.0);
                 prose(ui, e, BAD, 14.5, Align::Center);
                 ui.add_space(6.0);
@@ -158,7 +170,7 @@ impl Screens<'_> {
                 let pay = pay_label(&ex.pay_currency);
                 let rows = exchange_rows(ex.cheapest(SHOWN), &ex.pay_currency);
                 let note = format!("cheapest {} of {}", rows.len(), ex.offers.len());
-                bar(ui, "Offers", &note);
+                market_bar(ui, "Offers", &note, &self.app.config.league);
                 if rows.is_empty() {
                     ui.add_space(12.0);
                     prose(

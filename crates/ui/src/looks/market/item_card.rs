@@ -15,6 +15,7 @@ use crate::looks::common::icons;
 use crate::looks::common::markup::{
     clean_mod_markup, flagged_cat, json_pairs, mod_line_text, ModCat,
 };
+use crate::looks::common::potential::at_quality;
 
 const FRACTURED_TEXT: Color32 = Color32::from_rgb(0xa2, 0x91, 0x62);
 const CRAFTED_TEXT: Color32 = Color32::from_rgb(0x7c, 0xc8, 0xff);
@@ -113,7 +114,6 @@ pub(super) fn header(ui: &mut egui::Ui, item: &Item, icon_url: Option<&str>) {
 }
 
 fn facts(ui: &mut egui::Ui, item: &Item) {
-    let f = caps(14.5);
     let mut line: Vec<(String, Color32)> = Vec::new();
     let gap = |line: &mut Vec<(String, Color32)>| {
         if !line.is_empty() {
@@ -133,9 +133,26 @@ fn facts(ui: &mut egui::Ui, item: &Item) {
         gap(&mut line);
         line.push((text, color));
     }
+    fact_line(ui, &line);
+    let mut line: Vec<(String, Color32)> = Vec::new();
+    if let Some(potential) = item.potential() {
+        for (name, value) in &potential.values {
+            gap(&mut line);
+            line.push((format!("{name}: "), ASH));
+            line.push((format!("{value:.0}"), VALUE));
+        }
+        if let Some(at) = at_quality(&potential) {
+            line.push((format!("  {at}"), ASH));
+        }
+    }
+    fact_line(ui, &line);
+}
+
+fn fact_line(ui: &mut egui::Ui, line: &[(String, Color32)]) {
     if line.is_empty() {
         return;
     }
+    let f = caps(14.5);
     let parts: Vec<(&str, FontId, Color32)> = line
         .iter()
         .map(|(t, c)| (t.as_str(), f.clone(), *c))

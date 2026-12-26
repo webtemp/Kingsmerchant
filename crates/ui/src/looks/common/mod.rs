@@ -5,6 +5,7 @@ pub(crate) mod colors;
 pub(crate) mod icons;
 pub(crate) mod links;
 pub(crate) mod markup;
+pub(crate) mod potential;
 mod settings;
 
 pub(crate) use settings::copy_session_id;

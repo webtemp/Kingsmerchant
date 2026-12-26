@@ -12,6 +12,7 @@ use super::Screens;
 use super::{band, item_card, pulse};
 use crate::looks::common::coins;
 use crate::looks::common::colors::rarity_color;
+use crate::looks::common::potential::potential_text;
 use crate::model::{fmt_amount, ExchangePhase, Phase, PriceMode, ScoutPhase};
 
 const ARTICLE_H: f32 = 62.0;
@@ -129,6 +130,7 @@ impl Screens<'_> {
         if let Some(q) = item.quality {
             facts.push(format!("{q}% quality"));
         }
+        facts.extend(potential_text(item));
         let at = pos2(x, r.top() + 50.0);
         let facts = facts.join(", ");
         let (line, cut) = set_cut(ui, at, &facts, form(12.5), t.ink, facts_end - x);

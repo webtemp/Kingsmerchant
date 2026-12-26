@@ -10,6 +10,7 @@ use crate::looks::common::icons;
 use crate::looks::common::markup::{
     clean_mod_markup, flagged_cat, json_pairs, mod_line_text, ModCat,
 };
+use crate::looks::common::potential::potential_text;
 
 const PROPERTY: Color32 = rgb(0x9c, 0xc3, 0xdf);
 const FRACTURED: Color32 = rgb(0xa2, 0x91, 0x62);
@@ -213,6 +214,7 @@ pub(super) fn item_sheet(ui: &Ui, item: &Item, icon: Option<&str>, room: f32) ->
     }
 
     let mut lines = vec![Line::text(kind_line(item), theme::text())];
+    lines.extend(potential_text(item).map(|text| Line::text(text, theme::text())));
     if !tags.is_empty() {
         lines.push(Line::Tags(tags));
     }

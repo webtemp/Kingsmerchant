@@ -19,8 +19,8 @@ use crate::model::{fmt_amount, fmt_figure, ExchangePhase, Phase, PriceMode, Scou
 use crate::{CopyStatus, QuickModeApp, Surface, FILTER_DEBOUNCE};
 
 use kit::{
-    button_at, caps, crown, disc, dropdown, icon_button, plain, prose, runs, write, Choice, Crown,
-    Disc, Glow, IconButton, ASH, BAD, GOOD, PAD, SOOT, TAN, VALUE, WARN,
+    button_at, caps, crown, disc, icon_button, plain, prose, runs, write, Crown, Disc, Glow,
+    IconButton, ASH, BAD, GOOD, PAD, SOOT, TAN, VALUE, WARN,
 };
 use listings::{ghost_rows, show_results};
 use origin::capitalised;
@@ -259,7 +259,7 @@ impl Screens<'_> {
 
     fn body(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, headline: &Headline) {
         self.worth_row(ui, headline);
-        self.under_plaque(ui, ctx, headline);
+        self.under_plaque(ui, headline);
         self.config_invalid_banner(ui);
         if let (Some(hint), true) = (&self.app.hint, self.app.item.is_some()) {
             prose(ui, hint, WARN, 14.5, egui::Align::Center);
@@ -355,16 +355,16 @@ impl Screens<'_> {
                     || "searching the market".to_string(),
                     |s| format!("rate limited by the trade site, retrying in {s}s"),
                 );
-                ghost_rows(ui, &note);
+                ghost_rows(ui, &note, &self.app.config.league);
             }
             Phase::Failed(e) => {
-                kit::bar(ui, "Search Results", "");
+                kit::market_bar(ui, "Search Results", "", &self.app.config.league);
                 ui.add_space(12.0);
                 prose(ui, e, BAD, 14.5, egui::Align::Center);
                 ui.add_space(6.0);
             }
             Phase::Done(pc) => {
-                show_results(ui, pc, copied, teleport);
+                show_results(ui, pc, &self.app.config.league, copied, teleport);
                 self.anonymous_results_banner(ui);
             }
         }
@@ -406,24 +406,30 @@ impl Screens<'_> {
         }
     }
 
-    fn under_plaque(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, headline: &Headline) {
-        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::hover());
+    fn under_plaque(&self, ui: &mut egui::Ui, headline: &Headline) {
+        let idle = self.app.item.is_none();
+        let searching = headline.busy && self.app.mode == PriceMode::Item;
+        let estimate = self.app.estimate_loading || self.app.estimate.is_some();
+        if !(idle || searching || estimate) && headline.caption.is_empty() {
+            ui.add_space(6.0);
+            return;
+        }
+        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
         let mid = row.center().y + 1.0;
+        let (words, color) = if idle {
+            (&self.app.config.league, ASH)
+        } else {
+            (&headline.caption, TAN)
+        };
+        let at = pos2(row.center().x, mid);
         write(
             ui.painter(),
-            pos2(row.center().x, mid),
+            at,
             Align2::CENTER_CENTER,
-            &headline.caption,
+            words,
             caps(15.0),
-            TAN,
+            color,
         );
-        let x = if self.app.item.is_some() {
-            row.left() + 76.0
-        } else {
-            row.center().x
-        };
-        let league = Rect::from_center_size(pos2(x, mid), vec2(152.0, 26.0));
-        self.league_selector(ui, ctx, league);
         self.estimate_note(
             ui,
             Rect::from_min_max(pos2(row.right() - 190.0, row.top()), row.max),
@@ -677,43 +683,5 @@ impl Screens<'_> {
             egui::Align::Center,
         );
         ui.add_space(5.0);
-    }
-
-    /// The league dropdown; switching re-prices the loaded item under the new league.
-    fn league_selector(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, r: Rect) {
-        if self.app.leagues.is_empty() {
-            write(
-                ui.painter(),
-                r.left_center() + vec2(2.0, 0.0),
-                Align2::LEFT_CENTER,
-                &self.app.config.league,
-                plain(14.5),
-                ASH,
-            );
-            return;
-        }
-        let choices: Vec<Choice<String>> = self
-            .app
-            .leagues
-            .iter()
-            .map(|l| Choice {
-                value: l.id.clone(),
-                label: &l.text,
-                help: "",
-            })
-            .collect();
-        let id = Id::new("league-selector");
-        let current = &self.app.config.league;
-        if let Some(chosen) = dropdown(ui, r, id, current, current, &choices) {
-            self.app.config.league.clone_from(&chosen);
-            // An explicit pick pins the league (stops auto-resolve on restart).
-            self.app.config.league_pinned = true;
-            if let Err(e) = self.app.config_file.save_implicit(&self.app.config) {
-                tracing::warn!(error = %e, "could not save config");
-            }
-            self.app.client.set_league(chosen);
-            // Re-price under the new league, keeping any detailed-mode filters.
-            self.app.rerun_query(ctx);
-        }
     }
 }

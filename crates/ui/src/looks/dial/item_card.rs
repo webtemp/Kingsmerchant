@@ -14,6 +14,7 @@ use crate::looks::common::icons;
 use crate::looks::common::markup::{
     clean_mod_markup, flagged_cat, json_pairs, mod_line_text, ModCat,
 };
+use crate::looks::common::potential::potential_text;
 
 const PROPERTY: Color32 = Color32::from_rgb(0x8f, 0xb8, 0xd6);
 const ENCHANT_TEXT: Color32 = Color32::from_rgb(0xb4, 0xb4, 0xff);
@@ -206,7 +207,9 @@ fn item_sheet(item: &Item) -> Vec<SheetLine> {
     if let Some(q) = item.quality {
         meta.push(format!("quality {q}%"));
     }
-    push_group(&mut sheet, vec![SheetLine::new(meta.join(", "), ink.dim)]);
+    let mut about = vec![SheetLine::new(meta.join(", "), ink.dim)];
+    about.extend(potential_text(item).map(|text| SheetLine::new(text, ink.mark)));
+    push_group(&mut sheet, about);
     let req = &item.requirements;
     let needs: Vec<String> = [
         ("level", req.level),

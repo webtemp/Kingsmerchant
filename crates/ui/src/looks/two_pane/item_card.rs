@@ -17,6 +17,7 @@ use crate::looks::common::icons;
 use crate::looks::common::markup::{
     clean_mod_markup, flagged_cat, json_pairs, mod_line_text, ModCat,
 };
+use crate::looks::common::potential::potential_pairs;
 
 // ---- palette ---------------------------------------------------------------
 
@@ -149,6 +150,7 @@ pub(super) fn item_details(ui: &mut Ui, item: &Item) {
     if let Some(q) = item.quality {
         facts.push(("Quality".to_string(), format!("+{q}%")));
     }
+    facts.extend(potential_pairs(item));
     let needs = requirements(item);
     if !needs.is_empty() {
         facts.push(("Requires".to_string(), needs));

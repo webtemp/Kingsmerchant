@@ -615,6 +615,20 @@ pub(super) fn bar(ui: &mut Ui, title: &str, note: &str) -> Response {
     resp
 }
 
+pub(super) fn market_bar(ui: &mut Ui, title: &str, note: &str, league: &str) {
+    let resp = bar(ui, title, note);
+    let (p, r) = (ui.painter(), resp.rect);
+    let width = |text: &str, font| p.layout_no_wrap(text.to_owned(), font, TAN).size().x;
+    let sides = width(title, caps(17.0)).max(width(note, plain(13.5))) + 22.0;
+    if width(league, plain(13.5)) > r.width() - 2.0 * sides {
+        return;
+    }
+    let at = r.center() - vec2(0.0, 0.5);
+    let name = write(p, at, Align2::CENTER_CENTER, league, plain(13.5), ASH);
+    let name = ui.interact(name, resp.id.with("league"), Sense::hover());
+    tip(&name, "Change the league in Settings");
+}
+
 pub(super) fn bar_at(p: &Painter, r: Rect) {
     let art = Art::get(p.ctx());
     let body = Rect::from_min_max(r.min + vec2(0.0, 1.0), r.max - vec2(0.0, 2.0));

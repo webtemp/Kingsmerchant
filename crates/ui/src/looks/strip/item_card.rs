@@ -12,6 +12,7 @@ use crate::looks::common::icons;
 use crate::looks::common::markup::{
     clean_mod_markup, flagged_cat, json_pairs, mod_line_text, ModCat,
 };
+use crate::looks::common::potential::potential_text;
 use crate::model::View;
 
 use super::kit::{self, body, line, paragraph, put, strong, Explain, Tone, RADIUS};
@@ -123,6 +124,7 @@ fn item_card(ui: &mut Ui, item: &Item, icon_url: Option<&str>) {
     }
 
     let mut facts = vec![(meta_text(item), theme.dim)];
+    facts.extend(potential_text(item).map(|text| (text, PROP_COLOR)));
     facts.extend(state_words(item));
     facts.retain(|(text, _)| !text.is_empty());
     flow(ui, &facts, width);

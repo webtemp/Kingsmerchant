@@ -13,8 +13,8 @@ use super::item_card::{
     item_preview, show_item_preview_at_cursor, ItemPreview, MIRRORED_TEXT, SANCTIFIED_TEXT,
 };
 use super::kit::{
-    bar, caps, coin, dim, elided, icon_button, orb, plain, prose, put_galley, strip, surface, tip,
-    tip_beside, write, Glow, IconButton, ASH, BAD, SOOT, TAN, VALUE, WARN,
+    caps, coin, dim, elided, icon_button, market_bar, orb, plain, prose, put_galley, strip,
+    surface, tip, tip_beside, write, Glow, IconButton, ASH, BAD, SOOT, TAN, VALUE, WARN,
 };
 use super::origin::capitalised;
 use super::theme::online_dot as online_color;
@@ -116,6 +116,7 @@ fn unix_now() -> i64 {
 pub(super) fn show_results(
     ui: &mut Ui,
     pc: &PriceCheck,
+    league: &str,
     copied: &mut Option<String>,
     teleport: &mut Option<String>,
 ) {
@@ -150,7 +151,7 @@ pub(super) fn show_results(
     } else {
         format!("cheapest {} of {}", rows.len(), pc.total)
     };
-    bar(ui, "Search Results", &note);
+    market_bar(ui, "Search Results", &note, league);
     if rows.is_empty() {
         ui.add_space(14.0);
         let text = if pc.total > 0 {
@@ -165,8 +166,8 @@ pub(super) fn show_results(
     results_table(ui, &rows, copied, teleport);
 }
 
-pub(super) fn ghost_rows(ui: &mut Ui, text: &str) {
-    bar(ui, "Search Results", text);
+pub(super) fn ghost_rows(ui: &mut Ui, text: &str, league: &str) {
+    market_bar(ui, "Search Results", text, league);
     let (area, _) = ui.allocate_exact_size(
         vec2(ui.available_width(), ROW_H * SHOWN as f32),
         Sense::hover(),

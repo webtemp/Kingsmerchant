@@ -6,6 +6,7 @@ use crate::looks::common::icons;
 use crate::looks::common::markup::{
     clean_mod_markup, flagged_cat, json_pairs, mod_line_text, ModCat,
 };
+use crate::looks::common::potential::potential_pairs;
 use crate::model::{mod_title, plain_line};
 
 use super::kit::{float_plate, surface_rect};
@@ -188,6 +189,7 @@ pub(super) fn item_facts(item: &Item) -> ItemFacts {
     if let Some(q) = item.quality {
         properties.push(("Quality".to_string(), format!("{q:+}%")));
     }
+    properties.extend(potential_pairs(item));
     for p in &item.properties {
         let value = p.value.trim_end_matches("(augmented)").trim_end();
         properties.push((p.name.clone(), value.to_string()));
