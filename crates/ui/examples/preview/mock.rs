@@ -87,6 +87,9 @@ fn respond(path: &str, mode: Mode, art: bool) -> (u16, String) {
     if path.starts_with("/api?") {
         return (200, ESTIMATE.to_string());
     }
+    if path == "/api/profile" {
+        return (200, r#"{"name":"Exile#0000"}"#.to_string());
+    }
     if path == "/poe2/Leagues" {
         return (200, SCOUT_LEAGUES.to_string());
     }

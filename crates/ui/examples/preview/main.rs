@@ -135,6 +135,7 @@ impl Preview {
             items,
             currencies,
         ));
+        client.set_poesessid(config.poesessid.clone());
         let hotkeys = HotkeyHandle::detached(&config);
         let app = QuickModeApp::new(
             rt,

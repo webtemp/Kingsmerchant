@@ -13,9 +13,7 @@ Built for KDE Plasma 6 on Wayland — no Electron, no browser, no stolen focus.
 ![Wayland](https://img.shields.io/badge/Wayland-wlr--layer--shell-44cc11)
 ![Rust 1.96+](https://img.shields.io/badge/Rust-1.96%2B-dea584?logo=rust&logoColor=white)
 
-<!-- DEMO GIF — record a short loop (hover item → Ctrl+C → popup with listings)
-     and drop it at assets/demo.gif. See "Capturing the visuals" below. -->
-<img src="assets/demo.gif" width="720" alt="Kingsmerchant price-check overlay in action" />
+<img src="assets/screenshots/market.png" width="480" alt="Price check in the Market look: median price, stat filters and the cheapest listings" />
 
 </div>
 
@@ -55,14 +53,26 @@ whole time, and the overlay stays hidden until your first copy.
 
 ## 📸 Screenshots
 
-<!-- Drop the stills here. Hero still = the price popup over POE2; settings =
-     the theme panel or a couple of presets. See "Capturing the visuals". -->
+One item in the other looks, with sample data. Switch between them in game.
+
 <table>
   <tr>
-    <td align="center"><img src="assets/screenshot.png" width="380" alt="Price-check popup" /><br/><sub>Live price check</sub></td>
-    <td align="center"><img src="assets/settings.png" width="380" alt="Settings &amp; theme panel" /><br/><sub>Settings &amp; themes</sub></td>
+    <td align="center"><img src="assets/screenshots/tooltip.png" height="440" alt="Tooltip look" /><br/><sub><b>Tooltip</b></sub></td>
+    <td align="center"><img src="assets/screenshots/ledger.png" height="440" alt="Ledger look" /><br/><sub><b>Ledger</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="assets/screenshots/two-pane.png" width="440" alt="Two-Pane look" /><br/><sub><b>Two-Pane</b></sub></td>
+    <td align="center"><img src="assets/screenshots/strip.png" width="380" alt="Strip look" /><br/><sub><b>Strip</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="assets/screenshots/dial.png" width="440" alt="Dial look" /><br/><sub><b>Dial</b></sub></td>
+    <td align="center"><img src="assets/screenshots/floating.png" width="440" alt="Floating look" /><br/><sub><b>Floating</b></sub></td>
   </tr>
 </table>
+
+<div align="center">
+<img src="assets/screenshots/looks.png" width="720" alt="The in-game look picker" /><br/><sub><b>Pick a look in game</b></sub>
+</div>
 
 ## ⚡ Install
 
@@ -88,6 +98,9 @@ The full walkthrough (and AUR notes) is in
 ```sh
 cargo run --release
 ```
+
+To add it to your app menu, run `cargo build --release && ./assets/install.sh`.
+The script also installs `xclip`, `xdotool` and `xdg-utils` if they are missing.
 
 `cargo run` launches the overlay (the `kingsmerchant` binary is the workspace
 default). Alt-tab into POE2, hover an item, and press **Ctrl+C**.
