@@ -311,6 +311,7 @@ impl WinSurface {
         self.configured = false;
         self.kbd_focus = false;
         self.dragging = false;
+        self.moved = false;
         self.events.clear();
     }
 
@@ -614,14 +615,17 @@ impl WinSurface {
         // Placement every visible frame: follow a drag, else apply the place.
         if shown {
             let fixed = matches!(place, Placement::Fixed { .. });
-            if self.dragging || (self.dragged && !fixed) {
-                self.apply_margin();
-            } else {
+            if !self.dragging {
                 let size = (self.desired_width, self.desired_height);
                 let output = self.output_size(shared);
-                (self.margin_left, self.margin_top) = position(place, size, output);
-                self.apply_margin();
+                let at = (self.margin_left, self.margin_top);
+                (self.margin_left, self.margin_top) = if self.dragged && !fixed {
+                    keep_on_output(at, size, output)
+                } else {
+                    position(place, size, output)
+                };
             }
+            self.apply_margin();
         }
 
         self.apply_input_region(shared);
