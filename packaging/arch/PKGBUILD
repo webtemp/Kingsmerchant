@@ -12,7 +12,7 @@ pkgrel=1
 pkgdesc="Native POE2 price-check overlay for KDE Plasma 6 Wayland"
 arch=('x86_64')
 url="https://github.com/${_gh}/${_reponame}"
-license=('MIT OR GPL-3.0-or-later')
+license=('MIT OR GPL-3.0-or-later' 'OFL-1.1')
 
 # Disable makepkg's link-time optimization. Its `-flto` reaches the `cc` that
 # compiles the `ring` crate's assembly (the cc crate reads CFLAGS), turning
@@ -88,4 +88,11 @@ package() {
         "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-MIT"
     install -Dm644 "LICENSE-GPL" \
         "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-GPL"
+
+    local _ofl _look
+    for _ofl in crates/ui/src/looks/{*/fonts,*/assets/fonts}/*OFL*.txt; do
+        _look=${_ofl#crates/ui/src/looks/}
+        install -Dm644 "${_ofl}" \
+            "${pkgdir}/usr/share/licenses/${pkgname}/fonts/${_look%%/*}-${_ofl##*/}"
+    done
 }
