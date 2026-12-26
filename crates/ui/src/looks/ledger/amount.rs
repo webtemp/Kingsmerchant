@@ -1,6 +1,6 @@
 //! The two boxes every copy of the form repeats: what the article is, and what it fetches.
 
-use egui::{pos2, vec2, Align, Color32, Rect, Stroke, Ui, Vec2};
+use egui::{pos2, vec2, Align, Color32, Id, Rect, Sense, Stroke, Ui, Vec2};
 use parser::{Item, Rarity};
 
 use super::paper::{
@@ -17,6 +17,8 @@ use crate::model::{fmt_amount, ExchangePhase, Phase, PriceMode, ScoutPhase};
 const ARTICLE_H: f32 = 62.0;
 const AMOUNT_H: f32 = 134.0;
 const WORTH_H: f32 = 28.0;
+// From the bottom of the big figure to the bottom of the amount box.
+pub(super) const UNDER_FIGURE: f32 = 10.0 + WORTH_H + 13.0;
 const PHOTO: f32 = 44.0;
 const ASIDE_W: f32 = 148.0;
 
@@ -131,7 +133,7 @@ impl Screens<'_> {
         let facts = facts.join(", ");
         let (line, cut) = set_cut(ui, at, &facts, form(12.5), t.ink, facts_end - x);
         if cut {
-            let response = ui.interact(line, egui::Id::new("facts"), egui::Sense::hover());
+            let response = ui.interact(line, Id::new("facts"), Sense::hover());
             tip(ui, &response, &facts);
         }
     }
@@ -293,6 +295,9 @@ impl Screens<'_> {
                         word: p.currency,
                     }
                 }
+                None if pc.total > 0 => Amount::Nil(
+                    "Similar items are listed, but none of them has a price.".to_string(),
+                ),
                 None => Amount::Nil(
                     "Nobody is selling one like it. Untick a mod or lower its minimum on the \
                      Mods sheet."
@@ -396,17 +401,20 @@ fn fill_amount(ui: &Ui, r: Rect, state: Amount) {
         } => {
             let y = r.bottom() - 13.0;
             coins::paint(ui.painter(), pos2(left + 22.0, y - 25.0), 44.0, &word);
-            imprint(ui, pos2(left + 53.0, y), &figure, &word, width - 53.0);
+            let at = pos2(left + 53.0, y);
+            let (printed, cut) = imprint(ui, at, &figure, &word, width - 53.0);
+            if cut {
+                let response = ui.interact(printed, Id::new("headline"), Sense::hover());
+                tip(ui, &response, &format!("{figure} {word}"));
+            }
             let title = super::paper::wide(ui, "Median asking price", super::paper::bold(11.0));
             let at = pos2(left + title + 8.0, r.top() + 18.0);
-            set_cut(
-                ui,
-                at,
-                &basis,
-                form(11.0),
-                t.field_soft,
-                r.right() - at.x - 8.0,
-            );
+            let room = r.right() - at.x - 8.0;
+            let (line, cut) = set_cut(ui, at, &basis, form(11.0), t.field_soft, room);
+            if cut {
+                let response = ui.interact(line, Id::new("basis"), Sense::hover());
+                tip(ui, &response, &basis);
+            }
         }
         Amount::Waiting(text) => {
             let stars = "*".repeat(pulse(ui, 9));
@@ -415,7 +423,7 @@ fn fill_amount(ui: &Ui, r: Rect, state: Amount) {
             on_field(ui, pos2(left, r.bottom() - 13.0), &text, false);
         }
         Amount::Nil(text) => {
-            let done = imprint(ui, pos2(left, r.bottom() - 13.0), "NIL", "", width * 0.5);
+            let (done, _) = imprint(ui, pos2(left, r.bottom() - 13.0), "NIL", "", width * 0.5);
             let x = done.right() + 16.0;
             message(ui, r, x, &text, t.field_ink);
         }
@@ -429,7 +437,9 @@ fn fill_amount(ui: &Ui, r: Rect, state: Amount) {
                 -7.0,
                 red,
             );
-            let text = format!("Rate limited by the trade site. Trying again in {seconds} s.");
+            let text = format!(
+                "Rate limited by the trade site. The next search can go out in {seconds} s."
+            );
             message(ui, r, left + 134.0, &text, t.field_ink);
         }
         Amount::Void(text) => {
@@ -442,7 +452,7 @@ fn fill_amount(ui: &Ui, r: Rect, state: Amount) {
                 -7.0,
                 red,
             );
-            message(ui, r, left + 134.0, &plain_error(&text), t.field_ink);
+            message(ui, r, left + 134.0, &text, t.field_ink);
         }
         Amount::Blank(text) => {
             message(
@@ -453,19 +463,6 @@ fn fill_amount(ui: &Ui, r: Rect, state: Amount) {
                 t.field_ink,
             );
         }
-    }
-}
-
-fn plain_error(error: &str) -> String {
-    let Some((lead, body)) = error.find('{').map(|i| error.split_at(i)) else {
-        return error.to_string();
-    };
-    let said = serde_json::from_str::<serde_json::Value>(body)
-        .ok()
-        .and_then(|v| Some(v.pointer("/error/message")?.as_str()?.to_string()));
-    match said {
-        Some(said) => format!("{lead}{said}"),
-        None => error.to_string(),
     }
 }
 

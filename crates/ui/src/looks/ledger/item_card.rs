@@ -399,11 +399,55 @@ pub(super) fn item_preview(item: &serde_json::Value) -> ItemPreview {
 
 const SLIP_W: f32 = 430.0;
 const SLIP_PAD: f32 = 12.0;
+const HEAD_H: f32 = 60.0;
+const SHORT_HEAD_H: f32 = 30.0;
 
-pub(super) fn show_preview(ui: &Ui, row: Rect, item: &ItemPreview, foot: [&str; 2]) {
-    let bounds = surface(ui.ctx()).shrink(3.0);
-    let above = row.top() - 4.0 - bounds.top();
+#[derive(Debug)]
+struct Slot {
+    short: bool,
+    mods: usize,
+    top: f32,
+    height: f32,
+    below: bool,
+}
+
+// Never over the hovered row, and off the big figure whenever a shorter head can manage it.
+fn slot(row: Rect, bounds: Rect, figure: f32, rest: f32, mods: usize) -> Slot {
     let below = bounds.bottom() - row.bottom() - 4.0;
+    let above = |top: f32| row.top() - 4.0 - top;
+    let tall = |short: bool, mods: usize| {
+        let head = if short { SHORT_HEAD_H } else { HEAD_H };
+        let gap = if mods > 0 { 8.0 } else { 0.0 };
+        head + rest + gap + mods as f32 * LINE_H
+    };
+    let clear = below.max(above(figure));
+    let short = tall(false, mods) > clear && tall(true, mods) <= clear;
+    let room = below.max(above(bounds.top()));
+    let fits = ((room - tall(short, 1)) / LINE_H).floor().max(0.0) as usize + 1;
+    let mods = mods.min(fits);
+    let height = tall(short, mods);
+    let below = height <= below;
+    Slot {
+        short,
+        mods,
+        top: if below {
+            row.bottom() + 4.0
+        } else {
+            row.top() - 4.0 - height
+        },
+        height,
+        below,
+    }
+}
+
+pub(super) fn show_preview(
+    ui: &Ui,
+    row: Rect,
+    figure: f32,
+    item: &ItemPreview,
+    foot: [&str; 2],
+) -> bool {
+    let bounds = surface(ui.ctx()).shrink(3.0);
     let facts = item.facts();
     let width = SLIP_W - 2.0 * SLIP_PAD;
     let fact_rows = if facts.is_empty() {
@@ -411,26 +455,14 @@ pub(super) fn show_preview(ui: &Ui, row: Rect, item: &ItemPreview, foot: [&str; 
     } else {
         lines_of(ui, &facts, form(TEXT), width, 3)
     };
-    let fixed = 60.0 + fact_rows as f32 * LINE_H + 28.0;
-    let room = above.max(below);
-    let fits = (((room - fixed) / LINE_H).floor().max(1.0) as usize).min(item.mods.len());
-    let height = fixed + fits as f32 * LINE_H + if fits > 0 { 8.0 } else { 0.0 };
-    let y = if height <= below {
-        row.bottom() + 4.0
-    } else {
-        row.top() - 4.0 - height
-    };
-    let x = bounds.left() + 40.0;
-    let size = vec2(SLIP_W, height);
-    slip(
-        ui.ctx(),
-        Id::new("item-preview"),
-        pos2(x, y),
-        size,
-        |ui, r| {
-            print_slip(ui, r, item, &facts, fact_rows, fits, foot);
-        },
-    );
+    let rest = fact_rows as f32 * LINE_H + 28.0;
+    let slot = slot(row, bounds, figure, rest, item.mods.len());
+    let at = pos2(bounds.left() + 40.0, slot.top);
+    let size = vec2(SLIP_W, slot.height);
+    slip(ui.ctx(), Id::new("item-preview"), at, size, |ui, r| {
+        print_slip(ui, r, item, &facts, fact_rows, &slot, foot);
+    });
+    slot.below
 }
 
 fn print_slip(
@@ -439,26 +471,29 @@ fn print_slip(
     item: &ItemPreview,
     facts: &str,
     fact_rows: usize,
-    fits: usize,
+    slot: &Slot,
     [foot, median]: [&str; 2],
 ) {
     let t = active();
     let left = r.left() + SLIP_PAD;
     let width = r.width() - 2.0 * SLIP_PAD;
     let right = left + width;
+    let (fits, short) = (slot.mods, slot.short);
     let mut x = left;
     if let Some(icon) = &item.icon {
-        let photo = Rect::from_min_size(pos2(left, r.top() + 10.0), Vec2::splat(42.0));
+        let (inset, size) = if short { (4.0, 24.0) } else { (10.0, 42.0) };
+        let photo = Rect::from_min_size(pos2(left, r.top() + inset), Vec2::splat(size));
         show_icon(ui, icon, photo);
         x = photo.right() + 12.0;
     }
     let mut limit = right;
+    let raised = if short { 4.0 } else { 0.0 };
     for state in &item.states {
         let half = stamp_width(ui, state.word(), 10.5) / 2.0;
         let color = legible(state.ink(t.light), t.field, 4.5);
         stamp(
             ui,
-            pos2(limit - half, r.top() + 22.0),
+            pos2(limit - half, r.top() + 22.0 - raised),
             state.word(),
             10.5,
             -4.0,
@@ -467,19 +502,31 @@ fn print_slip(
         limit -= half * 2.0 + 6.0;
     }
     if item.foil {
-        let at = pos2(limit, r.top() + 26.0);
+        let at = pos2(limit, r.top() + 26.0 - raised);
         limit = set(ui, at, Align::Max, "foil", form(TEXT), t.field_soft).left() - 8.0;
     }
     let color = frame_color(item.frame_type);
     let title = item.name.as_deref().or(item.base.as_deref()).unwrap_or("");
     let lines_two = item.name.is_some() && item.base.is_some();
-    let at = pos2(x + 4.0, r.top() + if lines_two { 27.0 } else { 36.0 });
-    on_card(ui, at, title, typed(15.5), Some(color), limit - x - 8.0);
+    let line = match (short, lines_two) {
+        (true, _) => 22.0,
+        (false, true) => 27.0,
+        (false, false) => 36.0,
+    };
+    let at = pos2(x + 4.0, r.top() + line);
+    let title = on_card(ui, at, title, typed(15.5), Some(color), limit - x - 8.0);
     if let (Some(_), Some(base)) = (&item.name, &item.base) {
-        let at = pos2(x + 1.0, r.top() + 47.0);
-        set_cut(ui, at, base, form(TEXT), t.field_ink, right - x);
+        let (at, room) = if short {
+            let x = title.right() + 12.0;
+            (pos2(x, at.y), limit - x)
+        } else {
+            (pos2(x + 1.0, r.top() + 47.0), right - x)
+        };
+        if room > 30.0 {
+            set_cut(ui, at, base, form(TEXT), t.field_ink, room);
+        }
     }
-    let mut y = r.top() + 60.0;
+    let mut y = r.top() + if short { SHORT_HEAD_H } else { HEAD_H };
     if fact_rows > 0 {
         let at = pos2(left, y + 13.0);
         set_block(ui, at, facts, form(TEXT), t.field_soft, width, 3);
@@ -527,26 +574,54 @@ fn print_slip(
     set_cut(ui, pos2(left, y), &foot, form(11.5), t.field_soft, room);
 }
 
-fn on_card(ui: &Ui, at: egui::Pos2, text: &str, font: egui::FontId, mark: Option<Color32>, w: f32) {
+fn on_card(
+    ui: &Ui,
+    at: egui::Pos2,
+    text: &str,
+    font: egui::FontId,
+    mark: Option<Color32>,
+    w: f32,
+) -> Rect {
     let t = active();
     let dark = super::theme::ink_on(t.field) != super::theme::ink_on(Color32::WHITE);
     match mark {
         Some(color) if dark || !t.light => {
-            set_cut(ui, at, text, font, legible(color, t.field, 3.0), w);
+            set_cut(ui, at, text, font, legible(color, t.field, 3.0), w).0
         }
-        Some(color) => {
-            set_marked(ui, at, text, font, color, w, 1, seed(text));
-        }
-        None => {
-            set_cut(ui, at, text, font, legible(t.mods, t.field, 4.5), w);
-        }
+        Some(color) => set_marked(ui, at, text, font, color, w, 1, seed(text)),
+        None => set_cut(ui, at, text, font, legible(t.mods, t.field, 4.5), w).0,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{item_lines, item_preview, State};
+    use super::{item_lines, item_preview, pos2, slot, vec2, Rect, State};
     use crate::looks::common::markup::ModCat;
+
+    #[test]
+    fn the_slip_stays_inside_and_off_the_hovered_row() {
+        let bounds = Rect::from_min_max(pos2(3.0, 3.0), pos2(497.0, 564.0));
+        let (first_row, figure) = (254.0, 181.0);
+        for (i, mods, facts) in
+            (0..10_u8).flat_map(|i| (0..14).flat_map(move |m| (0..4_u8).map(move |f| (i, m, f))))
+        {
+            let top = first_row + 24.0 * f32::from(i);
+            let row = Rect::from_min_size(pos2(0.0, top), vec2(500.0, 24.0));
+            let slot = slot(row, bounds, figure, f32::from(facts) * 17.0 + 28.0, mods);
+            let bottom = slot.top + slot.height;
+            assert!(
+                slot.top >= bounds.top() && bottom <= bounds.bottom(),
+                "{i} {slot:?}"
+            );
+            assert!(
+                bottom <= row.top() || slot.top >= row.bottom(),
+                "{i} {slot:?}"
+            );
+            if mods <= 5 && facts <= 1 {
+                assert!(slot.top >= figure && slot.mods == mods, "{i} {slot:?}");
+            }
+        }
+    }
 
     /// Headless render: confirms the mod stat text reaches the paint output.
     #[test]

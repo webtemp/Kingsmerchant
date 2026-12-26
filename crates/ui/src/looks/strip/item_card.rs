@@ -82,6 +82,7 @@ impl Screens<'_> {
             .inner_margin(egui::Margin::symmetric(8.0, 6.0))
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
+                    .drag_to_scroll(false)
                     .max_height(300.0)
                     .show(ui, |ui| {
                         ui.add(

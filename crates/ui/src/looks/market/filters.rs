@@ -153,6 +153,7 @@ impl Screens<'_> {
         };
         if scrolls {
             egui::ScrollArea::vertical()
+                .drag_to_scroll(false)
                 .max_height(MODS_MAX_H)
                 .auto_shrink([false, true])
                 .show(ui, list);

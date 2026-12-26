@@ -45,7 +45,7 @@ fn fmt_long(v: f64, places: i32) -> String {
 
 pub(super) fn brief(v: f64) -> String {
     match v {
-        1e6.. => format!("{}m", fmt_amount(round_to(v / 1e6, 1))),
+        999_950.0.. => format!("{}m", fmt_amount(round_to(v / 1e6, 1))),
         1e4.. => format!("{}k", fmt_amount(round_to(v / 1e3, 1))),
         _ => figure(v),
     }
@@ -122,6 +122,7 @@ mod tests {
             (9999.0, "9999"),
             (13_250.55, "13.3k"),
             (12_500.0, "12.5k"),
+            (999_999.0, "1m"),
             (2_000_000.0, "2m"),
         ] {
             assert_eq!(brief(v), want);

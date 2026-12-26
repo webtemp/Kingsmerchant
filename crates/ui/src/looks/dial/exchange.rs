@@ -65,10 +65,11 @@ impl Screens<'_> {
                 say(ui, plan, "Checking", "poe2scout economy");
             }
             ScoutPhase::Done(price) => {
-                self.scout_reading(ui, plan, price);
+                let from = self.scout_reading(ui, plan, price) + 10.0;
                 let site = format!("Currency exchange {}", ph::ARROW_SQUARE_OUT);
                 let url = exchange_page_url(&self.app.config.league);
-                site_key(ui, plan, site, url, out);
+                let right = site_key(ui, plan, site, url, out) - 6.0;
+                self.notices(ui, plan, from, right);
             }
             ScoutPhase::NotFound => {
                 let why = "poe2scout has no price for this, so these are player offers from \
@@ -91,14 +92,14 @@ impl Screens<'_> {
         }
     }
 
-    fn scout_reading(&self, ui: &Ui, plan: &Plan, price: &ScoutPrice) {
+    fn scout_reading(&self, ui: &Ui, plan: &Plan, price: &ScoutPrice) -> f32 {
         let ink = ink();
         let dial = &plan.dial;
         let span = price.history.iter().map(|h| h.1);
         let span = span.chain(price.low).chain(price.high);
         let Some(scale) = Scale::around(price.exalted, span).map(Scale::eased) else {
             dial.paint_flag(ui, "NO READING", WARN);
-            return;
+            return plan.right_start(plan.foot_y);
         };
         dial.paint_scale(ui, &scale, Side::Right);
         dial.paint_pointer(ui.painter(), Side::Right);
@@ -109,10 +110,10 @@ impl Screens<'_> {
         if self.page(ui) == Page::Filters {
             trace(ui, plan, &scale, price);
         }
-        self.scout_facts(ui, plan, &scale, price);
+        self.scout_facts(ui, plan, &scale, price)
     }
 
-    fn scout_facts(&self, ui: &Ui, plan: &Plan, scale: &Scale, price: &ScoutPrice) {
+    fn scout_facts(&self, ui: &Ui, plan: &Plan, scale: &Scale, price: &ScoutPrice) -> f32 {
         let ink = ink();
         let mut rows: Vec<(Option<f64>, String, String)> = Vec::new();
         let ranged = price.low.zip(price.high).filter(|(lo, hi)| hi > lo);
@@ -180,6 +181,7 @@ impl Screens<'_> {
             let resp = ui.interact(rect, egui::Id::new("as-of"), Sense::hover());
             tip(ui, &resp, format!("Latest sample: {}", day(stamp)));
         }
+        rect.right()
     }
 
     fn exchange_fallback(
@@ -242,7 +244,8 @@ impl Screens<'_> {
                 site_key(ui, plan, site, url, out);
             }
         }
-        self.notices(ui, plan, plan.right_edge - 130.0);
+        let from = plan.right_start(plan.foot_y) + 4.0;
+        self.notices(ui, plan, from, plan.right_edge - 130.0);
     }
 
     fn pay_page(&mut self, ui: &Ui, plan: &Plan, ctx: &egui::Context, why: &str) {
@@ -379,7 +382,7 @@ fn ends(history: &[(String, f64)]) -> Vec<usize> {
     out
 }
 
-fn site_key(ui: &Ui, plan: &Plan, words: String, url: String, out: &mut Outcome) {
+fn site_key(ui: &Ui, plan: &Plan, words: String, url: String, out: &mut Outcome) -> f32 {
     let at = pos2(plan.right_edge + 3.0, plan.foot_y);
     let key = word_key(ui, Align2::RIGHT_CENTER, at, words, "exchange-site", false);
     tip(
@@ -390,6 +393,7 @@ fn site_key(ui: &Ui, plan: &Plan, words: String, url: String, out: &mut Outcome)
     if key.clicked() {
         out.open_url = Some(url);
     }
+    key.rect.left()
 }
 
 fn day(stamp: &str) -> String {

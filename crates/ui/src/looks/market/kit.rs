@@ -211,7 +211,7 @@ fn window(p: &Painter, r: Rect, fill: Color32, stroke: Color32) -> Vec<Shape> {
     }
     out.push(m.into());
     for (inset, width, color) in [
-        (1.5, 1.0, mix(edge, CREAM, 0.12)),
+        (1.5, 1.0_f32, mix(edge, CREAM, 0.12)),
         (2.5, 1.0, dim(edge, 0.62)),
         (5.5, 1.0, dim(edge, 0.55)),
     ] {
@@ -429,7 +429,7 @@ fn lit_title(
     };
     let mut parts = layout(1.0);
     if width(&parts) > room {
-        parts = layout((room / width(&parts)).max(0.45));
+        parts = layout((room / width(&parts)).max(0.35));
     }
     let total = width(&parts) + coin_w;
     let c = gold.center();
@@ -513,9 +513,9 @@ pub(super) fn disc(ui: &mut Ui, center: Pos2, kind: Disc, help: &str) -> bool {
             let d = vec2(4.6, 4.6 * s);
             p.line_segment(
                 [center - d, center + d],
-                Stroke::new(4.0, Color32::from_black_alpha(170)),
+                Stroke::new(4.0_f32, Color32::from_black_alpha(170)),
             );
-            p.line_segment([center - d, center + d], Stroke::new(2.0, ink));
+            p.line_segment([center - d, center + d], Stroke::new(2.0_f32, ink));
             for e in [-1.0, 1.0] {
                 p.circle_filled(center + d * e, 1.5, ink);
             }
@@ -589,7 +589,7 @@ pub(super) fn nameplate(p: &Painter, r: Rect, metal: Metal) {
         mirrored(FULL),
         tint,
     );
-    p.rect_stroke(r.shrink(0.5), 0.0, Stroke::new(1.0, dim(tint, trim)));
+    p.rect_stroke(r.shrink(0.5), 0.0, Stroke::new(1.0_f32, dim(tint, trim)));
 }
 
 pub(super) fn bar(ui: &mut Ui, title: &str, note: &str) -> Response {
@@ -676,7 +676,7 @@ pub(super) fn well_at(p: &Painter, r: Rect, hot: bool) {
     } else {
         dim(edge, 0.86)
     };
-    p.rect_stroke(r.shrink(1.0), 0.0, Stroke::new(1.0, line));
+    p.rect_stroke(r.shrink(1.0), 0.0, Stroke::new(1.0_f32, line));
     grade(
         p,
         Rect::from_min_max(r.min + vec2(2.0, 2.0), pos2(r.right() - 2.0, r.top() + 5.0)),
@@ -743,20 +743,20 @@ pub(super) fn tick(ui: &mut Ui, r: Rect, id: Id, on: &mut bool) -> Response {
         mix(edge, CREAM, 0.1)
     };
     p.rect_filled(r, 0.0, Color32::BLACK);
-    p.rect_stroke(r.shrink(0.5), 0.0, Stroke::new(1.0, line));
+    p.rect_stroke(r.shrink(0.5), 0.0, Stroke::new(1.0_f32, line));
     p.rect_filled(r.shrink(2.0), 0.0, dim(edge, 0.24));
     if *on {
         let at = |x: f32, y: f32| r.min + vec2(x * r.width(), y * r.height());
         let mark = vec![at(0.24, 0.52), at(0.44, 0.76), at(0.82, 0.20)];
         let glow = additive(accent_gold(), 0.24);
-        p.add(Shape::line(mark.clone(), Stroke::new(6.0, glow)));
+        p.add(Shape::line(mark.clone(), Stroke::new(6.0_f32, glow)));
         p.add(Shape::line(
             mark.clone(),
-            Stroke::new(3.4, Color32::from_black_alpha(150)),
+            Stroke::new(3.4_f32, Color32::from_black_alpha(150)),
         ));
         p.add(Shape::line(
             mark,
-            Stroke::new(2.1, mix(BONE, accent_gold(), 0.25)),
+            Stroke::new(2.1_f32, mix(BONE, accent_gold(), 0.25)),
         ));
     }
     resp
@@ -771,7 +771,7 @@ pub(super) fn ring(ui: &mut Ui, on: &mut bool) -> Response {
     let p = ui.painter();
     let edge = mix(brass(), CREAM, if resp.hovered() { 0.75 } else { 0.42 });
     p.circle_filled(r.center(), 9.0, Color32::BLACK);
-    p.circle_stroke(r.center(), 8.4, Stroke::new(1.4, edge));
+    p.circle_stroke(r.center(), 8.4, Stroke::new(1.4_f32, edge));
     if *on {
         p.circle_filled(r.center(), 7.0, additive(accent_gold(), 0.16));
         p.circle_filled(r.center(), 4.6, dim(accent_gold(), 0.72));
@@ -815,7 +815,7 @@ pub(super) fn slider(
     p.rect_stroke(
         track.shrink(0.5),
         5.5,
-        Stroke::new(1.0, mix(edge, CREAM, 0.12)),
+        Stroke::new(1.0_f32, mix(edge, CREAM, 0.12)),
     );
     let c = pos2(x, track.center().y);
     let (w, h) = if resp.hovered() || resp.dragged() {
@@ -1043,7 +1043,7 @@ pub(super) fn tabs<T: PartialEq + Copy>(
         };
         let mut outline: Vec<Pos2> = left.into_iter().rev().collect();
         outline.extend(right);
-        p.add(Shape::line(outline, Stroke::new(1.0, rim)));
+        p.add(Shape::line(outline, Stroke::new(1.0_f32, rim)));
         let ink = if on {
             Color32::from_rgb(0xd6, 0xd2, 0xc6)
         } else if hot {
@@ -1229,7 +1229,7 @@ pub(super) fn icon_button(ui: &mut Ui, r: Rect, id: Id, b: &IconButton) -> Respo
         let line = mix(brass(), CREAM, if hot { 0.55 } else { 0.3 });
         p.add(Shape::closed_line(
             pinched(r.shrink(1.0)),
-            Stroke::new(1.2, line),
+            Stroke::new(1.2_f32, line),
         ));
     }
     let ink = if !b.enabled {
@@ -1319,7 +1319,7 @@ pub(super) fn tip(resp: &Response, text: &str) {
     tip_at(resp, text, false);
 }
 
-fn tip_beside(resp: &Response, text: &str) {
+pub(super) fn tip_beside(resp: &Response, text: &str) {
     tip_at(resp, text, true);
 }
 
@@ -1376,8 +1376,8 @@ fn tip_at(resp: &Response, text: &str, beside: bool) {
     };
     let r = Rect::from_min_size(at, size);
     p.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(3, 3, 4, 246));
-    p.rect_stroke(r.shrink(0.5), 0.0, Stroke::new(1.0, brass()));
-    p.rect_stroke(r.shrink(2.5), 0.0, Stroke::new(1.0, dim(brass(), 0.35)));
+    p.rect_stroke(r.shrink(0.5), 0.0, Stroke::new(1.0_f32, brass()));
+    p.rect_stroke(r.shrink(2.5), 0.0, Stroke::new(1.0_f32, dim(brass(), 0.35)));
     p.galley(r.min + vec2(10.0, 6.0), g, VALUE);
 }
 
@@ -1479,7 +1479,7 @@ fn style(style: &mut egui::Style) {
     style.interaction.tooltip_delay = 0.35;
     let v = &mut style.visuals;
     *v = egui::Visuals::dark();
-    let line = Stroke::new(1.0, Color32::from_rgb(0x6a, 0x60, 0x4c));
+    let line = Stroke::new(1.0_f32, Color32::from_rgb(0x6a, 0x60, 0x4c));
     v.override_text_color = None;
     v.window_rounding = 0.0.into();
     v.menu_rounding = 0.0.into();
@@ -1489,8 +1489,8 @@ fn style(style: &mut egui::Style) {
     v.window_shadow = egui::Shadow::NONE;
     v.extreme_bg_color = Color32::from_rgb(8, 8, 9);
     v.selection.bg_fill = Color32::from_rgb(0x5a, 0x4a, 0x2a);
-    v.selection.stroke = Stroke::new(1.0, CREAM);
-    v.text_cursor.stroke = Stroke::new(1.5, CREAM);
+    v.selection.stroke = Stroke::new(1.0_f32, CREAM);
+    v.text_cursor.stroke = Stroke::new(1.5_f32, CREAM);
     for (w, fg, bg) in [
         (
             &mut v.widgets.noninteractive,
@@ -1516,7 +1516,7 @@ fn style(style: &mut egui::Style) {
     ] {
         w.rounding = 0.0.into();
         w.expansion = 0.0;
-        w.fg_stroke = Stroke::new(1.0, fg);
+        w.fg_stroke = Stroke::new(1.0_f32, fg);
         w.bg_fill = bg;
         w.weak_bg_fill = bg;
         w.bg_stroke = line;

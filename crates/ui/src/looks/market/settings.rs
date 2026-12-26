@@ -760,7 +760,8 @@ fn slide(
 }
 
 fn settled(resp: &egui::Response) -> bool {
-    resp.drag_stopped() || (resp.changed() && !resp.dragged())
+    let held = resp.dragged() || resp.is_pointer_button_down_on();
+    resp.drag_stopped() || resp.clicked() || (resp.changed() && !held)
 }
 
 fn help(ui: &mut Ui, text: &str) {

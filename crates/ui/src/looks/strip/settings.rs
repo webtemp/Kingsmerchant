@@ -926,7 +926,7 @@ fn preset_card(
     ui.painter().rect_stroke(
         cell,
         RADIUS,
-        Stroke::new(if same { 2.0 } else { 1.0 }, edge),
+        Stroke::new(if same { 2.0 } else { 1.0_f32 }, edge),
     );
     response.clicked()
 }

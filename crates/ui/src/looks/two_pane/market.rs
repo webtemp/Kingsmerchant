@@ -1,13 +1,14 @@
 //! The price side of the popup: headline price, price axis, and the states without results.
 
-use egui::{pos2, vec2, Color32, Pos2, Rect, Shape, Stroke, Ui};
+use egui::{pos2, vec2, Color32, Id, Pos2, Rect, Sense, Shape, Stroke, Ui};
 use egui_phosphor::regular as ph;
 use trade_api::{PriceCheck, PriceEstimate};
 
 use crate::model::fmt_amount;
 
 use super::kit::{
-    self, centred_y, icon, line, medium, on_baseline, para, regular, right_aligned, semibold, Look,
+    self, centred_y, icon, line, medium, on_baseline, para, regular, right_aligned, semibold, tip,
+    Look,
 };
 use super::theme::{accent_gold, affix_blue, fade, mix, Tone};
 use crate::looks::common::coins;
@@ -62,19 +63,29 @@ pub(super) fn hero(ui: &Ui, at: Pos2, width: f32, hero: &Hero) {
         at.x += 51.0;
         width -= 51.0;
     }
-    let unit = line(ui, hero.unit, medium(23.0), fade(hero.color, 0.82), width);
-    let over = line(ui, hero.over, medium(12.5), tone.ink3, width);
-    let side = unit.size().x.max(over.size().x) + 12.0;
+    let natural = |text: &str, font| line(ui, text, font, hero.color, f32::INFINITY).size().x;
+    let side = natural(hero.unit, medium(23.0)).max(natural(hero.over, medium(12.5)));
+    let number = |size: f32| line(ui, hero.number, semibold(size), hero.color, f32::INFINITY);
     let number = [62.0, 50.0, 40.0, 30.0]
         .into_iter()
-        .map(|size| line(ui, hero.number, semibold(size), hero.color, f32::INFINITY))
-        .find(|g| g.size().x + side <= width)
-        .unwrap_or_else(|| line(ui, hero.number, semibold(30.0), hero.color, width - side));
+        .map(number)
+        .find(|g| g.size().x + side.min(110.0) + 12.0 <= width)
+        .unwrap_or_else(|| number(24.0));
+    let room = (width - number.size().x - 12.0).max(40.0);
+    let size = coins::fitting(ui.painter(), hero.unit, 23.0, room, medium).max(13.0);
+    let unit = line(ui, hero.unit, medium(size), fade(hero.color, 0.82), room);
+    let over = line(ui, hero.over, medium(12.5), tone.ink3, room);
     let base = at.y + 50.0;
     let painter = ui.painter();
     let right = on_baseline(painter, pos2(at.x - 2.0, base), number);
     on_baseline(painter, pos2(right + 10.0, base - 30.0), over);
-    on_baseline(painter, pos2(right + 9.0, base), unit);
+    let cut = unit.elided;
+    let end = on_baseline(painter, pos2(right + 9.0, base), unit);
+    if cut {
+        let spot = Rect::from_x_y_ranges(right + 9.0..=end, base - 20.0..=base + 6.0);
+        let id = Id::new("median-currency");
+        tip(ui.interact(spot, id, Sense::hover()), hero.unit);
+    }
 }
 
 pub(super) fn currency_color(currency: &str, tone: Tone) -> Color32 {
@@ -270,8 +281,15 @@ impl Axis<'_> {
             }
         }
         if !others.is_empty() {
-            let text = line(ui, others.join(", "), medium(12.0), tone.ink3, 82.0);
-            right_aligned(painter, layout.rect.right(), y, text);
+            let others = others.join(", ");
+            let text = line(ui, &others, medium(12.0), tone.ink3, 82.0);
+            let (cut, size) = (text.elided, text.size());
+            let x = right_aligned(painter, layout.rect.right(), y, text);
+            if cut {
+                let spot = Rect::from_min_size(pos2(x, y - size.y / 2.0), size);
+                let id = Id::new("other-currencies");
+                tip(ui.interact(spot, id, Sense::hover()), &others);
+            }
         }
         let room = span.1 - span.0 - 20.0;
         let (text, center) = if self.estimate_loading {

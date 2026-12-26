@@ -104,6 +104,7 @@ impl Screens<'_> {
         let rows =
             self.app.equipment.len() + self.app.filters.len() + self.app.unfilterable_mods.len();
         egui::ScrollArea::vertical()
+            .drag_to_scroll(false)
             .id_salt("mods")
             .max_height(MAX_LIST_H)
             .auto_shrink([false, true])

@@ -158,7 +158,7 @@ impl Screens<'_> {
         }
         if let (Some(wait), false) = (self.app.client.retry_in(), self.plaque_counts_down()) {
             let secs = (wait.as_millis() as u64).div_ceil(1000);
-            let words = format!("Rate limited, trying again in {secs}s");
+            let words = format!("Rate limited, the next search can go out in {secs}s");
             notice(ui, ph::HOURGLASS, &words, WARN);
         }
     }
@@ -229,6 +229,7 @@ impl Screens<'_> {
             .inner_margin(10.0)
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
+                    .drag_to_scroll(false)
                     .max_height(380.0)
                     .auto_shrink([false, true])
                     .show(ui, |ui| {

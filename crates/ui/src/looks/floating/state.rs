@@ -1,8 +1,4 @@
-use std::collections::HashMap;
 use std::time::Instant;
-
-use parser::ModSource;
-use trade_api::{LocalContext, MappedStat};
 
 use super::Screens;
 use crate::model::{ExchangePhase, Phase, PriceMode, ScoutPhase, View};
@@ -32,11 +28,6 @@ pub(super) enum SettingsPage {
     System,
 }
 
-pub(super) struct Roll {
-    pub(super) values: Vec<f64>,
-    pub(super) source: Option<ModSource>,
-}
-
 #[derive(Default)]
 pub(crate) struct State {
     pub(super) filter_tab: FilterTab,
@@ -46,7 +37,6 @@ pub(crate) struct State {
     pub(super) item_at: Option<Instant>,
     pub(super) result_at: Option<Instant>,
     pub(super) last_price: Option<(String, String)>,
-    pub(super) rolls: HashMap<String, Roll>,
     seen_item: Option<u64>,
     answered: bool,
 }
@@ -67,7 +57,6 @@ impl Screens<'_> {
             self.app.looks.floating.reading_item = false;
             self.app.looks.floating.last_price = None;
             self.app.looks.floating.answered = false;
-            self.app.looks.floating.rolls = self.rolls();
             self.app.looks.floating.filter_tab = FilterTab::default();
         }
         let answered = match self.app.mode {
@@ -115,39 +104,4 @@ impl Screens<'_> {
             Page::Item | Page::Text => {}
         }
     }
-
-    fn rolls(&self) -> HashMap<String, Roll> {
-        let mut rolls = HashMap::new();
-        let Some(item) = &self.app.item else {
-            return rolls;
-        };
-        let stats = self.app.client.stats();
-        let local = LocalContext::for_item(item);
-        let sourced: Vec<(ModSource, Vec<MappedStat>)> = item
-            .modifiers
-            .iter()
-            .filter_map(|m| Some((m.source?, stats.map_modifier(m, local))))
-            .collect();
-        for mapped in stats.map_item(item) {
-            let source = sourced
-                .iter()
-                .find(|(_, stats)| stats.iter().any(|s| same_affix(s, &mapped)))
-                .map(|(source, _)| *source);
-            let values = mapped.values;
-            rolls.entry(mapped.id).or_insert(Roll { values, source });
-        }
-        let skills = item.properties.iter().filter(|p| p.name == "Grants Skill");
-        for mapped in skills.filter_map(|p| stats.map_granted_skill(&p.value)) {
-            rolls.entry(mapped.id).or_insert(Roll {
-                values: mapped.values,
-                source: None,
-            });
-        }
-        rolls
-    }
-}
-
-fn same_affix(a: &MappedStat, b: &MappedStat) -> bool {
-    let affix = |m: &MappedStat| !matches!(m.stat_type.as_str(), "implicit" | "enchant" | "rune");
-    affix(a) == affix(b) && a.id.rsplit('.').next() == b.id.rsplit('.').next()
 }

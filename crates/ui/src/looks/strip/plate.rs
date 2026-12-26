@@ -1,4 +1,4 @@
-use egui::{pos2, vec2, Align2, Color32, Rect, Rounding, Sense, Stroke, Ui};
+use egui::{pos2, vec2, Align2, Color32, Id, Rect, Rounding, Sense, Stroke, Ui};
 use egui_phosphor::regular as ph;
 use trade_api::{Presence, ScoutPrice};
 
@@ -58,7 +58,9 @@ impl Screens<'_> {
             return Answer::Missed(hint.clone());
         }
         if let Phase::Failed(e) = &self.app.phase {
-            return if self.app.item.is_none() && !self.app.item_text.trim().is_empty() {
+            let unread = self.app.clipboard_error().is_some();
+            let copied = !self.app.item_text.trim().is_empty();
+            return if self.app.item.is_none() && copied && !unread {
                 Answer::NotAnItem(e.clone())
             } else {
                 Answer::Failed(e.clone())
@@ -89,7 +91,7 @@ impl Screens<'_> {
     fn exchange_answer(&self) -> Answer {
         match &self.app.scout_phase {
             ScoutPhase::Idle => Answer::Idle,
-            ScoutPhase::Loading => self.searching(),
+            ScoutPhase::Loading => Answer::Searching,
             ScoutPhase::Done(price) => Answer::Price(Price {
                 amount: price.exalted,
                 unit: "exalted".to_string(),
@@ -227,7 +229,7 @@ impl Screens<'_> {
                 } else {
                     title(ui, head, "Nothing to price", theme.ground_ink);
                 }
-                let shown = prose(ui, side, &plain_error(&error));
+                let shown = prose(ui, side, &error);
                 ui.interact(shown, ui.id().with("error"), Sense::hover())
                     .tip(&error);
                 self.actions(ui, side, |screens, ui| {
@@ -239,6 +241,9 @@ impl Screens<'_> {
                         screens.read_clipboard_button(ui, ctx);
                     }
                 });
+                if self.app.item.is_some() {
+                    self.estimate(ui, side);
+                }
             }
             Answer::NoMatch(total) => {
                 self.item_title(ui, head);
@@ -725,19 +730,6 @@ impl Screens<'_> {
     }
 }
 
-fn plain_error(error: &str) -> String {
-    let Some((what, body)) = error.split_once(": {") else {
-        return error.to_string();
-    };
-    serde_json::from_str::<serde_json::Value>(&format!("{{{body}"))
-        .ok()
-        .and_then(|v| {
-            let message = v.pointer("/error/message")?.as_str()?;
-            Some(format!("{what}: {message}"))
-        })
-        .unwrap_or_else(|| error.to_string())
-}
-
 fn offers(n: usize) -> String {
     if n == 1 {
         "1 offer".to_string()
@@ -780,7 +772,7 @@ fn fit(ui: &Ui, text: &str, size: f32, width: f32, color: Color32) -> std::sync:
     let mut size = size;
     loop {
         let galley = line(ui, text, numerals(size), color, f32::INFINITY);
-        if galley.size().x <= width || size <= 11.0 {
+        if galley.size().x <= width || size <= 9.0 {
             return galley;
         }
         size -= 1.0;
@@ -819,7 +811,8 @@ fn figure(ui: &Ui, slab: Rect, price: &Price, ink: Color32) {
     let left = inner.left() - amount.mesh_bounds.left();
     let top = slab.top() + BASE_Y - baseline(ui, size);
     let shown = put(ui, pos2(left, top), Align2::LEFT_TOP, amount);
-    put(
+    let cut = unit.elided;
+    let unit = put(
         ui,
         pos2(
             shown.right() + 6.0,
@@ -828,6 +821,10 @@ fn figure(ui: &Ui, slab: Rect, price: &Price, ink: Color32) {
         Align2::LEFT_TOP,
         unit,
     );
+    if cut {
+        ui.interact(unit, Id::new("headline-unit"), Sense::hover())
+            .tip(&price.unit);
+    }
     let note = line(ui, &price.note, body(14.0), ink, whole.width());
     put(
         ui,
@@ -961,16 +958,6 @@ mod tests {
 
     fn slot(i: usize) -> Rect {
         Rect::from_min_size(pos2(i as f32 * 10.0, 0.0), vec2(8.0, 8.0))
-    }
-
-    #[test]
-    fn errors_drop_their_json_wrapper() {
-        assert_eq!(
-            plain_error(r#"trade API returned HTTP 500: {"error":{"code":8,"message":"Oops"}}"#),
-            "trade API returned HTTP 500: Oops"
-        );
-        assert_eq!(plain_error("no route: {odd"), "no route: {odd");
-        assert_eq!(plain_error("timed out"), "timed out");
     }
 
     #[test]

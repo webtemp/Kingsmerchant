@@ -19,7 +19,7 @@ use egui::{pos2, vec2, Color32, Context, Id, Pos2, Rect, Ui};
 use egui_phosphor::regular as ph;
 
 use crate::looks::{surface_area, Design, SurfaceFrame, LOOK_TIP};
-use crate::model::{fmt_amount, Phase, PriceMode, ScoutPhase, View};
+use crate::model::{fmt_amount, ExchangePhase, Phase, PriceMode, ScoutPhase, View};
 use crate::{CopyStatus, QuickModeApp, Surface, FILTER_DEBOUNCE, SHOWN};
 
 use dial::{Face, Mood, Ring};
@@ -302,14 +302,20 @@ impl Screens<'_> {
         if self.app.awaiting_copy {
             return Face::message("Reading", &["the item"]).with_ring(Ring::Sweep);
         }
-        let waiting = !matches!(self.app.phase, Phase::Done(_) | Phase::Idle);
+        let offers = self.app.mode == PriceMode::Exchange
+            && self.exchange_fallback()
+            && !matches!(self.app.exchange_phase, ExchangePhase::Done(_));
+        let waiting = offers || !matches!(self.app.phase, Phase::Done(_) | Phase::Idle);
         if let (true, Some(wait)) = (waiting, self.app.client.retry_in()) {
             let secs = (wait.as_millis() as u64).div_ceil(1000);
             return Face {
                 numeral: true,
                 above: "rate limited".to_string(),
                 unit: if secs == 1 { "second" } else { "seconds" }.to_string(),
-                below: vec!["then searching again".to_string()],
+                below: vec![format!(
+                    "then {}",
+                    self.app.if_queued("searching again", "click to try again")
+                )],
                 ..Face::message(&secs.to_string(), &[])
             }
             .with_ring(Ring::Left {
@@ -325,7 +331,11 @@ impl Screens<'_> {
         }
         match &self.app.phase {
             Phase::Idle => Face::message("Waiting", &["for an item"]),
-            Phase::Failed(_) => Face::message("Failed", &["click to try again"]),
+            Phase::Failed(_) => {
+                let mut face = Face::message("Failed", &["click to try again"]);
+                face.below.extend(self.estimate_words(""));
+                face
+            }
             Phase::Loading => match &self.app.looks.floating.last_price {
                 Some((amount, currency)) => Face {
                     mood: Mood::Stale,
@@ -345,6 +355,14 @@ impl Screens<'_> {
         if self.app.hint.is_some() {
             return Face::message("No item", &["was copied"]);
         }
+        if let Some(error) = self.app.clipboard_error() {
+            let why = if error.contains("empty") {
+                "the clipboard is empty"
+            } else {
+                "the clipboard can't be read"
+            };
+            return Face::message("No item", &[why]);
+        }
         if !self.app.item_text.trim().is_empty() {
             return Face::message("Not an item", &["PoE2 didn't copy one"]);
         }
@@ -354,6 +372,21 @@ impl Screens<'_> {
         )
     }
 
+    fn estimate_words(&self, own: &str) -> Option<String> {
+        if self.app.estimate_loading {
+            return Some("poeprices…".to_string());
+        }
+        let est = self.app.estimate.as_ref()?;
+        let unit = match est.currency.as_str() {
+            same if same == own => String::new(),
+            "exalted" => " ex".to_string(),
+            "divine" => " div".to_string(),
+            other => format!(" {other}"),
+        };
+        let (min, max) = (fmt_amount(est.min), fmt_amount(est.max));
+        Some(format!("poeprices {min}–{max}{unit}"))
+    }
+
     fn price_face(&self, pc: &trade_api::PriceCheck) -> Face {
         let Some(price) = pc.median_price() else {
             let below = if pc.total == 0 {
@@ -361,7 +394,9 @@ impl Screens<'_> {
             } else {
                 ["listed has a price", "click to try again"]
             };
-            return Face::message("Nothing", &below);
+            let mut face = Face::message("Nothing", &below);
+            face.below.extend(self.estimate_words(""));
+            return face;
         };
         let mut below = Vec::new();
         if self.app.filter_dirty {
@@ -369,17 +404,8 @@ impl Screens<'_> {
                 "searching again soon,".to_string(),
                 "click for now".to_string(),
             ];
-        } else if self.app.estimate_loading {
-            below.push("poeprices…".to_string());
-        } else if let Some(est) = &self.app.estimate {
-            let unit = match est.currency.as_str() {
-                same if same == price.currency => "",
-                "exalted" => " ex",
-                "divine" => " div",
-                other => other,
-            };
-            let (min, max) = (fmt_amount(est.min), fmt_amount(est.max));
-            below.push(format!("poeprices {min}–{max}{unit}"));
+        } else {
+            below.extend(self.estimate_words(&price.currency));
         }
         let ring = if self.app.filter_dirty {
             let due = self.app.filter_changed_at + FILTER_DEBOUNCE;
@@ -423,9 +449,13 @@ impl Screens<'_> {
         if let Some(hint) = &self.app.hint {
             warn(hint.clone(), "", false);
         }
-        if let (Phase::Done(_), Some(wait)) = (&self.app.phase, self.app.client.retry_in()) {
+        let shown = match self.app.mode {
+            PriceMode::Item => matches!(self.app.phase, Phase::Done(_)),
+            PriceMode::Exchange => matches!(self.app.exchange_phase, ExchangePhase::Done(_)),
+        };
+        if let (true, Some(wait)) = (shown, self.app.client.retry_in()) {
             let secs = (wait.as_millis() as u64).div_ceil(1000);
-            warn(format!("Rate limited, next search in {secs}s"), "", false);
+            warn(format!("Rate limited, can search in {secs}s"), "", false);
         }
         if self.app.mode == PriceMode::Exchange && self.exchange_fallback() {
             let (why, cause) = match &self.app.scout_phase {
@@ -738,6 +768,7 @@ impl Screens<'_> {
             let rect = blade.inner().shrink2(vec2(2.0, 8.0));
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
             egui::ScrollArea::vertical()
+                .drag_to_scroll(false)
                 .auto_shrink([false, false])
                 .show(&mut child, |ui| {
                     ui.add(

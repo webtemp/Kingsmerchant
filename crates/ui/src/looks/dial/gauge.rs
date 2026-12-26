@@ -209,7 +209,7 @@ impl Dial {
         let (r0, r1, w) = if hot {
             (self.face() - 12.0, self.r + 2.0, 5.0)
         } else {
-            (self.face() - 1.0, self.r, 3.0)
+            (self.face() - 1.0, self.r, 3.0_f32)
         };
         p.line_segment(
             [self.at(side, angle, r0), self.at(side, angle, r1)],
@@ -349,7 +349,8 @@ impl Dial {
 
     pub(super) fn paint_unit(&self, ui: &Ui, currency: &str) {
         let id = currency.to_lowercase();
-        let word = line(ui, id.clone(), bold(21.0), ink().mark);
+        let size = coins::fitting(ui.painter(), &id, 21.0, ROOM - 30.0, bold);
+        let word = line(ui, id.clone(), bold(size), ink().mark);
         let at = self.c + vec2(0.0, 38.0);
         let parts = vec![(id.as_str(), word)];
         coins::row(ui.painter(), at, egui::Align::Center, 26.0, 0.0, parts);

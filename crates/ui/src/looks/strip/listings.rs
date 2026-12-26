@@ -342,17 +342,21 @@ fn listing_row(ui: &mut Ui, rect: Rect, ask: &Ask, focused: bool, out: &mut Outc
 
     let price = ask.price_text();
     let size = coins::fitting(ui.painter(), &price, 17.0, AMOUNT_RIGHT - 22.0, numerals);
-    write(
-        ui,
-        at(AMOUNT_RIGHT),
-        Align2::RIGHT_CENTER,
-        &price,
-        numerals(size),
-        theme.ink,
-    );
+    let price = line(ui, &price, numerals(size), theme.ink, f32::INFINITY);
+    let amount_right = AMOUNT_RIGHT.max(22.0 + price.size().x);
+    put(ui, at(amount_right), Align2::RIGHT_CENTER, price);
     coins::paint(ui.painter(), at(11.0), 18.0, &ask.unit);
-    let unit = line(ui, short_unit(&ask.unit), body(14.0), theme.dim, 35.0);
-    put(ui, at(AMOUNT_RIGHT + 4.0), Align2::LEFT_CENTER, unit);
+    let name = short_unit(&ask.unit);
+    let room = SELLER_LEFT - 20.0 - amount_right - 4.0;
+    let size = coins::fitting(ui.painter(), name, 14.0, room, body).max(11.5);
+    let unit = line(ui, name, body(size), theme.dim, room);
+    let cut = unit.elided;
+    let shown = put(ui, at(amount_right + 4.0), Align2::LEFT_CENTER, unit);
+    if cut {
+        let cell = Rect::from_x_y_ranges(shown.x_range(), rect.y_range());
+        ui.interact(cell, ui.auto_id_with("unit"), Sense::hover())
+            .tip(name);
+    }
 
     let dot = at(SELLER_LEFT - 12.0);
     if ask.presence == Presence::Offline {
@@ -370,12 +374,15 @@ fn listing_row(ui: &mut Ui, rect: Rect, ask: &Ask, focused: bool, out: &mut Outc
         right = row_actions(ui, ask, lit, out);
     });
     right -= 6.0;
-    if let Some(state) = ask.states.first() {
+    let left = rect.left() + SELLER_LEFT;
+    for (i, state) in ask.states.iter().enumerate() {
         let color = readable(state.color(), theme.overlay_fill);
         let word = line(ui, state.label(), body(13.5), color, 90.0);
+        if i > 0 && right - word.size().x < left + 80.0 {
+            break;
+        }
         right = put(ui, pos2(right, mid), Align2::RIGHT_CENTER, word).left() - 8.0;
     }
-    let left = rect.left() + SELLER_LEFT;
     let seller_ink = if ask.presence == Presence::Offline {
         theme.dim
     } else {
@@ -520,6 +527,6 @@ mod tests {
             states(serde_json::json!({"identified": false, "duplicated": true})),
             ["unidentified", "mirrored"]
         );
-        assert!(states(serde_json::json!({"identified": true})).is_empty());
+        assert_eq!(states(serde_json::json!({"identified": true})).len(), 0);
     }
 }

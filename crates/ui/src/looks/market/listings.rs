@@ -5,6 +5,7 @@ use egui_phosphor::fill as ph;
 use trade_api::{Presence, PriceCheck};
 
 use crate::looks::common::actions::send_chat_to_poe2;
+use crate::looks::common::coins;
 use crate::model::fmt_amount;
 use crate::SHOWN;
 
@@ -12,8 +13,8 @@ use super::item_card::{
     item_preview, show_item_preview_at_cursor, ItemPreview, MIRRORED_TEXT, SANCTIFIED_TEXT,
 };
 use super::kit::{
-    bar, caps, coin, dim, elided, icon_button, orb, plain, prose, put_galley, strip, write, Glow,
-    IconButton, ASH, BAD, SOOT, TAN, VALUE, WARN,
+    bar, caps, coin, dim, elided, icon_button, orb, plain, prose, put_galley, strip, surface, tip,
+    tip_beside, write, Glow, IconButton, ASH, BAD, SOOT, TAN, VALUE, WARN,
 };
 use super::origin::capitalised;
 use super::theme::online_dot as online_color;
@@ -152,13 +153,12 @@ pub(super) fn show_results(
     bar(ui, "Search Results", &note);
     if rows.is_empty() {
         ui.add_space(14.0);
-        prose(
-            ui,
-            "Nothing on the market matches. Untick a modifier or lower its minimum, then search again.",
-            VALUE,
-            14.5,
-            egui::Align::Center,
-        );
+        let text = if pc.total > 0 {
+            "Similar items are listed, but none of them has a price."
+        } else {
+            "Nothing on the market matches. Untick a modifier or lower its minimum, then search again."
+        };
+        prose(ui, text, VALUE, 14.5, egui::Align::Center);
         ui.add_space(8.0);
         return;
     }
@@ -192,7 +192,7 @@ pub(super) fn results_table(
         // contains_pointer() triggers anywhere on the row, unlike hovered().
         let over = resp.contains_pointer();
         strip(ui.painter(), r, over);
-        listing(ui, r, row);
+        listing(ui, r, i, row);
         let actions = r.with_min_x(r.right() - 4.0 * ACTION - 6.0);
         action_buttons(ui, actions, i, row, over, copied, teleport);
         let on_actions = ui
@@ -207,7 +207,7 @@ pub(super) fn results_table(
 
 const ACTION: f32 = 25.0;
 
-fn listing(ui: &Ui, r: Rect, row: &RowData) {
+fn listing(ui: &Ui, r: Rect, index: usize, row: &RowData) {
     let p = ui.painter();
     let mid = r.center().y;
     let gone = row.presence == Presence::Offline;
@@ -217,7 +217,7 @@ fn listing(ui: &Ui, r: Rect, row: &RowData) {
         pos2(r.left() + 80.0, mid),
         Align2::RIGHT_CENTER,
         &row.amount,
-        plain(16.5),
+        plain(coins::fitting(p, &row.amount, 16.5, 49.0, plain)),
         ink(VALUE),
     );
     if !row.currency.is_empty() {
@@ -228,8 +228,20 @@ fn listing(ui: &Ui, r: Rect, row: &RowData) {
             coin(ui.ctx(), &row.currency),
         );
     }
-    let name = elided(p, &capitalised(&row.currency), caps(14.5), ink(TAN), 72.0);
-    put_galley(p, pos2(r.left() + 87.0, mid), Align2::LEFT_CENTER, name);
+    let currency = capitalised(&row.currency);
+    let name = elided(p, &currency, caps(14.5), ink(TAN), 72.0);
+    let cut = name.elided;
+    let name = put_galley(p, pos2(r.left() + 87.0, mid), Align2::LEFT_CENTER, name);
+    if cut {
+        let cell = Rect::from_x_y_ranges(name.x_range(), r.y_range());
+        let resp = ui.interact(cell, Id::new(("currency", index)), Sense::hover());
+        // Above the row it would land on the item preview.
+        if cell.bottom() + 40.0 > surface(ui.ctx()).bottom() {
+            tip_beside(&resp, &currency);
+        } else {
+            tip(&resp, &currency);
+        }
+    }
 
     let (word, tint) = match row.presence {
         Presence::Online => ("", online_color()),

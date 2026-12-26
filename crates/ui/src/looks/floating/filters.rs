@@ -12,7 +12,6 @@ use super::kit::{self, bold, medium, Field};
 use super::shape::{Blade, Side};
 use super::theme::{self, affix};
 use super::wings::Wings;
-use super::words::filled_template;
 
 pub(super) const UNDOCKED: f32 = 14.0;
 pub(super) const MORE_ROWS: usize = 6;
@@ -193,12 +192,8 @@ impl Screens<'_> {
         }
         for (i, r) in self.app.filters.iter_mut().enumerate() {
             if let Some(blade) = wings.row(ui, Side::Left, row) {
-                let roll = self.app.looks.floating.rolls.get(&r.id);
-                let label = match roll {
-                    Some(roll) => filled_template(&r.label, &roll.values),
-                    None => r.label.trim_start_matches("# ").to_string(),
-                };
-                let source = roll.and_then(|r| r.source);
+                let label = r.origin.line.clone();
+                let source = r.origin.source;
                 let stat = Bound {
                     id: Id::new("stat").with(i),
                     label: if r.is_implicit {

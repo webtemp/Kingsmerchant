@@ -454,7 +454,7 @@ pub(super) fn inspector(ui: &mut Ui, rect: Rect, item: &ItemPreview, about: &Ins
         left += 54.0;
     }
     let price = line(ui, about.price, semibold(20.0), tone.ink, 160.0);
-    let unit = line(ui, about.currency, regular(12.5), tone.ink3, 120.0);
+    let unit = line(ui, about.currency, regular(12.5), tone.ink3, 190.0);
     let price_w = price.size().x.max(unit.size().x);
     let painter = ui.painter().clone();
     right_aligned(&painter, inner.right(), inner.top() + 11.0, price);

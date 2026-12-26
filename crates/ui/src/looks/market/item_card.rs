@@ -198,6 +198,7 @@ impl Sections {
 
 pub(super) fn tooltip(ui: &mut egui::Ui, item: &Item) {
     egui::ScrollArea::vertical()
+        .drag_to_scroll(false)
         .id_salt("item-tooltip")
         .max_height(TOOLTIP_MAX_H)
         .auto_shrink([false, true])

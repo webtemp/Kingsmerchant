@@ -12,7 +12,6 @@ use super::item_card::{json_states, listing_facts, show_facts};
 use super::kit::{row_at, tip, ROW};
 use super::paint::{band, body, caps, coin, currency_color, galley, put, text};
 use super::theme::{accent_gold, bronze, faint, ink, mix, muted, online_dot, DANGER, WARN};
-use super::verdict::readable;
 
 const AMOUNT_EDGE: f32 = 62.0;
 const SELLER_LEFT: f32 = 146.0;
@@ -133,7 +132,7 @@ impl Screens<'_> {
             CopyStatus::Sent(what) => {
                 Some((ph::CHECK_CIRCLE, format!("Sent {what}"), online_dot()))
             }
-            CopyStatus::Failed(e) => Some((ph::WARNING, readable(e), DANGER)),
+            CopyStatus::Failed(e) => Some((ph::WARNING, e.clone(), DANGER)),
         }
     }
 }
@@ -159,6 +158,7 @@ pub(super) fn ledger_skeleton(ui: &mut Ui) {
 pub(super) fn ledger(ui: &mut Ui, rows: &[RowData]) -> LedgerActions {
     let mut out = LedgerActions::default();
     let mut hovered = None;
+    let teleports = rows.iter().any(|r| r.hideout_token.is_some());
     for (i, row) in rows.iter().enumerate() {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
         let hot = ui.rect_contains_pointer(rect);
@@ -171,11 +171,11 @@ pub(super) fn ledger(ui: &mut Ui, rows: &[RowData]) -> LedgerActions {
             band(ui.painter(), rect, accent_gold().gamma_multiply(0.13));
             out.hot = row.amount.map(|a| (a, row.currency.to_string()));
         }
-        price_cell(ui, rect, row);
+        price_cell(ui, rect, Id::new(("currency", i)), row);
         let edge = if hot {
             row_actions(ui, rect, Id::new(("ledger", i)), row, &mut out)
         } else {
-            row_asides(ui, rect, row)
+            row_asides(ui, rect, row, teleports)
         };
         seller_cell(ui, rect, row, edge);
         if hot {
@@ -191,7 +191,7 @@ pub(super) fn ledger(ui: &mut Ui, rows: &[RowData]) -> LedgerActions {
     out
 }
 
-fn price_cell(ui: &Ui, rect: Rect, row: &RowData) {
+fn price_cell(ui: &Ui, rect: Rect, id: Id, row: &RowData) {
     let tone = currency_color(row.currency);
     let at = row_at(rect, AMOUNT_EDGE);
     let amount = row
@@ -207,7 +207,12 @@ fn price_cell(ui: &Ui, rect: Rect, row: &RowData) {
     let at = row_at(rect, AMOUNT_EDGE + 6.0);
     let color = mix(tone, muted(), 0.4);
     let g = galley(ui.painter(), row.currency, caps(15.0), color, 66.0);
-    put(ui.painter(), at, Align::Min, g);
+    let cut = g.elided;
+    let name = put(ui.painter(), at, Align::Min, g);
+    if cut {
+        let cell = Rect::from_x_y_ranges(name.x_range(), rect.y_range());
+        tip(ui, &ui.interact(cell, id, Sense::hover()), row.currency);
+    }
 }
 
 fn seller_cell(ui: &Ui, rect: Rect, row: &RowData, edge: f32) {
@@ -243,9 +248,12 @@ fn seller_cell(ui: &Ui, rect: Rect, row: &RowData, edge: f32) {
     }
 }
 
-fn row_asides(ui: &Ui, rect: Rect, row: &RowData) -> f32 {
+fn row_asides(ui: &Ui, rect: Rect, row: &RowData, teleports: bool) -> f32 {
     let base = row_at(rect, 0.0).y;
     let mut x = rect.right();
+    if teleports {
+        x -= 20.0;
+    }
     if !row.aside.is_empty() {
         let at = pos2(x, base);
         text(
@@ -259,7 +267,7 @@ fn row_asides(ui: &Ui, rect: Rect, row: &RowData) -> f32 {
         x -= 34.0;
     }
     if row.hideout_token.is_some() {
-        let at = pos2(x, base + 0.5);
+        let at = pos2(rect.right(), base + 0.5);
         text(
             ui.painter(),
             at,
@@ -268,7 +276,6 @@ fn row_asides(ui: &Ui, rect: Rect, row: &RowData) -> f32 {
             body(14.0),
             accent_gold(),
         );
-        x -= 22.0;
     }
     for (word, color) in row.item.map(json_states).unwrap_or_default().iter().rev() {
         let at = pos2(x, base);
@@ -307,6 +314,14 @@ fn row_actions(ui: &Ui, rect: Rect, id: Id, row: &RowData, out: &mut LedgerActio
         tip(ui, &resp, hint);
         resp.clicked()
     };
+    // `/hideout <stranger>` is rejected by the game, so only token rows get this.
+    if let Some(token) = row.hideout_token {
+        let hint = "Teleport to the seller's hideout (Instant Buyout)";
+        if act("Hideout", hint, true, true) {
+            out.teleport = Some(token.to_string());
+            out.sent = Some(format!("teleport to {seller}"));
+        }
+    }
     let known = row.character.is_some();
     let nameless = "The listing names no character";
     let hint = if known {
@@ -343,14 +358,6 @@ fn row_actions(ui: &Ui, rect: Rect, id: Id, row: &RowData, out: &mut LedgerActio
         if let Some(w) = row.whisper {
             send_chat_to_poe2(w.to_string());
             out.sent = Some(format!("whisper to {seller}"));
-        }
-    }
-    // `/hideout <stranger>` is rejected by the game, so only token rows get this.
-    if let Some(token) = row.hideout_token {
-        let hint = "Teleport to the seller's hideout (Instant Buyout)";
-        if act("Hideout", hint, true, true) {
-            out.teleport = Some(token.to_string());
-            out.sent = Some(format!("teleport to {seller}"));
         }
     }
     x

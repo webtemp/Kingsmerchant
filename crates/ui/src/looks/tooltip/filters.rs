@@ -82,6 +82,7 @@ impl Screens<'_> {
         if self.app.looks.tooltip.lines_open {
             self.facts_row(ui, &mut edits);
             let list = egui::ScrollArea::vertical()
+                .drag_to_scroll(false)
                 .max_height(LINES_MAX)
                 .auto_shrink([false, true]);
             list.show(ui, |ui| self.item_lines(ui, &mut edits));
@@ -443,10 +444,27 @@ impl Line<'_> {
             }
             fields.left()
         } else {
-            let words = bounds_text(min, max);
             let color = if *enabled { ink() } else { faint() };
-            let at = pos2(right, base.y);
-            text(ui.painter(), at, Align::Max, &words, body(15.5), color).left()
+            let set = |x: f32, align, words: &str| {
+                text(
+                    ui.painter(),
+                    pos2(x, base.y),
+                    align,
+                    words,
+                    body(15.5),
+                    color,
+                )
+                .left()
+            };
+            let (low, high) = (fields.left() + FIELD, right - FIELD);
+            match (min.is_empty(), max.is_empty()) {
+                (false, false) => {
+                    set(high, Align::Min, max);
+                    set(low, Align::Max, &format!("{min} \u{2013}"))
+                }
+                (true, false) => set(high, Align::Min, &bounds_text(min, max)),
+                (_, true) => set(low, Align::Max, &bounds_text(min, max)),
+            }
         };
         let mark_left = self.mark.as_ref().map_or(edge, |mark| {
             let color = if *enabled { muted() } else { faint() };

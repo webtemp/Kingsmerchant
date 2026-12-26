@@ -1,6 +1,6 @@
 //! The table of offers, and what can be done with each one.
 
-use egui::{pos2, vec2, Align, Color32, Id, Rect, Sense, Shape, Stroke, Ui};
+use egui::{pos2, vec2, Align, Color32, Id, Rect, Response, Sense, Shape, Stroke, Ui};
 use egui_phosphor::regular as ph;
 use serde_json::Value;
 use trade_api::Presence;
@@ -11,10 +11,11 @@ use crate::looks::common::coins;
 use crate::model::{fmt_amount, Phase};
 use crate::SHOWN;
 
+use super::amount::UNDER_FIGURE;
 use super::item_card::{item_preview, show_preview};
 use super::paper::{
-    bold, caption, form, icon, rule, seed, set, set_cut, stamp, stamp_width, tip, typed, wide,
-    with_alpha, MARGIN, ROW_H,
+    bold, caption, form, icon, rule, seed, set, set_cut, stamp, stamp_width, tip, tip_on, typed,
+    wide, with_alpha, MARGIN, ROW_H,
 };
 use super::theme::{active, legible, mix};
 use super::{Asked, TABLE_HEAD_H};
@@ -100,6 +101,12 @@ pub(super) fn listing_states(item: &Value) -> Vec<State> {
     out
 }
 
+pub(super) struct Hovered {
+    index: usize,
+    row: Rect,
+    cut_currency: Option<Response>,
+}
+
 impl Screens<'_> {
     pub(super) fn listings_sheet(&self, ui: &mut Ui, r: Rect, asked: &mut Asked) {
         let (offers, median) = match &self.app.phase {
@@ -129,12 +136,9 @@ impl Screens<'_> {
         let done = matches!(self.app.phase, Phase::Done(_));
         let usual = median.as_ref().map(|p| p.currency.as_str());
         let hovered = table(ui, r, &offers, usual, done, asked);
-        let Some((row, item, offer)) = hovered.and_then(|(i, row)| {
-            let offer = &offers[i];
-            Some((row, offer.item?, offer))
-        }) else {
-            return;
-        };
+        let Some(hovered) = hovered else { return };
+        let offer = &offers[hovered.index];
+        let Some(item) = offer.item else { return };
         let seller = offer.seller;
         let listed = match offer.indexed.and_then(age) {
             Some(age) if age == "now" => format!("Listed just now by {seller}"),
@@ -145,7 +149,12 @@ impl Screens<'_> {
         let median = median.map_or(String::new(), |p| {
             format!("median {} {}", fmt_amount(p.amount), p.currency)
         });
-        show_preview(ui, row, &item_preview(item), [&listed, &median]);
+        let figure = r.top() - UNDER_FIGURE;
+        let row = hovered.row;
+        let below = show_preview(ui, row, figure, &item_preview(item), [&listed, &median]);
+        if let (Some(cell), Some((_, currency))) = (hovered.cut_currency, offer.price) {
+            tip_on(ui, &cell, currency, !below);
+        }
     }
 }
 
@@ -156,7 +165,7 @@ pub(super) fn table(
     usual: Option<&str>,
     done: bool,
     asked: &mut Asked,
-) -> Option<(usize, Rect)> {
+) -> Option<Hovered> {
     let t = active();
     let head = r.with_max_y(r.top() + TABLE_HEAD_H);
     head_strip(ui, head);
@@ -180,15 +189,19 @@ pub(super) fn table(
         let hot = offer.is_some() && ui.rect_contains_pointer(row) && ui.ui_contains_pointer();
         if hot {
             ui.painter().rect_filled(row, 0.0, t.field);
-            let reading = row.with_max_x(r.left() + ICONS_X - 12.0);
-            if ui.rect_contains_pointer(reading) {
-                hovered = Some((i, row));
-            }
         } else if i % 2 == 1 {
             ui.painter().rect_filled(row, 0.0, with_alpha(t.form, 0.09));
         }
         if let Some(offer) = offer {
-            offer_row(ui, row, i, offer, usual, hot, asked);
+            let cut_currency = offer_row(ui, row, i, offer, usual, hot, asked);
+            let reading = row.with_max_x(r.left() + ICONS_X - 12.0);
+            if hot && ui.rect_contains_pointer(reading) {
+                hovered = Some(Hovered {
+                    index: i,
+                    row,
+                    cut_currency,
+                });
+            }
         }
     }
     if done && offers.len() < rows {
@@ -227,7 +240,7 @@ fn offer_row(
     usual: Option<&str>,
     hot: bool,
     asked: &mut Asked,
-) {
+) -> Option<Response> {
     let t = active();
     let ground = if hot {
         t.field
@@ -242,6 +255,7 @@ fn offer_row(
     let away = offer.presence == Presence::Offline;
     let y = row.top() + 16.5;
     let at = |x: f32| pos2(row.left() + x, y);
+    let mut cut_currency = None;
     if let Some((amount, currency)) = offer.price {
         // The second ribbon colour: this price isn't in the currency of the median.
         let odd = usual.is_some_and(|u| u != currency);
@@ -254,20 +268,19 @@ fn offer_row(
         let coin = pos2(row.left() + 23.0, row.center().y);
         coins::paint(ui.painter(), coin, 19.0, currency);
         let size = coins::fitting(ui.painter(), &figure, 16.0, FIGURE_X - 36.0, typed);
-        set(ui, at(FIGURE_X), Align::Max, &figure, typed(size), color);
-        let width = DOT_X - FIGURE_X - 18.0;
+        let figure_x = FIGURE_X.max(36.0 + wide(ui, &figure, typed(size)));
+        set(ui, at(figure_x), Align::Max, &figure, typed(size), color);
+        let width = DOT_X - figure_x - 18.0;
         let mut size = 13.5;
         while size > 10.0 && wide(ui, currency, typed(size)) > width {
             size -= 0.5;
         }
-        set(
-            ui,
-            at(FIGURE_X + 7.0),
-            Align::Min,
-            currency,
-            typed(size),
-            color,
-        );
+        let name = at(figure_x + 7.0);
+        let (name, cut) = set_cut(ui, name, currency, typed(size), color, width);
+        if cut {
+            let cell = Rect::from_x_y_ranges(name.x_range(), row.y_range());
+            cut_currency = Some(ui.interact(cell, Id::new(("currency", index)), Sense::hover()));
+        }
     } else {
         set(ui, at(FIGURE_X), Align::Max, "no price", form(12.0), soft);
     }
@@ -280,15 +293,27 @@ fn offer_row(
     );
     let (name, _) = offer.seller.split_once('#').unwrap_or((offer.seller, ""));
     let ages = if offer.indexed.is_some() { 30.0 } else { 0.0 };
-    let limit = AGE_X - ages - SELLER_X;
-    let color = if away { soft } else { ink };
-    let (seller, _) = set_cut(ui, at(SELLER_X), name, typed(14.0), color, limit);
-    let mut x = seller.right() - row.left() + 6.0;
     let word = match offer.presence {
         Presence::Online => "",
         Presence::Afk => "AFK",
         Presence::Offline => "offline",
     };
+    let states = offer.item.map(listing_states).unwrap_or_default();
+    let mut kept: f32 = ages + 2.0;
+    kept += states
+        .iter()
+        .map(|s| stamp_width(ui, s.short(), 9.5) + 5.0)
+        .sum::<f32>();
+    if !word.is_empty() {
+        kept += wide(ui, word, form(11.5)) + 6.0;
+    }
+    if let Some(note) = &offer.note {
+        kept += wide(ui, note, form(11.5)) + 6.0;
+    }
+    let limit = AGE_X - kept - SELLER_X - 4.0;
+    let color = if away { soft } else { ink };
+    let (seller, _) = set_cut(ui, at(SELLER_X), name, typed(14.0), color, limit);
+    let mut x = seller.right() - row.left() + 6.0;
     if !word.is_empty() {
         x = set(ui, at(x), Align::Min, word, form(11.5), soft).right() - row.left() + 6.0;
     }
@@ -299,7 +324,6 @@ fn offer_row(
         set(ui, at(AGE_X), Align::Max, &age, form(12.0), soft);
     }
 
-    let states = offer.item.map(listing_states).unwrap_or_default();
     let space = AGE_X - ages - x;
     let words: Vec<&str> = if states.len() == 1 && stamp_width(ui, states[0].word(), 9.5) <= space {
         vec![states[0].word()]
@@ -316,6 +340,7 @@ fn offer_row(
         right -= width + 5.0;
     }
     actions(ui, row, offer, hot, asked);
+    cut_currency
 }
 
 fn presence_mark(ui: &Ui, center: egui::Pos2, presence: Presence, hot: bool) {

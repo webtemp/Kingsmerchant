@@ -359,6 +359,7 @@ fn dropdown_list(
             let mut list = ui.new_child(UiBuilder::new().max_rect(inner));
             list.spacing_mut().item_spacing = Vec2::ZERO;
             egui::ScrollArea::vertical()
+                .drag_to_scroll(false)
                 .max_height(inner.height())
                 .auto_shrink([false, true])
                 .show(&mut list, |ui| {

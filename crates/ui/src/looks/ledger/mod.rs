@@ -326,6 +326,11 @@ impl Screens<'_> {
         {
             self.app.view = View::Text;
         }
+        if let (View::Text, Some(e)) = (self.app.view, self.app.clipboard_error()) {
+            let r = band(ui, 22.0).shrink2(vec2(MARGIN, 0.0));
+            let at = pos2(r.left(), r.top() + 12.0);
+            paper::set_cut(ui, at, e, paper::form(12.5), active().red, r.width());
+        }
     }
 
     fn body(&mut self, ui: &mut Ui, ctx: &egui::Context, asked: &mut Asked) {
@@ -458,6 +463,9 @@ impl Screens<'_> {
         }
         let y = r.top() + 24.0;
         let unsigned = self.app.results_anonymous;
+        if unsigned.is_none() && self.app.session_anonymity().is_some() {
+            return;
+        }
         let signer = match &self.app.session_status {
             SessionCheck::Valid(Some(name)) => name.as_str(),
             _ => "",

@@ -401,6 +401,7 @@ pub(super) fn picker(
             let inner = rect.shrink(5.0);
             let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(inner));
             egui::ScrollArea::vertical()
+                .drag_to_scroll(false)
                 .max_height(inner.height())
                 .show(&mut inside, |ui| {
                     ui.spacing_mut().item_spacing = Vec2::ZERO;

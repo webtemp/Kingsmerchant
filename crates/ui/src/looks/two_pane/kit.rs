@@ -438,6 +438,7 @@ fn select_popup(
             let inner = frame.shrink(4.0);
             let mut list = ui.new_child(egui::UiBuilder::new().max_rect(inner));
             egui::ScrollArea::vertical()
+                .drag_to_scroll(false)
                 .max_height(inner.height())
                 .show(&mut list, |ui| {
                     for (i, (label, help, height)) in rows.into_iter().enumerate() {

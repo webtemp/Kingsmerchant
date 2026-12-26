@@ -285,7 +285,8 @@ fn row(ui: &Ui, o: &Offer, rect: Rect, hot: bool, pressed: &mut Pressed) {
         right = note.left().min(right - 24.0) - 8.0;
         if o.hideout_token.is_some() {
             let house = line(ui, ph::HOUSE, regular(14.0), ink.dim);
-            right = put(p, Align2::RIGHT_CENTER, pos2(right, y), house).left() - 7.0;
+            let at = pos2(rect.right() - 42.0, y);
+            right = put(p, Align2::CENTER_CENTER, at, house).left() - 7.0;
         }
     }
     let mut tags: Vec<(&str, Color32)> = Vec::new();
@@ -318,22 +319,26 @@ fn actions(ui: &Ui, o: &Offer, rect: Rect, pressed: &mut Pressed) -> f32 {
         x -= 27.0;
         action_key(ui, at, icon, &format!("{word} {name}"), ready)
     };
+    let command = |verb: &str| o.character.as_ref().map(|c| format!("{verb} {c}"));
+    let trade = command("/tradewith");
+    if key(ph::HANDSHAKE, "Trade with", trade.is_some()) {
+        if let Some(cmd) = trade {
+            send_chat_to_poe2(cmd.clone());
+            pressed.copied = Some(cmd);
+        }
+    }
+    // Second from the right: exactly where the resting row draws the house.
     if let Some(token) = &o.hideout_token {
         if key(ph::HOUSE, "Teleport to the hideout of", true) {
             pressed.teleport = Some(token.clone());
             pressed.copied = Some(format!("teleport to {}", o.seller));
         }
     }
-    for (icon, word, command) in [
-        (ph::HANDSHAKE, "Trade with", "/tradewith"),
-        (ph::USER_PLUS, "Invite", "/invite"),
-    ] {
-        let ready = o.character.as_ref().map(|c| format!("{command} {c}"));
-        if key(icon, word, ready.is_some()) {
-            if let Some(cmd) = ready {
-                send_chat_to_poe2(cmd.clone());
-                pressed.copied = Some(cmd);
-            }
+    let invite = command("/invite");
+    if key(ph::USER_PLUS, "Invite", invite.is_some()) {
+        if let Some(cmd) = invite {
+            send_chat_to_poe2(cmd.clone());
+            pressed.copied = Some(cmd);
         }
     }
     if key(ph::CHAT_CIRCLE_DOTS, "Whisper", o.whisper.is_some()) {

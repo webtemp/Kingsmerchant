@@ -197,7 +197,8 @@ impl Screens<'_> {
         match self.app.client.retry_in() {
             Some(wait) if !known.lit => {
                 let secs = (wait.as_millis() as u64).div_ceil(1000);
-                Headline::quiet(&format!("Retry in {secs}s"))
+                let lead = self.app.if_queued("Retry in", "Wait");
+                Headline::quiet(&format!("{lead} {secs}s"))
             }
             _ => known,
         }
@@ -210,7 +211,13 @@ impl Screens<'_> {
         match self.app.mode {
             PriceMode::Item => match &self.app.phase {
                 Phase::Done(pc) => pc.median_price().map_or_else(
-                    || Headline::quiet("No Listings"),
+                    || {
+                        Headline::quiet(if pc.total > 0 {
+                            "No Price"
+                        } else {
+                            "No Listings"
+                        })
+                    },
                     |p| {
                         Headline::price(
                             &p.currency,
@@ -388,7 +395,7 @@ impl Screens<'_> {
             .collect();
         let (coin, gap) = (26.0, 26.0);
         let total: f32 = parts.iter().map(|(_, w)| w.size().x + coin + 5.0).sum();
-        let mut x = row.center().x - (total + gap * (parts.len() as f32 - 1.0)) * 0.5;
+        let mut x = row.center().x - f32::midpoint(total, gap * (parts.len() as f32 - 1.0));
         let mid = row.center().y + 4.0;
         for (tex, words) in parts {
             kit::orb(p, pos2(x + coin * 0.5, mid), coin, tex);
@@ -521,6 +528,7 @@ impl Screens<'_> {
         kit::well_at(ui.painter(), r, false);
         kit::place(ui, r.shrink(3.0), Id::new("item-text"), |ui| {
             egui::ScrollArea::vertical()
+                .drag_to_scroll(false)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.add(
@@ -534,12 +542,32 @@ impl Screens<'_> {
                 });
         });
         ui.add_space(6.0);
-        self.read_clipboard_button(ui, ctx);
+        self.text_buttons(ui, ctx);
+    }
+
+    fn text_buttons(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::hover());
+        let size = vec2(230.0, 34.0);
+        let shift = vec2(size.x * 0.5 + 5.0, 0.0);
+        let price = Rect::from_center_size(row.center() - shift, size);
+        let id = Id::new("price-text");
+        if button_at(ui, price, id, "Price This Text", Glow::Amber).clicked()
+            && !self.app.item_text.trim().is_empty()
+        {
+            self.app.hint = None;
+            self.app.view = View::Item;
+            self.app.start_price_check(ctx);
+        }
+        self.read_clipboard_at(ui, ctx, Rect::from_center_size(row.center() + shift, size));
     }
 
     fn read_clipboard_button(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::hover());
         let r = Rect::from_center_size(row.center(), vec2(230.0, 34.0));
+        self.read_clipboard_at(ui, ctx, r);
+    }
+
+    fn read_clipboard_at(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, r: Rect) {
         if button_at(
             ui,
             r,
@@ -561,6 +589,9 @@ impl Screens<'_> {
     fn no_item(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         if self.app.view == View::Text {
             self.text_tab(ui, ctx);
+            if let Some(e) = self.app.clipboard_error() {
+                prose(ui, e, BAD, 14.5, egui::Align::Center);
+            }
         } else {
             ui.add_space(12.0);
             let (text, color) = if self.app.awaiting_copy {

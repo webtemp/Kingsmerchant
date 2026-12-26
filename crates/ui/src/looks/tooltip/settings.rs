@@ -88,6 +88,7 @@ impl Screens<'_> {
         let (page, _) = ui.allocate_exact_size(size, Sense::hover());
         let mut page = ui.new_child(UiBuilder::new().max_rect(page));
         egui::ScrollArea::vertical()
+            .drag_to_scroll(false)
             .id_salt(self.app.looks.tooltip.settings_tab as u8)
             .max_height(PAGE)
             .auto_shrink([false, false])

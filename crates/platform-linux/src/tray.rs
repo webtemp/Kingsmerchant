@@ -28,7 +28,9 @@ impl TrayState {
     fn description(&self) -> String {
         match self {
             TrayState::Listening => "Listening — Ctrl+C on an item in POE2".to_string(),
-            TrayState::RateLimited(secs) => format!("Rate limited — retrying in {secs}s"),
+            TrayState::RateLimited(secs) => {
+                format!("Rate limited — next search possible in {secs}s")
+            }
             TrayState::Error(msg) => format!("API error: {msg}"),
         }
     }

@@ -194,7 +194,7 @@ impl Blade {
         let outline = self.outline(&edges);
         painter.add(halo(&outline, fill.a()));
         painter.add(mesh);
-        painter.add(Shape::closed_line(outline, Stroke::new(1.0, rim)));
+        painter.add(Shape::closed_line(outline, Stroke::new(1.0_f32, rim)));
     }
 
     fn outline(&self, edges: &[(f32, f32, f32)]) -> Vec<Pos2> {

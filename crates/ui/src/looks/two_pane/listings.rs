@@ -1,13 +1,15 @@
 //! The listing rows and their chat actions.
 
-use egui::{pos2, vec2, Color32, Id, Rect, Ui};
+use egui::{pos2, vec2, Color32, Id, Rect, Sense, Ui};
 use egui_phosphor::regular as ph;
 use trade_api::{Presence, PriceCheck};
 
 use crate::looks::common::actions::send_chat_to_poe2;
 use crate::model::{epoch_secs, fmt_age, fmt_amount};
 
-use super::kit::{centred_y, icon, icon_button_at, line, medium, regular, right_aligned, semibold};
+use super::kit::{
+    centred_y, icon, icon_button_at, line, medium, regular, right_aligned, semibold, tip,
+};
 use super::market::{currency_color, PAD};
 use super::theme::{accent_gold, fade, online_dot, Tone, WARN};
 use crate::looks::common::coins;
@@ -150,6 +152,7 @@ pub(super) fn rows(
         copied: None,
         teleport: None,
     };
+    let teleports = rows.iter().any(|r| r.hideout_token.is_some());
     for (i, row) in rows.iter().enumerate() {
         let rect = Rect::from_min_size(
             pos2(span.min, top + i as f32 * ROW_H),
@@ -159,7 +162,13 @@ pub(super) fn rows(
         if hovered {
             picked.hovered = Some(i);
         }
-        paint_row(ui, rect, row, common, hovered, hovered || lit == Some(i));
+        let look = RowLook {
+            common,
+            hovered,
+            lit: hovered || lit == Some(i),
+            teleports,
+        };
+        paint_row(ui, rect, i, row, &look);
         if hovered {
             actions(ui, rect, i, row, &mut picked);
         }
@@ -167,7 +176,21 @@ pub(super) fn rows(
     picked
 }
 
-fn paint_row(ui: &Ui, rect: Rect, row: &RowData, common: &str, hovered: bool, lit: bool) {
+struct RowLook<'a> {
+    common: &'a str,
+    hovered: bool,
+    lit: bool,
+    teleports: bool,
+}
+
+fn paint_row(ui: &Ui, rect: Rect, index: usize, row: &RowData, look: &RowLook) {
+    let RowLook {
+        common,
+        hovered,
+        lit,
+        teleports,
+    } = *look;
+    let house = if teleports { 22.0 } else { 0.0 };
     let tone = Tone::of(ui);
     let painter = ui.painter();
     if lit {
@@ -178,7 +201,8 @@ fn paint_row(ui: &Ui, rect: Rect, row: &RowData, common: &str, hovered: bool, li
     let (left, right, y) = (rect.left() + PAD, rect.right() - PAD, rect.center().y);
     let gone = row.presence == Presence::Offline;
     let price_ink = if gone { tone.ink2 } else { tone.ink };
-    let amount = line(ui, &row.amount, semibold(15.0), price_ink, 64.0);
+    let size = coins::fitting(painter, &row.amount, 15.0, 64.0, semibold);
+    let amount = line(ui, &row.amount, semibold(size), price_ink, f32::INFINITY);
     coins::paint(painter, pos2(left + 9.0, y), 19.0, &row.currency);
     let after = centred_y(painter, left + 24.0, y, amount);
     let unit_ink = if row.currency == common {
@@ -193,7 +217,13 @@ fn paint_row(ui: &Ui, rect: Rect, row: &RowData, common: &str, hovered: bool, li
         unit_ink,
         left + PRICE_W - 8.0 - after,
     );
-    centred_y(painter, after + 5.0, y + 1.0, unit);
+    let cut = unit.elided;
+    let end = centred_y(painter, after + 5.0, y + 1.0, unit);
+    if cut {
+        let cell = Rect::from_x_y_ranges(after + 5.0..=end, rect.y_range());
+        let id = Id::new(("currency", index));
+        tip(ui.interact(cell, id, Sense::hover()), &row.currency);
+    }
 
     let mut x = left + PRICE_W;
     let (dot, word) = match row.presence {
@@ -213,7 +243,7 @@ fn paint_row(ui: &Ui, rect: Rect, row: &RowData, common: &str, hovered: bool, li
     let reserved = if hovered {
         actions_width(row)
     } else {
-        44.0 + if token { 20.0 } else { 0.0 }
+        44.0 + house
     };
     let mut room = right - reserved - 6.0 - x;
     let tags: Vec<_> = row
@@ -250,9 +280,9 @@ fn paint_row(ui: &Ui, rect: Rect, row: &RowData, common: &str, hovered: bool, li
 
     if !hovered {
         let note = line(ui, &row.note, regular(12.0), tone.ink3, 70.0);
-        right_aligned(painter, right, y, note);
+        right_aligned(painter, right - house, y, note);
         if token {
-            let at = pos2(right - 44.0, y);
+            let at = pos2(right - 7.0, y);
             icon(painter, at, ph::HOUSE_SIMPLE, 14.0, tone.ink3);
         }
     }
@@ -278,17 +308,6 @@ fn actions(ui: &Ui, rect: Rect, index: usize, row: &RowData, picked: &mut Picked
         left += ACTION_W;
         icon_button_at(ui, slot, base.with(glyph), glyph, help, enabled).clicked()
     };
-    // `/hideout <stranger>` is refused by the game, so only a teleport token earns the button.
-    if let Some(token) = &row.hideout_token {
-        if next(
-            ph::HOUSE_SIMPLE,
-            "Teleport to the seller's hideout (Instant Buyout)",
-            true,
-        ) {
-            picked.teleport = Some(token.clone());
-            picked.copied = Some(format!("teleport to {}", row.seller));
-        }
-    }
     let whisper = if row.whisper.is_some() {
         "Whisper the seller in game"
     } else {
@@ -317,6 +336,17 @@ fn actions(ui: &Ui, rect: Rect, index: usize, row: &RowData, picked: &mut Picked
             }
         }
     }
+    // `/hideout <stranger>` is refused by the game, so only a teleport token earns the button.
+    if let Some(token) = &row.hideout_token {
+        if next(
+            ph::HOUSE_SIMPLE,
+            "Teleport to the seller's hideout (Instant Buyout)",
+            true,
+        ) {
+            picked.teleport = Some(token.clone());
+            picked.copied = Some(format!("teleport to {}", row.seller));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -336,6 +366,6 @@ mod tests {
             labels(serde_json::json!({"duplicated": true, "identified": true})),
             ["mirrored"]
         );
-        assert!(labels(serde_json::json!({})).is_empty());
+        assert_eq!(labels(serde_json::json!({})).len(), 0);
     }
 }

@@ -428,17 +428,7 @@ fn failure(error: &str) -> (String, String) {
         "The search failed"
     };
     let plain = error.strip_prefix("Not a POE2 item: ").unwrap_or(error);
-    (title.to_string(), capitalised(&readable(plain)))
-}
-
-pub(super) fn readable(error: &str) -> String {
-    let unwrapped = error.find('{').and_then(|at| {
-        let (lead, body) = error.split_at(at);
-        let body: serde_json::Value = serde_json::from_str(body).ok()?;
-        let message = body.pointer("/error/message")?.as_str()?;
-        Some(format!("{lead}{message}"))
-    });
-    unwrapped.unwrap_or_else(|| error.to_string())
+    (title.to_string(), capitalised(plain))
 }
 
 pub(super) fn item_states(item: &Item) -> Vec<(String, Color32)> {

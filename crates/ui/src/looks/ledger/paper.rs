@@ -363,39 +363,67 @@ pub(super) fn rosette(ui: &Ui, rect: Rect, center: Pos2, radius: f32) {
     }
 }
 
-pub(super) fn imprint(ui: &Ui, at: Pos2, figure: &str, word: &str, width: f32) -> Rect {
+fn halves(word: &str) -> Vec<&str> {
+    let off = |i: usize| (2 * i + 1).abs_diff(word.len());
+    let hyphen = word
+        .match_indices('-')
+        .map(|(i, _)| i)
+        .min_by_key(|i| off(*i));
+    hyphen.map_or(vec![word], |i| vec![&word[..=i], &word[i + 1..]])
+}
+
+pub(super) fn imprint(ui: &Ui, at: Pos2, figure: &str, word: &str, width: f32) -> (Rect, bool) {
     let t = active();
     let mut size = 66.0_f32;
     let mut word_size = 25.0_f32;
     let gap = 12.0;
     let word = word.to_uppercase();
-    let measure = |size: f32, word_size: f32| {
-        wide(ui, figure, imprint_face(size)) + gap + wide(ui, &word, imprint_face(word_size))
+    let mut lines = vec![word.as_str()];
+    let measure = |lines: &[&str], size: f32, word_size: f32| {
+        let word = lines.iter().map(|l| wide(ui, l, imprint_face(word_size)));
+        wide(ui, figure, imprint_face(size)) + gap + word.fold(0.0, f32::max)
     };
-    let full = measure(size, word_size);
+    if measure(&lines, size, word_size) > width {
+        lines = halves(&word);
+    }
+    let full = measure(&lines, size, word_size);
     if full > width {
         let k = (width / full).max(0.3);
         size = (size * k).floor();
         word_size = (word_size * k.sqrt()).floor();
-        while measure(size, word_size) > width && word_size > 11.0 {
-            size -= 1.0;
-            word_size -= 1.0;
+        while measure(&lines, size, word_size) > width && (size > 22.0 || word_size > 9.0) {
+            size = (size - 1.0).max(22.0);
+            word_size = (word_size - 1.0).max(9.0);
         }
     }
     let number = set(ui, at, Align::Min, figure, imprint_face(size), t.price);
     let mut right = number.right();
+    let mut cut = false;
     if !word.is_empty() {
-        let at = pos2(right + gap, at.y);
-        right = set(ui, at, Align::Min, &word, imprint_face(word_size), t.price).right();
+        let x = right + gap;
+        let room = width - (x - number.left());
+        for (up, line) in lines.iter().rev().enumerate() {
+            let at = pos2(x, at.y - up as f32 * word_size * 1.05);
+            let (line, short) = set_cut(ui, at, line, imprint_face(word_size), t.price, room);
+            right = right.max(line.right());
+            cut |= short;
+        }
     }
     let top = at.y - size * 0.78;
-    let cut = Stroke::new(1.1_f32, t.field);
+    // Small print would vanish under the stripes.
+    let striped = if word_size < 20.0 {
+        number.right()
+    } else {
+        right
+    };
+    let stripe = Stroke::new(1.1_f32, t.field);
     let mut y = at.y - 4.5;
     while y > top {
-        ui.painter().hline(at.x - 2.0..=right + 2.0, y, cut);
+        ui.painter().hline(at.x - 2.0..=striped + 2.0, y, stripe);
         y -= 5.0;
     }
-    Rect::from_min_max(pos2(at.x, top), pos2(right, at.y))
+    let printed = Rect::from_min_max(pos2(at.x, top), pos2(right, at.y));
+    (printed, cut)
 }
 
 fn turned(center: Pos2, half: Vec2, angle: f32) -> [Pos2; 4] {
@@ -678,6 +706,10 @@ pub(super) fn icon(
 }
 
 pub(super) fn tip(ui: &Ui, response: &Response, text: &str) {
+    tip_on(ui, response, text, true);
+}
+
+pub(super) fn tip_on(ui: &Ui, response: &Response, text: &str, below: bool) {
     if text.is_empty() || !response.hovered() || ui.input(|i| i.pointer.any_down()) {
         return;
     }
@@ -691,7 +723,7 @@ pub(super) fn tip(ui: &Ui, response: &Response, text: &str) {
     let anchor = response.rect;
     let galley = block(ui, text, form(12.0), active().field_ink, 280.0, 12);
     let size = galley.size() + vec2(16.0, 12.0);
-    let below = anchor.bottom() + 6.0 + size.y <= bounds.bottom();
+    let below = below && anchor.bottom() + 6.0 + size.y <= bounds.bottom();
     let y = if below {
         anchor.bottom() + 6.0
     } else {

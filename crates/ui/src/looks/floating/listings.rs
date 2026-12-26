@@ -1,6 +1,6 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use egui::{pos2, vec2, Color32, Id, Rect, Ui};
+use egui::{pos2, vec2, Color32, Id, Rect, Sense, Ui};
 use egui_phosphor::regular as ph;
 use trade_api::{Presence, PriceCheck};
 
@@ -108,6 +108,7 @@ pub(super) fn show_offers(
     if for_result != result || open >= offers.len() {
         open = 0;
     }
+    let teleports = offers.iter().any(|o| o.hideout_token.is_some());
     let mut hovered = None;
     for (i, offer) in offers.iter().enumerate() {
         let Some(blade) = wings.row(ui, Side::Right, from + i) else {
@@ -123,6 +124,7 @@ pub(super) fn show_offers(
             open: open == i,
             hovered: hovered == Some(i),
             usual: offer.unit == usual_unit,
+            teleports,
         };
         row.draw(ui, &blade, i, deal);
     }
@@ -136,6 +138,7 @@ struct Row<'a> {
     open: bool,
     hovered: bool,
     usual: bool,
+    teleports: bool,
 }
 
 impl Row<'_> {
@@ -165,7 +168,13 @@ impl Row<'_> {
         };
         let unit = kit::line(ui, &[(&offer.unit, medium(15.0), unit_color)], UNIT);
         let spot = rect.with_min_x(rect.min.x + AMOUNT + 5.0);
-        kit::left(ui.painter(), spot, unit);
+        let cut = unit.elided;
+        let shown = kit::left(ui.painter(), spot, unit);
+        if cut {
+            let cell = Rect::from_x_y_ranges(shown.x_range(), blade.rect().y_range());
+            let id = Id::new("offer-unit").with(index);
+            kit::tip(ui, &ui.interact(cell, id, Sense::hover()), &offer.unit);
+        }
 
         let x = rect.min.x + AMOUNT + UNIT + 17.0;
         presence_dot(ui, pos2(x, rect.center().y), offer.presence);
@@ -184,21 +193,28 @@ impl Row<'_> {
             (name, medium(15.0), strong),
             (number.as_str(), medium(13.0), theme::faint()),
         ];
-        if offer.presence == Presence::Afk {
-            runs.push(("  afk", medium(13.0), theme::WARN));
+        let afk = (offer.presence == Presence::Afk)
+            .then(|| kit::line(ui, &[("afk", medium(13.0), theme::WARN)], f32::INFINITY));
+        let room = rest.width() - afk.as_ref().map_or(0.0, |afk| afk.size().x + 7.0);
+        if kit::line(ui, &runs, f32::INFINITY).size().x > room {
+            runs.pop();
         }
-        kit::left(ui.painter(), rest, kit::line(ui, &runs, rest.width()));
+        let name = kit::left(ui.painter(), rest, kit::line(ui, &runs, room));
+        if let Some(afk) = afk {
+            kit::left(ui.painter(), rest.with_min_x(name.right() + 7.0), afk);
+        }
     }
 
     fn aside(&self, ui: &Ui, rect: Rect) -> f32 {
         let offer = self.offer;
         let painter = ui.painter();
         let aside = kit::line(ui, &[(&offer.aside, medium(13.0), theme::dim())], 80.0);
-        let mut x = kit::right(painter, rect, aside).left();
+        let house = if self.teleports { 24.0 } else { 0.0 };
+        let mut x = kit::right(painter, rect.with_max_x(rect.max.x - house), aside).left();
         if offer.hideout_token.is_some() {
-            let spot = Rect::from_center_size(pos2(x - 14.0, rect.center().y), vec2(16.0, 16.0));
+            let c = pos2(rect.max.x + 6.0 - ACTION / 2.0, rect.center().y);
+            let spot = Rect::from_center_size(c, vec2(16.0, 16.0));
             kit::draw_icon(painter, spot, ph::HOUSE, 15.0, theme::accent());
-            x = spot.left();
         }
         for (name, color) in offer.states() {
             let galley = kit::line(ui, &[(name, medium(13.0), *color)], 90.0);
@@ -218,6 +234,13 @@ impl Row<'_> {
                 vec2(ACTION, blade.rect().height()),
             )
         };
+        if let Some(token) = &offer.hideout_token {
+            let help = "Teleport to the seller's hideout (Instant Buyout)";
+            if kit::icon_button(ui, spot(), id.with("hideout"), ph::HOUSE, help, true) {
+                *deal.teleport = Some(token.clone());
+                *deal.copied = Some(format!("teleport to {}", offer.seller));
+            }
+        }
         let command = |verb: &str| offer.character.as_ref().map(|c| format!("/{verb} {c}"));
         for (icon, name, chat) in [
             (ph::HANDSHAKE, "Trade", command("tradewith")),
@@ -251,13 +274,6 @@ impl Row<'_> {
             if let Some(whisper) = &offer.whisper {
                 send_chat_to_poe2(whisper.clone());
                 *deal.copied = Some(format!("whisper to {}", offer.seller));
-            }
-        }
-        if let Some(token) = &offer.hideout_token {
-            let help = "Teleport to the seller's hideout (Instant Buyout)";
-            if kit::icon_button(ui, spot(), id.with("hideout"), ph::HOUSE, help, true) {
-                *deal.teleport = Some(token.clone());
-                *deal.copied = Some(format!("teleport to {}", offer.seller));
             }
         }
         x

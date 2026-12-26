@@ -68,8 +68,24 @@ const MORE_ROW_H: f32 = 30.0;
 const MISC_ROW_H: f32 = 25.0;
 const LABEL_SIZE: f32 = 13.0;
 
-fn row_height(ui: &Ui, text: &str) -> f32 {
-    if lines_of(ui, text, form(LABEL_SIZE), LABEL_W, 2) > 1 {
+fn label_width(tag: &str) -> f32 {
+    if tag.len() > 3 {
+        LABEL_W - 16.0
+    } else {
+        LABEL_W
+    }
+}
+
+fn mod_tag(tier: Option<u32>, implicit: bool) -> String {
+    match tier {
+        _ if implicit => "implicit".to_string(),
+        Some(tier) => format!("T{tier}"),
+        None => String::new(),
+    }
+}
+
+fn row_height(ui: &Ui, text: &str, width: f32) -> f32 {
+    if lines_of(ui, text, form(LABEL_SIZE), width, 2) > 1 {
         TWO_LINES_H
     } else {
         ROW_H
@@ -107,7 +123,15 @@ impl Screens<'_> {
             .printed
             .iter()
             .flat_map(|p| &p.origins);
-        let mods: f32 = origins.map(|o| row_height(ui, &o.line)).sum();
+        let mods: f32 = origins
+            .zip(&self.app.filters)
+            .map(|(o, f)| row_height(ui, &o.line, label_width(&mod_tag(o.tier, f.is_implicit))))
+            .sum();
+        let mods = if self.app.filters.is_empty() {
+            ROW_H
+        } else {
+            mods
+        };
         let mode = if self.has_resistances() { MODE_H } else { 0.0 };
         let stats = if self.app.equipment.is_empty() {
             0.0
@@ -161,6 +185,7 @@ impl Screens<'_> {
             let at = pos2(r.left() + LABEL_X, y + 17.0);
             let text = "This item has no mods the trade site can filter by.";
             set(ui, at, Align::Min, text, form(LABEL_SIZE), t.soft);
+            y += ROW_H;
         }
         if self.has_resistances() {
             let row = row_at(r, y, MODE_H);
@@ -181,12 +206,8 @@ impl Screens<'_> {
         }
         let rows = self.app.filters.iter_mut().zip(&printed.origins);
         for (i, ((f, origin), seed)) in rows.zip(&printed.mods).enumerate() {
-            let row = row_at(r, y, row_height(ui, &origin.line));
-            let tag = match (origin.tier, f.is_implicit) {
-                (_, true) => "implicit".to_string(),
-                (Some(tier), false) => format!("T{tier}"),
-                (None, false) => String::new(),
-            };
+            let tag = mod_tag(origin.tier, f.is_implicit);
+            let row = row_at(r, y, row_height(ui, &origin.line, label_width(&tag)));
             let line = Line {
                 text: &origin.line,
                 color: t.mods,
@@ -410,6 +431,7 @@ fn bound_row(ui: &mut Ui, row: Rect, id: Id, line: &Line, bounds: &mut Bounds) -
     }
     let text_at = pos2(row.left() + LABEL_X, row.top() + 16.5);
     let on = *bounds.on;
+    let width = label_width(&line.tag);
     let text = if let Some(source) = line.source {
         let color = match (on, t.light) {
             (true, _) => source_color(source),
@@ -423,14 +445,14 @@ fn bound_row(ui: &mut Ui, row: Rect, id: Id, line: &Line, bounds: &mut Bounds) -
             line.text,
             font,
             color,
-            LABEL_W,
+            width,
             2,
             paper::seed(id),
         )
     } else {
         let color = if on { line.color } else { t.soft };
         let font = form(LABEL_SIZE);
-        set_block(ui, text_at, line.text, font, color, LABEL_W, 2)
+        set_block(ui, text_at, line.text, font, color, width, 2)
     };
     let tag_at = pos2(row.left() + TIER_X, text_at.y);
     set(ui, tag_at, Align::Max, &line.tag, form(11.0), t.soft);

@@ -170,8 +170,10 @@ fn numeral(ui: &Ui, center: Pos2, face: &Face, color: Color32, soft: Color32) {
     write(ui, at(-66.0), &face.above, medium(15.0), soft);
     write(ui, at(-14.0), &face.main, bold(size), color);
     let mut top = 67.0;
+    let room = chord(52.0) - 40.0;
+    let size = coins::fitting(ui.painter(), &face.unit, 26.0, room, bold).max(13.0);
     if let Some(worth) = &face.worth {
-        let unit = kit::line(ui, &[(&face.unit, bold(26.0), color)], 2.0 * FACE);
+        let unit = kit::line(ui, &[(&face.unit, bold(size), color)], room);
         let parts = vec![(face.unit.as_str(), unit)];
         coins::row(ui.painter(), at(41.0), Align::Center, 28.0, 0.0, parts);
         let room = chord(74.0) - 4.0;
@@ -186,7 +188,7 @@ fn numeral(ui: &Ui, center: Pos2, face: &Face, color: Color32, soft: Color32) {
         );
         top = 86.0;
     } else {
-        write(ui, at(43.0), &face.unit, bold(26.0), color);
+        write(ui, at(43.0), &face.unit, bold(size), color);
     }
     for (i, text) in face.below.iter().enumerate() {
         write(ui, at(top + 17.0 * i as f32), text, medium(14.0), soft);

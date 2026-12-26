@@ -323,15 +323,20 @@ impl Screens<'_> {
             }
             Phase::Loading | Phase::Failed(_) if waiting.is_some() => {
                 self.countdown(ui, plan);
+                self.estimate(ui, &plan.dial, 95.0);
             }
             Phase::Loading => {
                 plan.dial.paint_sweep(ui);
                 say(ui, plan, "Searching", &self.app.config.league);
+                self.estimate(ui, &plan.dial, 83.0);
             }
-            Phase::Failed(_) => plan.dial.paint_flag(ui, "NO READING", BAD),
+            Phase::Failed(_) => {
+                plan.dial.paint_flag(ui, "NO READING", BAD);
+                self.estimate(ui, &plan.dial, 83.0);
+            }
             Phase::Idle => say(ui, plan, "Waiting", ""),
-            Phase::Done(pc) => match (&median, scale) {
-                (Some(m), Some(scale)) => {
+            Phase::Done(pc) => {
+                if let (Some(m), Some(scale)) = (&median, scale) {
                     let reading = Reading {
                         median: m.amount,
                         unit: &m.currency,
@@ -339,9 +344,16 @@ impl Screens<'_> {
                         scale,
                     };
                     self.reading(ui, plan, pc, &reading);
+                } else {
+                    let flag = if pc.total > 0 {
+                        "NO PRICES"
+                    } else {
+                        "NOTHING LISTED"
+                    };
+                    plan.dial.paint_flag(ui, flag, WARN);
+                    self.estimate(ui, &plan.dial, 83.0);
                 }
-                _ => plan.dial.paint_flag(ui, "NOTHING LISTED", WARN),
-            },
+            }
         }
         if let (Phase::Done(_), Some(m), Some(scale)) = (&self.app.phase, &median, scale) {
             let unit = m.currency.clone();
@@ -470,6 +482,7 @@ impl Screens<'_> {
         ui.painter().rect_filled(rect, 6.0, ink.dial);
         let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(6.0)));
         egui::ScrollArea::vertical()
+            .drag_to_scroll(false)
             .auto_shrink(false)
             .show(&mut inside, |ui| {
                 ui.add(
@@ -482,6 +495,15 @@ impl Screens<'_> {
                 );
             });
         let at = pos2(plan.left_edge - 4.0, rect.bottom() + 17.0);
+        let price = format!("{} Price this text", ph::COINS);
+        let key = kit::plate_key(ui, Align2::LEFT_CENTER, at, price, "price-text");
+        tip(ui, &key, "Read the text above as an item and search for it");
+        if key.clicked() && !self.app.item_text.trim().is_empty() {
+            self.app.hint = None;
+            self.turn_to(ui, Page::Filters);
+            self.app.start_price_check(ctx);
+        }
+        let at = pos2(key.rect.right() + 8.0, at.y);
         let read = format!("{} Read clipboard", ph::CLIPBOARD_TEXT);
         let key = kit::plate_key(ui, Align2::LEFT_CENTER, at, read, "read-clipboard");
         tip(ui, &key, "Price whatever item text is on the clipboard");
@@ -506,8 +528,22 @@ impl Screens<'_> {
         dial.paint_figure(ui, -21.0, &figure(r.median), 92.0);
         dial.paint_unit(ui, r.unit);
         dial.paint_worth(ui, &self.app.equivalents(r.unit, r.median));
+        self.estimate(ui, dial, 83.0);
+        if let Some(est) = &self.app.estimate {
+            if est.currency == r.unit && est.max > 0.0 {
+                let (lo, hi) = (r.scale.angle(est.min), r.scale.angle(est.max));
+                if hi > lo {
+                    dial.paint_guess(ui.painter(), lo, hi);
+                }
+            }
+        }
+    }
+
+    fn estimate(&self, ui: &Ui, dial: &Dial, y: f32) {
+        let ink = ink();
+        let small = regular(13.0);
         if self.app.estimate_loading {
-            dial.paint_words(ui, 84.0, "asking poeprices\u{2026}", small, ink.dim);
+            dial.paint_words(ui, y + 1.0, "asking poeprices\u{2026}", small, ink.dim);
         } else if let Some(est) = &self.app.estimate {
             let unit = short_unit(&est.currency);
             let says = format!(
@@ -515,16 +551,10 @@ impl Screens<'_> {
                 fmt_amount(est.min),
                 fmt_amount(est.max)
             );
-            dial.paint_words(ui, 83.0, &says, bold(13.0), ink.guess);
-            if let Some(sure) = est.confidence {
+            dial.paint_words(ui, y, &says, bold(13.0), ink.guess);
+            if let Some(sure) = est.confidence.filter(|_| y < 90.0) {
                 let sure = format!("{sure:.0}% confident");
-                dial.paint_words(ui, 98.0, &sure, small, ink.dim);
-            }
-            if est.currency == r.unit && est.max > 0.0 {
-                let (lo, hi) = (r.scale.angle(est.min), r.scale.angle(est.max));
-                if hi > lo {
-                    dial.paint_guess(ui.painter(), lo, hi);
-                }
+                dial.paint_words(ui, y + 15.0, &sure, small, ink.dim);
             }
         }
     }
@@ -540,13 +570,14 @@ impl Screens<'_> {
         dial.paint_words(ui, -78.0, "rate limited", regular(13.0), WARN);
         dial.paint_figure(ui, -21.0, &secs.to_string(), 92.0);
         dial.paint_figure(ui, 41.0, "seconds", 21.0);
-        dial.paint_words(ui, 76.0, "until the next search", regular(13.0), ink.dim);
+        let then = self.app.if_queued("the next search", "you can search");
+        dial.paint_words(ui, 76.0, &format!("until {then}"), regular(13.0), ink.dim);
     }
 
     fn limit_handles(&mut self, ui: &Ui, plan: &Plan, scale: &Scale, unit: &str) {
         let ink = ink();
         let dial = &plan.dial;
-        let mut changed = false;
+        let mut changed = None;
         let here = self.app.price_filter.currency == unit;
         for (up, word) in [(false, "min"), (true, "max")] {
             let filter = &mut self.app.price_filter;
@@ -575,7 +606,7 @@ impl Screens<'_> {
                 };
                 if *text != next {
                     *text = next;
-                    changed = true;
+                    changed = Some(up);
                 }
             }
             let hot = resp.hovered() || resp.dragged();
@@ -608,10 +639,14 @@ impl Screens<'_> {
                 format!("Drag round the dial to set a {word}imum price in {unit}"),
             );
         }
-        if changed {
-            self.app.price_filter.currency = unit.to_string();
+        if let (Some(up), false) = (changed, here) {
+            let filter = &mut self.app.price_filter;
+            filter.currency = unit.to_string();
+            // The other limit was in another currency, so it would mean a different price now.
+            let other = if up { &mut filter.min } else { &mut filter.max };
+            other.clear();
         }
-        self.mark_changed(changed);
+        self.mark_changed(changed.is_some());
     }
 
     fn tap(&self, ui: &Ui, plan: &Plan) -> bool {
@@ -717,12 +752,13 @@ impl Screens<'_> {
         if key.clicked() {
             out.open_url = Some(self.app.craft_of_exile_url());
         }
-        self.notices(ui, plan, key.rect.left() - 6.0);
+        let from = plan.right_start(plan.foot_y) + 4.0;
+        self.notices(ui, plan, from, key.rect.left() - 6.0);
     }
 
-    fn notices(&mut self, ui: &Ui, plan: &Plan, right: f32) {
+    fn notices(&mut self, ui: &Ui, plan: &Plan, from: f32, right: f32) {
         let y = plan.foot_y;
-        let mut x = plan.right_start(y) + 4.0;
+        let mut x = from;
         let mut show = |icon: &str, words: String, color: Color32, more: String| {
             if x + 20.0 > right {
                 return false;
@@ -774,7 +810,7 @@ impl Screens<'_> {
             }
         }
         if let Some(reason) = self.app.results_anonymous {
-            if !matches!(self.app.phase, Phase::Idle) {
+            if self.app.mode == PriceMode::Item && !matches!(self.app.phase, Phase::Idle) {
                 let more = format!(
                     "Anonymous results: POESESSID {reason}. Hideout teleport is unavailable. \
                      Click to enter it in Settings."
@@ -800,6 +836,9 @@ impl Screens<'_> {
                      The game skips the copy when the cursor is still."
                 ),
             )
+        } else if let Some(e) = self.app.clipboard_error() {
+            plan.dial.paint_flag(ui, "NOTHING READ", WARN);
+            ("Nothing to price", e.to_string())
         } else if self.app.item_text.trim().is_empty() {
             if let Phase::Failed(e) = &self.app.phase {
                 plan.dial.paint_flag(ui, "NO ITEM", WARN);
@@ -813,7 +852,7 @@ impl Screens<'_> {
             plan.dial.paint_flag(ui, "NOT AN ITEM", WARN);
             (
                 "That isn't a POE2 item",
-                format!("Fix the text, or hover an item in the game and press {quick}."),
+                format!("Hover an item in the game and press {quick}."),
             )
         };
         if self.page(ui) == Page::Text {
@@ -845,7 +884,8 @@ impl Screens<'_> {
         }
         self.hotkey_list(ui, plan);
         self.back_key(ui, plan);
-        self.notices(ui, plan, plan.right_edge);
+        let from = plan.right_start(plan.foot_y) + 4.0;
+        self.notices(ui, plan, from, plan.right_edge);
     }
 
     fn back_key(&mut self, ui: &Ui, plan: &Plan) {

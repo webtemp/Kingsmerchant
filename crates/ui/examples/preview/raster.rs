@@ -71,8 +71,8 @@ impl Painter {
                 (p.clip_rect.max.x.round().max(0.0) as usize).min(w),
                 (p.clip_rect.max.y.round().max(0.0) as usize).min(h),
             ];
-            for tri in mesh.indices.chunks_exact(3) {
-                let v = [tri[0], tri[1], tri[2]].map(|i| mesh.vertices[i as usize]);
+            for tri in mesh.indices.as_chunks::<3>().0 {
+                let v = tri.map(|i| mesh.vertices[i as usize]);
                 triangle(&mut canvas, w, clip, v, texture);
             }
         }

@@ -331,7 +331,7 @@ impl Screens<'_> {
             Phase::Loading | Phase::Idle => {
                 rate_limit_hero(ui, pos2(left, hero_top), width, wait);
             }
-            Phase::Done(_) => {
+            Phase::Done(pc) => {
                 let top = match &self.app.estimate {
                     Some(e) => {
                         estimate_hero(ui, pos2(left, hero_top), width, e);
@@ -339,12 +339,23 @@ impl Screens<'_> {
                     }
                     None => state_top,
                 };
+                let (title, body) = if pc.total > 0 {
+                    (
+                        "No asking prices",
+                        "Similar items are listed, but none of them has a price.",
+                    )
+                } else {
+                    (
+                        "No listings match",
+                        "Nobody is selling an item that passes every filter. Untick a modifier \
+                         or lower a minimum, then apply.",
+                    )
+                };
                 let empty = Notice {
                     glyph: ph::BINOCULARS,
                     color: Tone::of(ui).ink3,
-                    title: "No listings match",
-                    body: "Nobody is selling an item that passes every filter. Untick a modifier \
-                           or lower a minimum, then apply.",
+                    title,
+                    body,
                     action: None,
                 };
                 market::notice(ui, pos2(left, top), width, &empty);
@@ -624,6 +635,9 @@ impl Screens<'_> {
         }
         if button(ui, ph::CLIPBOARD_TEXT, "Read clipboard", Look::Plain).clicked() {
             self.app.read_clipboard(ctx);
+        }
+        if let (None, Some(e)) = (&self.app.item, self.app.clipboard_error()) {
+            ui.add(egui::Label::new(egui::RichText::new(e).color(BAD)).truncate());
         }
     }
 
@@ -951,6 +965,7 @@ fn scroll<R>(
     let area = rect.expand2(vec2(10.0, 0.0));
     let mut outer = ui.new_child(UiBuilder::new().max_rect(area).id_salt((salt, "scroll")));
     let out = egui::ScrollArea::vertical()
+        .drag_to_scroll(false)
         .id_salt(salt)
         .max_height(area.height())
         .auto_shrink([false, true])

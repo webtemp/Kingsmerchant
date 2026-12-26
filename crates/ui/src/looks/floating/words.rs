@@ -1,5 +1,3 @@
-use crate::model::fmt_amount;
-
 pub(super) fn epoch_secs(timestamp: &str) -> Option<i64> {
     let (date, time) = timestamp.split_once('T')?;
     let numbers = |s: &str, sep: char| -> Option<[i64; 3]> {
@@ -28,21 +26,6 @@ pub(super) fn fmt_age(secs: i64) -> String {
     }
 }
 
-pub(super) fn filled_template(template: &str, values: &[f64]) -> String {
-    let mut values = values.iter();
-    let mut out = String::with_capacity(template.len() + 8);
-    for c in template.chars() {
-        match c {
-            '#' => match values.next() {
-                Some(v) => out.push_str(&fmt_amount(*v)),
-                None => out.push('#'),
-            },
-            _ => out.push(c),
-        }
-    }
-    out.trim_end_matches(" (Local)").to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -61,18 +44,5 @@ mod tests {
     fn ages_use_the_largest_whole_unit() {
         let ages = [-5, 59, 60, 3599, 3600, 86_399, 200_000].map(fmt_age);
         assert_eq!(ages, ["now", "now", "1m", "59m", "1h", "23h", "2d"]);
-    }
-
-    #[test]
-    fn templates_take_the_rolled_values() {
-        let adds = "Adds # to # Cold damage to Attacks";
-        assert_eq!(
-            filled_template(adds, &[22.0, 36.0]),
-            "Adds 22 to 36 Cold damage to Attacks"
-        );
-        assert_eq!(
-            filled_template("# to Evasion Rating (Local)", &[]),
-            "# to Evasion Rating"
-        );
     }
 }
