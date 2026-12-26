@@ -2,7 +2,7 @@
 
 use egui::{pos2, vec2, Color32, Id, Rect, Sense, Ui};
 use egui_phosphor::regular as ph;
-use trade_api::{Presence, PriceCheck};
+use trade_api::{Presence, ResultEntry};
 
 use crate::looks::common::actions::send_chat_to_poe2;
 use crate::model::{epoch_secs, fmt_age, fmt_amount};
@@ -101,12 +101,12 @@ fn listing_states(item: &serde_json::Value) -> Vec<ListingState> {
     out
 }
 
-pub(super) fn listing_rows(pc: &PriceCheck, shown: usize) -> Vec<RowData> {
+pub(super) fn listing_rows(listings: &[&ResultEntry]) -> Vec<RowData> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
-    pc.cheapest(shown)
-        .into_iter()
+    listings
+        .iter()
         .map(|e| {
             let l = &e.listing;
             let (amount, currency) = l.price.as_ref().map_or_else(

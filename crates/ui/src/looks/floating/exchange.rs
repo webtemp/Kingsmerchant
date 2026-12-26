@@ -67,9 +67,9 @@ impl Screens<'_> {
                         let none = format!("for {}", ex.pay_currency);
                         return Face::message("No offers", &[&none, "try another currency"]);
                     };
-                    let offers = match ex.offers.len() {
-                        1 => "1 offer".to_string(),
-                        count => format!("{count} offers"),
+                    let offers = match ex.median_count() {
+                        1 => "the only offer".to_string(),
+                        count => format!("of the first {count} offers"),
                     };
                     Face {
                         mood: Mood::Lit,

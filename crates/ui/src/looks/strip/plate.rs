@@ -6,7 +6,7 @@ use super::Screens;
 use super::SURFACE_ROUNDING;
 use crate::looks::common::coins;
 use crate::looks::LOOK_TIP;
-use crate::model::{fmt_amount, ExchangePhase, Phase, PriceMode, ScoutPhase, View};
+use crate::model::{fmt_amount, median_words, ExchangePhase, Phase, PriceMode, ScoutPhase, View};
 
 use super::item_card::title_color;
 use super::kit::{self, baseline, body, line, numerals, put, strong, write, Explain, Tone, PAD};
@@ -81,7 +81,7 @@ impl Screens<'_> {
                     worth: Some(self.app.equivalents(&p.currency, p.amount)),
                     amount: p.amount,
                     unit: p.currency,
-                    note: format!("median, {} listed", pc.total),
+                    note: median_words(pc.median_count()),
                     firm: true,
                 })
             }),
@@ -107,7 +107,10 @@ impl Screens<'_> {
                         Answer::Price(Price {
                             amount,
                             unit: ex.pay_currency.clone(),
-                            note: format!("each, median of {}", offers(ex.offers.len())),
+                            note: match ex.median_count() {
+                                1 => "the only offer, each".to_string(),
+                                n => format!("median of first {n} offers, each"),
+                            },
                             firm: false,
                             worth: Some(self.app.equivalents(&ex.pay_currency, amount)),
                         })
@@ -129,7 +132,8 @@ impl Screens<'_> {
 
     pub(super) fn stray_rate_limit(&self) -> Option<u64> {
         let secs = self.rate_limit_secs()?;
-        (!matches!(self.answer(), Answer::Waiting(_))).then_some(secs)
+        let told = matches!(self.answer(), Answer::Waiting(_)) || self.app.pages.loading();
+        (!told).then_some(secs)
     }
 
     pub(super) fn plate(&mut self, ui: &mut Ui, ctx: &egui::Context, asks: &[Ask]) {
@@ -585,7 +589,8 @@ impl Screens<'_> {
             )
         };
         let quiet = mix(theme.header_bg, theme.ground_ink, 0.07);
-        let open = self.open_drawer() == Drawer::Listings;
+        let first = self.app.pager().is_none_or(|p| p.page == 0);
+        let open = self.open_drawer() == Drawer::Listings && first;
         for (i, ask) in asks.iter().take(SLOTS).enumerate() {
             let rect = slot(i);
             let response = ui
@@ -638,6 +643,7 @@ impl Screens<'_> {
                     Drawer::Listings
                 };
                 self.app.looks.strip.focused_listing = i;
+                self.app.turn_to(0, ui.ctx());
             }
         }
         for i in asks.len()..SLOTS {
@@ -727,14 +733,6 @@ impl Screens<'_> {
         }
         ui.interact(area, ui.id().with("scout"), Sense::hover())
             .tip(tip);
-    }
-}
-
-fn offers(n: usize) -> String {
-    if n == 1 {
-        "1 offer".to_string()
-    } else {
-        format!("{n} offers")
     }
 }
 

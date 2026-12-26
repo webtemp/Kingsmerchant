@@ -7,8 +7,10 @@ use egui::{
     pos2, vec2, Align2, Color32, CursorIcon, FontFamily, FontId, Galley, Id, LayerId, Order,
     Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2,
 };
+use egui_phosphor::regular as ph;
 
 use super::theme::ink;
+use crate::pages::Pager;
 
 pub(super) const FRAME: f32 = 6.0;
 pub(super) const CORNER: f32 = 16.0;
@@ -244,6 +246,34 @@ pub(super) fn icon_key(ui: &Ui, at: Pos2, icon: &str, id: impl Hash, on: bool) -
         line(ui, icon, regular(17.0), color),
     );
     resp
+}
+
+pub(super) fn pager(ui: &Ui, left: Pos2, pager: &Pager, asked: &mut Option<usize>) -> f32 {
+    let ink = ink();
+    let widest = line(ui, pager.widest(), regular(13.0), ink.mark);
+    let back = left + vec2(11.0, 0.0);
+    let next = back + vec2(widest.size().x + 30.0, 0.0);
+    let range = line(ui, pager.range(), regular(13.0), ink.mark);
+    let mid = back + (next - back) / 2.0;
+    put(ui.painter(), Align2::CENTER_CENTER, mid, range);
+    for (at, icon, to, help) in [
+        (back, ph::CARET_LEFT, pager.back(), "Previous page"),
+        (next, ph::CARET_RIGHT, pager.next(), &pager.next_help()),
+    ] {
+        let resp = if to.is_some() {
+            icon_key(ui, at, icon, icon, false)
+        } else {
+            let icon = line(ui, icon, regular(17.0), mix(ink.face, ink.mark, 0.25));
+            put(ui.painter(), Align2::CENTER_CENTER, at, icon);
+            let dead = Rect::from_center_size(at, vec2(26.0, 24.0));
+            ui.interact(dead, ui.id().with(help), Sense::hover())
+        };
+        tip(ui, &resp, help);
+        if resp.clicked() {
+            *asked = to;
+        }
+    }
+    next.x + 13.0
 }
 
 pub(super) fn word_key(

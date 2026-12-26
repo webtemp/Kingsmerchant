@@ -53,6 +53,7 @@ impl ClientConfig {
 #[derive(Debug, Clone)]
 pub struct PriceCheck {
     pub query_id: String,
+    pub ids: Vec<String>,
     pub total: u64,
     pub listings: Vec<ResultEntry>,
 }
@@ -60,6 +61,10 @@ pub struct PriceCheck {
 impl PriceCheck {
     pub fn median_price(&self) -> Option<Price> {
         price::median_price(&self.listings)
+    }
+
+    pub fn median_count(&self) -> usize {
+        price::median_sample(&self.listings).count()
     }
 
     pub fn cheapest(&self, n: usize) -> Vec<&ResultEntry> {
@@ -525,10 +530,11 @@ impl<T: HttpTransport> TradeClient<T> {
         max_listings: usize,
     ) -> Result<PriceCheck, Error> {
         let search = self.search(request).await?;
-        let ids: Vec<String> = search.result.iter().take(max_listings).cloned().collect();
-        let listings = self.fetch(&ids, &search.id).await?;
+        let first = &search.result[..max_listings.min(search.result.len())];
+        let listings = self.fetch(first, &search.id).await?;
         Ok(PriceCheck {
             query_id: search.id,
+            ids: search.result,
             total: search.total,
             listings,
         })

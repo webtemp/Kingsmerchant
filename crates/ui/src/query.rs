@@ -75,7 +75,7 @@ impl QuickModeApp {
     /// Start a fresh price check from `item_text`, rebuilding the filter panel from the item.
     pub(crate) fn start_price_check(&mut self, ctx: &egui::Context) {
         self.last_query_hash = Some(item_hash(&self.item_text));
-        self.query_gen = self.query_gen.wrapping_add(1);
+        self.supersede_search();
         self.item_task.abort();
         self.scout_task.abort();
         self.reset_exchange();
@@ -195,6 +195,11 @@ impl QuickModeApp {
         self.rarity_filter.clear();
         self.price_filter = PriceFilterState::default();
         self.filter_dirty = false;
+    }
+
+    fn supersede_search(&mut self) {
+        self.query_gen = self.query_gen.wrapping_add(1);
+        self.pages.reset();
     }
 
     fn reset_exchange(&mut self) {
@@ -397,7 +402,7 @@ impl QuickModeApp {
 
     /// Re-run the price check for the already-loaded item, keeping current state.
     pub(crate) fn rerun_query(&mut self, ctx: &egui::Context) {
-        self.query_gen = self.query_gen.wrapping_add(1);
+        self.supersede_search();
         self.filter_dirty = false;
         // Every league switch (popup, Settings, config reload) re-prices through here.
         if self.estimate_league != self.config.league {
@@ -679,21 +684,21 @@ impl QuickModeApp {
             ));
         }
 
-        // Open affix slots on a craftable rare: prefix/suffix row (min 1, off by default).
-        let (prefix_open, suffix_open) = open_affix_slots(item);
-        if prefix_open {
+        // Open affix slots on a craftable rare: min is the open count, off by default.
+        let (empty_prefixes, empty_suffixes) = open_affix_slots(item);
+        if empty_prefixes > 0 {
             rows.push(count_row(
                 EMPTY_PREFIX_STAT,
                 "# Empty Prefix Modifiers",
-                "1".to_string(),
+                empty_prefixes.to_string(),
                 false,
             ));
         }
-        if suffix_open {
+        if empty_suffixes > 0 {
             rows.push(count_row(
                 EMPTY_SUFFIX_STAT,
                 "# Empty Suffix Modifiers",
-                "1".to_string(),
+                empty_suffixes.to_string(),
                 false,
             ));
         }

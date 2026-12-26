@@ -1,16 +1,17 @@
 use egui::{pos2, vec2, Align, Color32, CursorIcon, Id, Rect, Sense, Ui};
 use egui_phosphor::regular as ph;
-use trade_api::{Presence, PriceCheck};
+use trade_api::{Presence, ResultEntry};
 
 use super::Screens;
 use crate::looks::common::actions::send_chat_to_poe2;
 use crate::looks::common::coins;
 use crate::model::fmt_amount;
+use crate::pages::{Page, Pager, UNPRICED_PAGE};
 use crate::{CopyStatus, SHOWN};
 
 use super::item_card::{json_states, listing_facts, show_facts};
-use super::kit::{row_at, tip, ROW};
-use super::paint::{band, body, caps, coin, currency_color, galley, put, text};
+use super::kit::{self, float_plate, row_at, seal_button, tip, ROW};
+use super::paint::{band, body, caps, coin, currency_color, galley, paragraph, put, text};
 use super::theme::{accent_gold, bronze, faint, ink, mix, muted, online_dot, DANGER, WARN};
 
 const AMOUNT_EDGE: f32 = 62.0;
@@ -35,14 +36,15 @@ pub(super) struct LedgerActions {
     pub(super) sent: Option<String>,
     pub(super) teleport: Option<String>,
     pub(super) hot: Option<(f64, String)>,
+    pub(super) page: Option<usize>,
 }
 
-pub(super) fn listing_rows(pc: &PriceCheck) -> Vec<RowData<'_>> {
+pub(super) fn listing_rows<'a>(listings: &[&'a ResultEntry]) -> Vec<RowData<'a>> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
-    pc.cheapest(SHOWN)
-        .into_iter()
+    listings
+        .iter()
         .map(|e| {
             let l = &e.listing;
             RowData {
@@ -85,18 +87,21 @@ fn age(indexed: &str, now: i64) -> Option<String> {
 impl Screens<'_> {
     pub(super) fn ledger_header(&self, ui: &mut Ui, words: &str) -> bool {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
-        let base = pos2(rect.left(), rect.bottom() - 10.0);
-        let status = self.status_words();
         let failed = matches!(self.app.copy_status, Some(CopyStatus::Failed(_)));
         let words = if failed { "" } else { words };
+        let base = pos2(rect.left(), rect.bottom() - 10.0);
         let color = mix(ink(), accent_gold(), 0.45);
         let title = text(ui.painter(), base, Align::Min, words, caps(16.0), color);
-        let at = pos2(rect.right(), base.y);
-        if let Some((icon, words, color)) = status {
-            let (at, align, room) = if failed {
-                (base, Align::Min, rect.width())
+        self.header_aside(ui, rect, title.right() + 20.0, failed)
+    }
+
+    fn header_aside(&self, ui: &Ui, rect: Rect, left: f32, whole: bool) -> bool {
+        let at = pos2(rect.right(), rect.bottom() - 10.0);
+        if let Some((icon, words, color)) = self.status_words() {
+            let (at, align, room) = if whole {
+                (pos2(rect.left(), at.y), Align::Min, rect.width())
             } else {
-                (at, Align::Max, rect.right() - title.right() - 20.0)
+                (at, Align::Max, rect.right() - left)
             };
             let words = format!("{icon} {words}");
             let g = galley(ui.painter(), &words, body(14.5), color, room);
@@ -108,12 +113,11 @@ impl Screens<'_> {
             }
             return false;
         }
-        let room = rect.right() - title.right() - 20.0;
         let Some(reason) = self.app.results_anonymous else {
             return false;
         };
         let words = format!("{} Anonymous search", ph::WARNING);
-        let g = galley(ui.painter(), &words, body(14.0), WARN, room);
+        let g = galley(ui.painter(), &words, body(14.0), WARN, rect.right() - left);
         let spot = put(ui.painter(), at, Align::Max, g);
         let resp = ui.interact(spot, ui.id().with("anonymous"), Sense::click());
         if resp.hovered() {
@@ -127,6 +131,44 @@ impl Screens<'_> {
         resp.clicked()
     }
 
+    pub(super) fn paged_ledger(&mut self, ui: &mut Ui, pager: &Pager) -> LedgerActions {
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+        let mut page = None;
+        let left = kit::pager(ui, rect, pager, &mut page);
+        let to_settings = self.header_aside(ui, rect, left + 16.0, false);
+        let top = ui.cursor().top();
+        let mut acts = LedgerActions::default();
+        match self.app.shown_page() {
+            Page::Listings(listings) if listings.is_empty() => {
+                words(ui, UNPRICED_PAGE, muted());
+            }
+            Page::Listings(listings) => acts = ledger(ui, &listing_rows(&listings)),
+            Page::Loading(text) => {
+                ledger_skeleton(ui);
+                let over = Rect::from_min_max(pos2(rect.left(), top), ui.min_rect().max);
+                let g = galley(ui.painter(), &text, body(15.0), ink(), over.width());
+                let bed = Rect::from_center_size(over.center(), g.size() + vec2(28.0, 12.0));
+                float_plate(ui.painter(), bed);
+                ui.painter().galley(bed.min + vec2(14.0, 6.0), g, ink());
+            }
+            Page::Failed(text) => {
+                words(ui, &text, DANGER);
+                ui.vertical_centered(|ui| {
+                    if seal_button(ui, "Try again", false).clicked() {
+                        page = Some(pager.page);
+                    }
+                });
+            }
+        }
+        let left = top + SHOWN as f32 * ROW - ui.cursor().top();
+        ui.add_space(left.max(0.0));
+        self.app.settings_requested |= to_settings;
+        if pager.page > 0 {
+            acts.hot = None;
+        }
+        LedgerActions { page, ..acts }
+    }
+
     pub(super) fn status_words(&self) -> Option<(&'static str, String, Color32)> {
         match self.app.copy_status.as_ref()? {
             CopyStatus::Sent(what) => {
@@ -135,6 +177,14 @@ impl Screens<'_> {
             CopyStatus::Failed(e) => Some((ph::WARNING, e.clone(), DANGER)),
         }
     }
+}
+
+fn words(ui: &mut Ui, words: &str, color: Color32) {
+    ui.add_space(SHOWN as f32 * ROW * 0.34);
+    let width = ui.available_width();
+    let g = paragraph(ui.painter(), words, body(15.0), color, width, Align::Center);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, g.size().y + 10.0), Sense::hover());
+    ui.painter().galley(rect.center_top(), g, color);
 }
 
 pub(super) fn ledger_skeleton(ui: &mut Ui) {

@@ -1,0 +1,120 @@
+---
+source: crates/parser/tests/snapshots.rs
+expression: item
+input_file: crates/parser/tests/items/rare_helmet_open_prefixes.txt
+---
+Item {
+    item_class: "Helmets",
+    rarity: Rare,
+    name: Some(
+        "Ghoul Star",
+    ),
+    base_type: Some(
+        "Sentinel Greathelm",
+    ),
+    item_level: Some(
+        81,
+    ),
+    quality: None,
+    requirements: Requirements {
+        level: Some(
+            64,
+        ),
+        strength: Some(
+            77,
+        ),
+        dexterity: None,
+        intelligence: None,
+    },
+    sockets: Some(
+        "S",
+    ),
+    stack_size: None,
+    properties: [
+        Property {
+            name: "Armour",
+            value: "274",
+        },
+    ],
+    rune_mods: [
+        "+110 to Stun and Ailment Threshold (rune)",
+    ],
+    modifiers: [
+        Modifier {
+            kind: Prefix,
+            source: None,
+            name: Some(
+                "Hoarder's",
+            ),
+            tier: Some(
+                1,
+            ),
+            tags: [],
+            stats: [
+                "17(16-19)% increased Rarity of Items found",
+            ],
+        },
+        Modifier {
+            kind: Suffix,
+            source: None,
+            name: Some(
+                "of the Volcano",
+            ),
+            tier: Some(
+                3,
+            ),
+            tags: [
+                "Elemental",
+                "Fire",
+                "Resistance",
+            ],
+            stats: [
+                "+32(31-35)% to Fire Resistance",
+            ],
+        },
+        Modifier {
+            kind: Suffix,
+            source: None,
+            name: Some(
+                "of the Lightning",
+            ),
+            tier: Some(
+                2,
+            ),
+            tags: [
+                "Elemental",
+                "Lightning",
+                "Resistance",
+            ],
+            stats: [
+                "+36(36-40)% to Lightning Resistance",
+            ],
+        },
+        Modifier {
+            kind: Suffix,
+            source: None,
+            name: Some(
+                "of Bameth",
+            ),
+            tier: Some(
+                1,
+            ),
+            tags: [
+                "Chaos",
+                "Resistance",
+            ],
+            stats: [
+                "+27(24-27)% to Chaos Resistance",
+            ],
+        },
+    ],
+    flavour_text: [],
+    description: [],
+    notes: [],
+    corrupted: false,
+    mirrored: false,
+    unidentified: false,
+    fractured: false,
+    flags: [],
+    basic_format: false,
+}

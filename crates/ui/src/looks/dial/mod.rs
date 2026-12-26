@@ -20,6 +20,7 @@ use trade_api::PriceCheck;
 
 use crate::looks::{surface_area, Design, SurfaceFrame, LOOK_TIP};
 use crate::model::{fmt_amount, Phase, PriceMode, View};
+use crate::pages::{self, Pager, UNPRICED_PAGE};
 use crate::{CopyStatus, QuickModeApp, Surface, FILTER_DEBOUNCE};
 
 use figures::{bound_of, figure, fmt_count};
@@ -27,7 +28,7 @@ use gauge::{coarse, parked, Dial, Scale, Side};
 use kit::{
     block, bold, fit, icon_key, line, picker, picker_key, put, regular, tip, word_key, Opens,
 };
-use listings::{short_unit, Market, Pressed};
+use listings::{offer, short_unit, Market, Offer, Pressed};
 use rolls::Rolls;
 use theme::{ink, Theme, BAD, WARN};
 
@@ -166,6 +167,7 @@ struct Outcome {
     pressed: Pressed,
     open_url: Option<String>,
     search: bool,
+    page: Option<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -277,8 +279,8 @@ impl Screens<'_> {
     }
 
     fn item_content(&mut self, ui: &mut Ui, plan: &Plan, ctx: &egui::Context, out: &mut Outcome) {
-        let offers = match &self.app.phase {
-            Phase::Done(pc) => listings::offers(pc),
+        let first: Vec<Offer> = match &self.app.phase {
+            Phase::Done(pc) => pc.cheapest(ROWS).into_iter().map(offer).collect(),
             _ => Vec::new(),
         };
         let median = match &self.app.phase {
@@ -286,7 +288,7 @@ impl Screens<'_> {
             _ => None,
         };
         let unit = median.as_ref().map_or("", |m| m.currency.as_str());
-        let same_unit = offers
+        let same_unit = first
             .iter()
             .filter_map(|o| o.price.as_ref())
             .filter(|p| p.1 == unit)
@@ -294,21 +296,30 @@ impl Screens<'_> {
         let scale = median
             .as_ref()
             .and_then(|m| Scale::around(m.amount, same_unit.clone()));
+        let on_first = self.app.pager().is_none_or(|p| p.page == 0);
+        let shown = self.app.shown_listings();
+        let offers: Vec<Offer> = shown.iter().map(|e| offer(e)).collect();
+        let open = settle(ui, self.app.query_gen, !first.is_empty());
+        if let (Some(scale), false) = (scale, on_first) {
+            for amount in same_unit.clone() {
+                let angle = scale.angle(amount) * open;
+                plan.dial
+                    .paint_mark(ui.painter(), Side::Right, angle, false);
+            }
+        }
         let market = Market {
             offers: &offers,
             unit,
             scale,
-            open: settle(ui, self.app.query_gen, !offers.is_empty()),
+            open,
+            first: on_first,
         };
         let over = market.show(ui, plan, &mut out.pressed);
 
         let editing = ui.memory(|m| m.focused().is_some() || m.any_popup_open());
         let theirs = over
             .filter(|_| !editing && !ui.input(|i| i.pointer.any_down()))
-            .and_then(|i| match &self.app.phase {
-                Phase::Done(pc) => Some((i, item_card::item_preview(&pc.cheapest(ROWS)[i].item))),
-                _ => None,
-            });
+            .map(|i| (i, item_card::item_preview(&shown[i].item)));
         if let Some((i, item)) = &theirs {
             item_card::listing_page(ui, plan, item, &offers[*i]);
         } else {
@@ -340,7 +351,7 @@ impl Screens<'_> {
                     let reading = Reading {
                         median: m.amount,
                         unit: &m.currency,
-                        count: same_unit.count(),
+                        count: pc.median_count(),
                         scale,
                     };
                     self.reading(ui, plan, pc, &reading);
@@ -373,6 +384,9 @@ impl Screens<'_> {
             self.app.rerun_query(ctx);
         } else if self.app.filter_dirty {
             self.app.wake_at(ctx, due);
+        }
+        if let Some(page) = out.page {
+            self.app.turn_to(page, ctx);
         }
     }
 
@@ -522,7 +536,7 @@ impl Screens<'_> {
         dial.paint_words(ui, -99.0, &listed, small.clone(), ink.dim);
         let median = match r.count {
             1 => "only price".to_string(),
-            n => format!("median of {n}"),
+            n => format!("median of first {n}"),
         };
         dial.paint_words(ui, -78.0, &median, small.clone(), ink.mark);
         dial.paint_figure(ui, -21.0, &figure(r.median), 92.0);
@@ -683,7 +697,25 @@ impl Screens<'_> {
         resp.clicked()
     }
 
+    fn page_message(&self, ui: &Ui, plan: &Plan, pager: &Pager, out: &mut Outcome) {
+        let (text, failed) = match self.app.shown_page() {
+            pages::Page::Listings(listings) if !listings.is_empty() => return,
+            pages::Page::Listings(_) => (UNPRICED_PAGE.to_string(), false),
+            pages::Page::Loading(text) => (text, false),
+            pages::Page::Failed(text) => (text, true),
+        };
+        let (title, body) = text.split_once(": ").unwrap_or((&text, ""));
+        message(ui, plan, title, body);
+        if failed && retry_key(ui, plan) {
+            out.page = Some(pager.page);
+        }
+    }
+
     fn right_message(&mut self, ui: &Ui, plan: &Plan, out: &mut Outcome) {
+        if let Some(pager) = self.app.pager() {
+            self.page_message(ui, plan, &pager, out);
+            return;
+        }
         let limited = self.app.client.retry_in().is_some();
         let (title, body) = match &self.app.phase {
             Phase::Failed(_) if limited => (
@@ -709,15 +741,18 @@ impl Screens<'_> {
         };
         message(ui, plan, title, &body);
         if matches!(self.app.phase, Phase::Failed(_)) && !limited {
-            let at = pos2(plan.right_start(plan.dial.c.y) + 6.0, plan.dial.c.y + 66.0);
-            let key = kit::plate_key(ui, Align2::LEFT_CENTER, at, "Try again", "retry");
-            out.search |= key.clicked();
+            out.search |= retry_key(ui, plan);
         }
     }
 
     fn right_foot(&mut self, ui: &Ui, plan: &Plan, out: &mut Outcome) {
         let y = plan.foot_y;
-        let status = self.app.copy_status.is_some();
+        let mut from = plan.right_start(y) + 4.0;
+        let paged = self.app.pager();
+        if let Some(pager) = &paged {
+            from = kit::pager(ui, pos2(from, y), pager, &mut out.page) + 6.0;
+        }
+        let status = self.app.copy_status.is_some() || (paged.is_some() && self.has_notice());
         let mut x = plan.right_edge + 3.0;
         let site = if status {
             ph::ARROW_SQUARE_OUT.to_string()
@@ -738,11 +773,15 @@ impl Screens<'_> {
             out.open_url = Some(self.app.trade_url());
         }
         x = key.rect.left();
-        let craft = if status {
-            ph::HAMMER.to_string()
-        } else {
-            format!("Craft of Exile {}", ph::HAMMER)
+        let fits = |words: &str| {
+            let words = line(ui, words, regular(13.0), Color32::PLACEHOLDER);
+            x - words.size().x - 14.0 >= from
         };
+        let craft = ["Craft of Exile ", "Craft "]
+            .map(|words| format!("{words}{}", ph::HAMMER))
+            .into_iter()
+            .find(|words| !status && fits(words))
+            .unwrap_or_else(|| ph::HAMMER.to_string());
         let key = word_key(ui, Align2::RIGHT_CENTER, pos2(x, y), craft, "craft", false);
         tip(
             ui,
@@ -752,8 +791,13 @@ impl Screens<'_> {
         if key.clicked() {
             out.open_url = Some(self.app.craft_of_exile_url());
         }
-        let from = plan.right_start(plan.foot_y) + 4.0;
         self.notices(ui, plan, from, key.rect.left() - 6.0);
+    }
+
+    fn has_notice(&self) -> bool {
+        self.app.config_file.invalid().is_some()
+            || self.app.results_anonymous.is_some()
+            || (self.app.client.retry_in().is_some() && !self.app.pages.loading())
     }
 
     fn notices(&mut self, ui: &Ui, plan: &Plan, from: f32, right: f32) {
@@ -803,7 +847,9 @@ impl Screens<'_> {
             settings |= show(ph::WARNING_OCTAGON, "Config".into(), WARN, more.into());
         }
         if let Some(wait) = self.app.client.retry_in() {
-            if self.app.mode == PriceMode::Exchange || matches!(self.app.phase, Phase::Done(_)) {
+            let told = self.app.pages.loading();
+            let done = matches!(self.app.phase, Phase::Done(_)) && !told;
+            if self.app.mode == PriceMode::Exchange || done {
                 let secs = (wait.as_millis() as u64).div_ceil(1000);
                 let more = format!("Rate limited: the next search can go out in {secs}s");
                 show(ph::HOURGLASS, format!("{secs}s"), WARN, more);
@@ -991,6 +1037,11 @@ fn say(ui: &Ui, plan: &Plan, words: &str, under: &str) {
     let under = fit(ui, under, regular(13.0), ink.dim, 200.0);
     let at = plan.dial.c + vec2(0.0, 24.0);
     put(ui.painter(), Align2::CENTER_CENTER, at, under);
+}
+
+fn retry_key(ui: &Ui, plan: &Plan) -> bool {
+    let at = pos2(plan.right_start(plan.dial.c.y) + 6.0, plan.dial.c.y + 66.0);
+    kit::plate_key(ui, Align2::LEFT_CENTER, at, "Try again", "retry").clicked()
 }
 
 fn message(ui: &Ui, plan: &Plan, title: &str, body: &str) {

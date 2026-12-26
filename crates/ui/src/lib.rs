@@ -4,6 +4,7 @@ pub mod config;
 
 mod looks;
 mod model;
+mod pages;
 mod query;
 mod watchers;
 
@@ -151,6 +152,7 @@ pub struct QuickModeApp {
     rates_task: TaskSlot,
     rates: Option<PriceRates>,
     phase: Phase,
+    pages: pages::Pages,
     tx: Sender<(u64, Msg)>,
     rx: Receiver<(u64, Msg)>,
     hotkey_rx: Receiver<Hotkey>,
@@ -268,6 +270,7 @@ impl QuickModeApp {
             rates_task: TaskSlot::default(),
             rates: None,
             phase: Phase::Idle,
+            pages: pages::Pages::default(),
             tx,
             rx,
             hotkey_rx,
@@ -483,10 +486,10 @@ impl QuickModeApp {
         }
     }
 
-    // Only a search still loading goes out by itself once a rate limit ends.
+    // Only a search or page still loading goes out by itself once a rate limit ends.
     pub(crate) fn if_queued<T>(&self, queued: T, otherwise: T) -> T {
         let waiting = match self.mode {
-            PriceMode::Item => matches!(self.phase, Phase::Loading),
+            PriceMode::Item => matches!(self.phase, Phase::Loading) || self.pages.loading(),
             PriceMode::Exchange => matches!(self.exchange_phase, ExchangePhase::Loading),
         };
         if waiting {
@@ -691,6 +694,11 @@ impl QuickModeApp {
                         }
                     };
                     self.refresh_rates(ctx);
+                }
+                Msg::Page(page, result) => {
+                    if fresh {
+                        self.page_arrived(page, result, ctx);
+                    }
                 }
                 Msg::Estimate(result) => {
                     if gen != self.estimate_gen {

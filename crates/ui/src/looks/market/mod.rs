@@ -15,14 +15,17 @@ use egui::{pos2, vec2, Align2, Context, Id, Rect, Sense, Ui};
 use egui_phosphor::fill as ph;
 
 use crate::looks::{surface_area, Design, SurfaceFrame, LOOK_TIP};
-use crate::model::{fmt_amount, fmt_figure, ExchangePhase, Phase, PriceMode, ScoutPhase, View};
+use crate::model::{
+    fmt_amount, fmt_figure, median_words, offer_median_words, ExchangePhase, Phase, PriceMode,
+    ScoutPhase, View,
+};
 use crate::{CopyStatus, QuickModeApp, Surface, FILTER_DEBOUNCE};
 
 use kit::{
     button_at, caps, crown, disc, icon_button, plain, prose, runs, write, Crown, Disc, Glow,
     IconButton, ASH, BAD, GOOD, PAD, SOOT, TAN, VALUE, WARN,
 };
-use listings::{ghost_rows, show_results};
+use listings::{ghost_rows, show_page, show_results};
 use origin::capitalised;
 use theme::Theme;
 
@@ -223,7 +226,7 @@ impl Screens<'_> {
                             &p.currency,
                             p.amount,
                             &capitalised(&p.currency),
-                            format!("Median of {} listed", pc.total),
+                            capitalised(&median_words(pc.median_count())),
                         )
                     },
                 ),
@@ -248,7 +251,10 @@ impl Screens<'_> {
                         &ex.pay_currency,
                         m,
                         pay,
-                        format!("Median each, {} offers", ex.offers.len()),
+                        format!(
+                            "{}, each",
+                            capitalised(&offer_median_words(ex.median_count()))
+                        ),
                     )
                 },
             ),
@@ -299,7 +305,9 @@ impl Screens<'_> {
                     } else if self.app.filter_dirty {
                         self.app.wake_at(ctx, due);
                     }
-                    self.item_results(ui, &mut copied, &mut teleport);
+                    if let Some(page) = self.item_results(ui, &mut copied, &mut teleport) {
+                        self.app.turn_to(page, ctx);
+                    }
                 }
             }
         }
@@ -342,7 +350,9 @@ impl Screens<'_> {
         ui: &mut egui::Ui,
         copied: &mut Option<String>,
         teleport: &mut Option<String>,
-    ) {
+    ) -> Option<usize> {
+        let league = &self.app.config.league;
+        let mut asked = None;
         match &self.app.phase {
             Phase::Idle => {}
             Phase::Loading => {
@@ -355,19 +365,25 @@ impl Screens<'_> {
                     || "searching the market".to_string(),
                     |s| format!("rate limited by the trade site, retrying in {s}s"),
                 );
-                ghost_rows(ui, &note, &self.app.config.league);
+                ghost_rows(ui, &note, league);
             }
             Phase::Failed(e) => {
-                kit::market_bar(ui, "Search Results", "", &self.app.config.league);
+                kit::market_bar(ui, "Search Results", "", league);
                 ui.add_space(12.0);
                 prose(ui, e, BAD, 14.5, egui::Align::Center);
                 ui.add_space(6.0);
             }
             Phase::Done(pc) => {
-                show_results(ui, pc, &self.app.config.league, copied, teleport);
+                if let Some(pager) = self.app.pager() {
+                    let page = self.app.shown_page();
+                    asked = show_page(ui, page, &pager, league, copied, teleport);
+                } else {
+                    show_results(ui, pc, league, copied, teleport);
+                }
                 self.anonymous_results_banner(ui);
             }
         }
+        asked
     }
 
     fn worth_row(&self, ui: &mut egui::Ui, headline: &Headline) {

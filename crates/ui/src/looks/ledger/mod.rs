@@ -41,6 +41,7 @@ struct Asked {
     said: Option<String>,
     teleport: Option<String>,
     open: Option<String>,
+    page: Option<usize>,
 }
 
 type Screens<'a> = super::Screens<'a, Theme>;
@@ -137,6 +138,9 @@ impl Screens<'_> {
     fn act_on(&mut self, asked: Asked, ctx: &egui::Context) {
         if let Some(label) = asked.said {
             self.app.copy_status = Some(CopyStatus::Sent(label));
+        }
+        if let Some(page) = asked.page {
+            self.app.turn_to(page, ctx);
         }
         if let Some(url) = asked.open {
             match platform::open_url(&url) {

@@ -11,7 +11,7 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
-use mock::Mode;
+use mock::{Mode, Trouble};
 use ui::config::Config;
 use ui::{Hotkey, HotkeyHandle, Look, QuickModeApp, Surface};
 
@@ -22,8 +22,30 @@ const FRAME: Duration = Duration::from_millis(16);
 const ITEMS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../parser/tests/items");
 
 const SCENES: &[&str] = &[
-    "idle", "reading", "missed", "rare", "ring", "sceptre", "normal", "magic", "gem", "currency",
-    "exchange", "loading", "empty", "error", "limited", "notitem", "settings", "looks", "toast",
+    "idle",
+    "reading",
+    "missed",
+    "rare",
+    "ring",
+    "sceptre",
+    "normal",
+    "magic",
+    "gem",
+    "currency",
+    "exchange",
+    "loading",
+    "empty",
+    "error",
+    "limited",
+    "notitem",
+    "settings",
+    "looks",
+    "toast",
+    "unpriced",
+    "pageslow",
+    "pagefail",
+    "pageunpriced",
+    "pagelimited",
 ];
 
 struct Scene {
@@ -39,6 +61,7 @@ fn scene(name: &str) -> Result<Scene> {
         item,
         mock,
     };
+    let second_page = |trouble| popup(file("rare_ring.txt"), Mode::SecondPage(trouble));
     Ok(match name {
         "idle" | "reading" | "missed" | "notitem" => popup(None, Mode::Normal),
         "rare" => popup(file("rare_gloves_fractured.txt"), Mode::Normal),
@@ -53,6 +76,11 @@ fn scene(name: &str) -> Result<Scene> {
         "empty" => popup(file("rare_ring.txt"), Mode::Empty),
         "error" => popup(file("rare_ring.txt"), Mode::Error),
         "limited" => popup(file("rare_ring.txt"), Mode::RateLimited),
+        "unpriced" => popup(file("rare_ring.txt"), Mode::FirstUnpriced),
+        "pageslow" => second_page(Trouble::Slow),
+        "pagefail" => second_page(Trouble::FailsOnce),
+        "pageunpriced" => second_page(Trouble::Unpriced),
+        "pagelimited" => second_page(Trouble::Limited),
         "settings" | "looks" => Scene {
             surface: Surface::Settings,
             item: None,

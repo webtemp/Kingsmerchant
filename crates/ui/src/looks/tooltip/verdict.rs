@@ -7,7 +7,10 @@ use trade_api::{PriceCheck, PriceEstimate};
 use super::Screens;
 use crate::looks::common::coins;
 use crate::looks::common::colors::rarity_color;
-use crate::model::{capitalised, fmt_amount, ExchangePhase, Phase, PriceMode, ScoutPhase};
+use crate::model::{
+    capitalised, fmt_amount, median_words, offer_median_words, ExchangePhase, Phase, PriceMode,
+    ScoutPhase,
+};
 
 use super::item_card::{is_foil, item_facts, show_facts, show_icon};
 use super::kit::{lingering, seal_button, tip};
@@ -310,15 +313,6 @@ impl Screens<'_> {
                 None => marks.push((price.amount, 1)),
             }
         }
-        let same: usize = marks.iter().map(|(_, n)| n).sum();
-        let under = if same == shown.len() {
-            format!("median of the {same} cheapest")
-        } else {
-            format!(
-                "median of the {same} cheapest priced in {}",
-                median.currency
-            )
-        };
         let band = self
             .app
             .estimate
@@ -328,7 +322,7 @@ impl Screens<'_> {
         Headline::Price {
             amount: median.amount,
             currency: median.currency.clone(),
-            under,
+            under: median_words(pc.median_count()),
             scale: Some(Scale {
                 marks,
                 at: median.amount,
@@ -399,7 +393,7 @@ impl Screens<'_> {
                 Headline::Price {
                     amount: median,
                     currency: ex.pay_currency.clone(),
-                    under: format!("each, median of {} offers", ex.offers.len()),
+                    under: format!("each, {}", offer_median_words(ex.median_count())),
                     scale: Some(Scale {
                         marks,
                         at: median,

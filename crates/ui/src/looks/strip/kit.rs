@@ -5,8 +5,10 @@ use egui::{
     pos2, vec2, Align, Align2, Color32, CursorIcon, FontFamily, FontId, Galley, Id, LayerId,
     Layout, Order, Pos2, Rect, Response, Rounding, Sense, Stroke, TextEdit, Ui, UiBuilder,
 };
+use egui_phosphor::regular as ph;
 
 use super::theme::active;
+use crate::pages::Pager;
 
 pub(super) const PAD: f32 = 14.0;
 pub(super) const ROW: f32 = 26.0;
@@ -252,6 +254,36 @@ pub(super) fn icon(ui: &mut Ui, glyph: &str, size: f32, color: Color32, enabled:
     } else {
         response
     }
+}
+
+pub(super) fn pager(ui: &mut Ui, rect: Rect, pager: &Pager) -> Option<usize> {
+    let theme = active();
+    let widest = line(ui, &pager.widest(), strong(14.0), theme.ink, f32::INFINITY);
+    let reach = widest.size().x / 2.0 + 20.0;
+    let range = pager.range();
+    write(
+        ui,
+        rect.center(),
+        Align2::CENTER_CENTER,
+        &range,
+        strong(14.0),
+        theme.ink,
+    );
+    let mut asked = None;
+    for (dx, glyph, to, tip) in [
+        (-reach, ph::CARET_LEFT, pager.back(), "Previous page"),
+        (reach, ph::CARET_RIGHT, pager.next(), &pager.next_help()),
+    ] {
+        let cell = Rect::from_center_size(rect.center() + vec2(dx, 0.0), vec2(24.0, 24.0));
+        let color = if to.is_some() { theme.dim } else { theme.faint };
+        let resp = region(ui, cell, Layout::left_to_right(Align::Center), |ui| {
+            icon(ui, glyph, 16.0, color, to.is_some())
+        });
+        if resp.tip(tip).clicked() {
+            asked = to;
+        }
+    }
+    asked
 }
 
 pub(super) fn choices<T: PartialEq + Clone>(

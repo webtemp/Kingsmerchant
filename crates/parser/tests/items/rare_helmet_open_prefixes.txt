@@ -1,0 +1,23 @@
+Item Class: Helmets
+Rarity: Rare
+Ghoul Star
+Sentinel Greathelm
+--------
+Armour: 274
+--------
+Requires: Level 64, 77 Str
+--------
+Sockets: S 
+--------
+Item Level: 81
+--------
++110 to Stun and Ailment Threshold (rune)
+--------
+{ Prefix Modifier "Hoarder's" (Tier: 1) }
+17(16-19)% increased Rarity of Items found
+{ Suffix Modifier "of the Volcano" (Tier: 3) — Elemental, Fire, Resistance }
++32(31-35)% to Fire Resistance
+{ Suffix Modifier "of the Lightning" (Tier: 2) — Elemental, Lightning, Resistance }
++36(36-40)% to Lightning Resistance
+{ Suffix Modifier "of Bameth" (Tier: 1) — Chaos, Resistance }
++27(24-27)% to Chaos Resistance

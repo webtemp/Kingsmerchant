@@ -3,7 +3,7 @@
 use parser::{Item, ModKind, ModSource, Modifier, Rarity};
 use trade_api::{
     EquipmentSelection, ExchangeCheck, ListingStatus, MiscState, PriceCheck, PriceEstimate,
-    PriceFilter, ScoutPrice, SessionStatus, StatSelection,
+    PriceFilter, ResultEntry, ScoutPrice, SessionStatus, StatSelection,
 };
 
 const MAX_AFFIXES_PER_GROUP: usize = 3;
@@ -11,18 +11,41 @@ const MAX_AFFIXES_PER_GROUP: usize = 3;
 /// Tablets and jewels cap at two prefixes and two suffixes (not six like normal gear).
 const MAX_LOW_AFFIXES_PER_GROUP: usize = 2;
 
-/// Open prefix and suffix slots on a rare item, as `(prefix, suffix)`; non-rares are `(false, false)`.
-pub(crate) fn open_affix_slots(item: &Item) -> (bool, bool) {
+/// Open prefix and suffix slots on a rare item, as `(prefix, suffix)`; non-rares have none.
+pub(crate) fn open_affix_slots(item: &Item) -> (usize, usize) {
     if item.rarity != Rarity::Rare {
-        return (false, false);
+        return (0, 0);
     }
     let max = if matches!(item.item_class.as_str(), "Tablet" | "Jewels") {
         MAX_LOW_AFFIXES_PER_GROUP
     } else {
         MAX_AFFIXES_PER_GROUP
     };
-    let count = |kind: &ModKind| item.modifiers.iter().filter(|m| &m.kind == kind).count();
-    (count(&ModKind::Prefix) < max, count(&ModKind::Suffix) < max)
+    let open = |kind: ModKind, word: &str| {
+        let used = item.modifiers.iter().filter(|m| m.kind == kind).count();
+        max.saturating_add_signed(allowed_change(item, word))
+            .saturating_sub(used)
+    };
+    (
+        open(ModKind::Prefix, "Prefix"),
+        open(ModKind::Suffix, "Suffix"),
+    )
+}
+
+fn allowed_change(item: &Item, word: &str) -> isize {
+    item.rune_mods
+        .iter()
+        .chain(item.modifiers.iter().flat_map(|m| &m.stats))
+        .filter_map(|line| {
+            let line = plain_line(line);
+            let (number, rest) = line.split_once(' ')?;
+            let rest = rest.strip_prefix(word)?.strip_prefix(" Modifier")?;
+            rest.strip_prefix('s')
+                .unwrap_or(rest)
+                .strip_prefix(" allowed")?;
+            number.parse::<isize>().ok()
+        })
+        .sum()
 }
 
 /// A waystone's map tier, parsed from its base type (`Waystone (Tier 16)`).
@@ -41,6 +64,7 @@ pub(crate) fn waystone_tier(item: &Item) -> Option<u32> {
 /// Result of a background price check, sent back to the UI thread.
 pub(crate) enum Msg {
     Result(Box<Result<PriceCheck, String>>),
+    Page(usize, Result<Vec<ResultEntry>, String>),
     /// poeprices.info ML estimate (rares); `Ok(None)` = declined.
     Estimate(Box<Result<Option<PriceEstimate>, String>>),
     /// Bulk-exchange result for a stackable; fallback when poe2scout has no data.
@@ -192,6 +216,20 @@ pub(crate) fn mod_title(m: &Modifier) -> String {
         title.push_str(&tier.to_string());
     }
     title
+}
+
+pub(crate) fn median_words(count: usize) -> String {
+    match count {
+        1 => "the only price".to_string(),
+        n => format!("median of the first {n}"),
+    }
+}
+
+pub(crate) fn offer_median_words(count: usize) -> String {
+    match count {
+        1 => "the only offer".to_string(),
+        n => format!("median of the first {n} offers"),
+    }
 }
 
 pub(crate) fn capitalised(s: &str) -> String {
@@ -572,14 +610,35 @@ mod tests {
     }
 
     #[test]
-    fn open_affix_slots_reports_prefix_and_suffix_separately() {
-        assert_eq!(open_affix_slots(&item_with("Rare", 1, 1)), (true, true));
-        assert_eq!(open_affix_slots(&item_with("Rare", 0, 0)), (true, true));
-        assert_eq!(open_affix_slots(&item_with("Rare", 3, 1)), (false, true));
-        assert_eq!(open_affix_slots(&item_with("Rare", 1, 3)), (true, false));
-        assert_eq!(open_affix_slots(&item_with("Rare", 3, 3)), (false, false));
-        assert_eq!(open_affix_slots(&item_with("Magic", 1, 0)), (false, false));
-        assert_eq!(open_affix_slots(&item_with("Normal", 0, 0)), (false, false));
+    fn open_affix_slots_counts_prefixes_and_suffixes_separately() {
+        assert_eq!(open_affix_slots(&item_with("Rare", 1, 1)), (2, 2));
+        assert_eq!(open_affix_slots(&item_with("Rare", 0, 0)), (3, 3));
+        assert_eq!(open_affix_slots(&item_with("Rare", 3, 1)), (0, 2));
+        assert_eq!(open_affix_slots(&item_with("Rare", 1, 3)), (2, 0));
+        assert_eq!(open_affix_slots(&item_with("Rare", 3, 3)), (0, 0));
+        assert_eq!(open_affix_slots(&item_with("Magic", 1, 0)), (0, 0));
+        assert_eq!(open_affix_slots(&item_with("Normal", 0, 0)), (0, 0));
+    }
+
+    #[test]
+    fn lines_that_change_the_affix_limit_are_counted() {
+        let slots = |limits: &str| {
+            let text = format!(
+                "Item Class: Rings\nRarity: Rare\nName\nRuby Ring\n--------\n{limits}\n\
+                 --------\n{{ Prefix Modifier \"P\" }}\n+50 to maximum Life\n"
+            );
+            open_affix_slots(&parser::parse_item(&text).expect("parses"))
+        };
+        assert_eq!(slots("+1 Suffix Modifier allowed (rune)"), (2, 4));
+        assert_eq!(slots("+2 Prefix Modifiers allowed (rune)"), (4, 3));
+        assert_eq!(
+            slots("{ Implicit Modifier }\n+1 Prefix Modifier allowed\n-1 Suffix Modifier allowed"),
+            (3, 2)
+        );
+        assert_eq!(
+            slots("{ Implicit Modifier }\n-3 Prefix Modifiers allowed"),
+            (0, 3)
+        );
     }
 
     #[test]
@@ -680,19 +739,19 @@ mod tests {
     fn tablets_cap_affixes_at_two_per_group() {
         assert_eq!(
             open_affix_slots(&item_with_class("Tablet", "Rare", 2, 2)),
-            (false, false)
+            (0, 0)
         );
         assert_eq!(
             open_affix_slots(&item_with_class("Tablet", "Rare", 1, 2)),
-            (true, false)
+            (1, 0)
         );
         assert_eq!(
             open_affix_slots(&item_with_class("Tablet", "Rare", 1, 1)),
-            (true, true)
+            (1, 1)
         );
         assert_eq!(
             open_affix_slots(&item_with_class("Rings", "Rare", 2, 2)),
-            (true, true)
+            (1, 1)
         );
     }
 
@@ -700,11 +759,11 @@ mod tests {
     fn jewels_cap_affixes_at_two_per_group() {
         assert_eq!(
             open_affix_slots(&item_with_class("Jewels", "Rare", 2, 1)),
-            (false, true)
+            (0, 1)
         );
         assert_eq!(
             open_affix_slots(&item_with_class("Jewels", "Rare", 2, 2)),
-            (false, false)
+            (0, 0)
         );
     }
 
@@ -713,7 +772,7 @@ mod tests {
         for class in ["Life Flasks", "Mana Flasks", "Charms", "Relics"] {
             assert_eq!(
                 open_affix_slots(&item_with_class(class, "Magic", 1, 1)),
-                (false, false),
+                (0, 0),
                 "{class} is Magic-only and must report no open slots"
             );
         }
@@ -723,11 +782,11 @@ mod tests {
     fn waystones_use_the_standard_three_per_group_cap() {
         assert_eq!(
             open_affix_slots(&item_with_class("Waystones", "Rare", 2, 2)),
-            (true, true)
+            (1, 1)
         );
         assert_eq!(
             open_affix_slots(&item_with_class("Waystones", "Rare", 3, 3)),
-            (false, false)
+            (0, 0)
         );
     }
 }

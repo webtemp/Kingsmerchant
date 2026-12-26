@@ -1,6 +1,6 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use egui::{pos2, vec2, Align2, Color32, Rect, Sense, Ui};
+use egui::{pos2, vec2, Align2, Color32, Direction, Layout, Rect, Sense, Ui};
 use egui_phosphor::regular as ph;
 use trade_api::{ExchangeOffer, Presence, ResultEntry};
 
@@ -8,14 +8,16 @@ use super::Screens;
 use crate::looks::common::actions::send_chat_to_poe2;
 use crate::looks::common::coins;
 use crate::model::{fmt_amount, ExchangePhase, Phase, PriceMode};
+use crate::pages::{Page, Pager, UNPRICED_PAGE};
 use crate::SHOWN;
 
 use super::item_card::{item_preview, paint_preview, ItemPreview, PreviewLayout};
-use super::kit::{self, body, line, numerals, paragraph, put, write, Explain, PAD, ROW};
-use super::theme::{active, mix, readable, WARN};
+use super::kit::{self, body, line, numerals, paragraph, put, write, Explain, Tone, PAD, ROW};
+use super::theme::{active, mix, readable, BAD, WARN};
 use super::Outcome;
 
 const PANE_W: f32 = 232.0;
+const PAGER_H: f32 = 30.0;
 const ACTION_W: f32 = 25.0;
 const WARNING_INSET: f32 = 26.0;
 const AFK: Color32 = Color32::from_rgb(0xff, 0xc8, 0x4b);
@@ -216,15 +218,8 @@ fn fmt_age(secs: i64) -> String {
 
 impl Screens<'_> {
     pub(super) fn asks(&self) -> Vec<Ask> {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64);
         match (self.app.mode, &self.app.phase, &self.app.exchange_phase) {
-            (PriceMode::Item, Phase::Done(pc), _) => pc
-                .cheapest(SHOWN)
-                .into_iter()
-                .map(|e| Ask::from_listing(e, now))
-                .collect(),
+            (PriceMode::Item, Phase::Done(pc), _) => listed(&pc.cheapest(SHOWN)),
             (PriceMode::Exchange, _, ExchangePhase::Done(ex)) if self.on_exchange() => ex
                 .cheapest(SHOWN)
                 .iter()
@@ -235,17 +230,14 @@ impl Screens<'_> {
     }
 
     fn listing_items(&self) -> Vec<ItemPreview> {
-        match (self.app.mode, &self.app.phase) {
-            (PriceMode::Item, Phase::Done(pc)) => pc
-                .cheapest(SHOWN)
-                .into_iter()
-                .map(|e| item_preview(&e.item))
-                .collect(),
-            _ => Vec::new(),
-        }
+        self.app
+            .shown_listings()
+            .into_iter()
+            .map(|e| item_preview(&e.item))
+            .collect()
     }
 
-    pub(super) fn listings_drawer(&mut self, ui: &mut Ui, asks: &[Ask], out: &mut Outcome) {
+    pub(super) fn listings_drawer(&mut self, ui: &mut Ui, out: &mut Outcome) {
         let theme = active();
         let loading = match self.app.mode {
             PriceMode::Item => matches!(self.app.phase, Phase::Loading),
@@ -258,27 +250,31 @@ impl Screens<'_> {
                 3
             };
             for _ in 0..slots {
-                kit::row(ui, ROW, |ui, rect| {
-                    ui.painter()
-                        .rect_filled(rect.shrink2(vec2(0.0, 3.0)), 3.0, theme.key(false));
-                });
+                kit::row(ui, ROW, blank_row);
             }
             return;
         }
-        if asks.is_empty() {
+        let pager = self.app.pager();
+        let asks = if pager.is_some() {
+            listed(&self.app.shown_listings())
+        } else {
+            self.asks()
+        };
+        if asks.is_empty() && pager.is_none() {
             paragraph(ui, "No priced listings to show.", 14.5, theme.dim);
             return;
         }
 
         let items = self.listing_items();
-        self.app.looks.strip.focused_listing =
-            self.app.looks.strip.focused_listing.min(asks.len() - 1);
+        self.app.looks.strip.focused_listing = self
+            .app
+            .looks
+            .strip
+            .focused_listing
+            .min(asks.len().saturating_sub(1));
         let full = ui.available_width();
-        let list_w = if items.is_empty() {
-            full
-        } else {
-            full - PANE_W - PAD
-        };
+        let with_pane = pager.is_some() || !items.is_empty();
+        let list_w = if with_pane { full - PANE_W - PAD } else { full };
         let pane: Vec<PreviewLayout> = items
             .iter()
             .map(|item| PreviewLayout::new(ui, item, PANE_W - 20.0))
@@ -288,12 +284,22 @@ impl Screens<'_> {
             ui.painter()
                 .layout(text, body(13.5), theme.dim, list_w - WARNING_INSET)
         });
-        let rows_h = asks.len() as f32 * ROW;
-        let list_h = rows_h + warning.as_ref().map_or(0.0, |w| w.size().y + 12.0);
-        let height = if items.is_empty() {
-            list_h
+        let rows_h = if pager.is_some() {
+            SHOWN as f32 * ROW + PAGER_H
         } else {
-            list_h.max(pane_h)
+            asks.len() as f32 * ROW
+        };
+        let list_h = rows_h + warning.as_ref().map_or(0.0, |w| w.size().y + 12.0);
+        let height = if with_pane {
+            // Turning pages never shrinks the popup.
+            let (search, tallest) = &mut self.app.looks.strip.pane;
+            if *search != self.app.query_gen {
+                (*search, *tallest) = (self.app.query_gen, 0.0);
+            }
+            *tallest = tallest.max(pane_h);
+            list_h.max(*tallest)
+        } else {
+            list_h
         };
 
         let (area, _) = ui.allocate_exact_size(vec2(full, height), Sense::hover());
@@ -305,13 +311,21 @@ impl Screens<'_> {
             let focused = self.app.looks.strip.focused_listing == i && !items.is_empty();
             listing_row(ui, rect, ask, focused, out);
         }
-        if let (Some(item), Some(layout)) = (
-            items.get(self.app.looks.strip.focused_listing),
-            pane.get(self.app.looks.strip.focused_listing),
-        ) {
+        if with_pane {
             let card =
                 Rect::from_min_size(area.min + vec2(list_w + PAD, 0.0), vec2(PANE_W, height));
-            paint_preview(ui, card, item, layout);
+            let focused = self.app.looks.strip.focused_listing;
+            if let (Some(item), Some(layout)) = (items.get(focused), pane.get(focused)) {
+                paint_preview(ui, card, item, layout);
+            } else {
+                ui.painter().rect_filled(card, kit::RADIUS, theme.well);
+            }
+        }
+        if let Some(pager) = &pager {
+            let list = Rect::from_min_size(area.min, vec2(list_w, rows_h));
+            self.page_state(ui, list.with_max_y(list.bottom() - PAGER_H), pager, out);
+            let foot = list.with_min_y(list.bottom() - PAGER_H);
+            out.page = kit::pager(ui, foot, pager).or(out.page);
         }
 
         if let Some(warning) = warning {
@@ -327,6 +341,53 @@ impl Screens<'_> {
             put(ui, at + vec2(WARNING_INSET, 0.0), Align2::LEFT_TOP, warning);
         }
     }
+
+    fn page_state(&self, ui: &mut Ui, rows: Rect, pager: &Pager, out: &mut Outcome) {
+        let theme = active();
+        let (text, color, retry) = match self.app.shown_page() {
+            Page::Listings(listings) if !listings.is_empty() => return,
+            Page::Listings(_) => (UNPRICED_PAGE.to_string(), theme.dim, false),
+            Page::Loading(text) => {
+                for i in 0..SHOWN {
+                    let at = rows.min + vec2(0.0, i as f32 * ROW);
+                    blank_row(ui, Rect::from_min_size(at, vec2(rows.width(), ROW)));
+                }
+                (text, theme.ink, false)
+            }
+            Page::Failed(text) => (text, readable(BAD, theme.overlay_fill), true),
+        };
+        let words = ui
+            .painter()
+            .layout(text, body(14.5), color, rows.width() - 30.0);
+        let bed = Rect::from_center_size(rows.center(), words.size() + vec2(28.0, 12.0));
+        ui.painter()
+            .rect_filled(bed, kit::RADIUS, theme.overlay_fill);
+        let words = put(ui, rows.center(), Align2::CENTER_CENTER, words);
+        if retry {
+            let spot = pos2(rows.center().x - 40.0, words.bottom() + 10.0);
+            let spot = Rect::from_min_size(spot, vec2(80.0, 26.0));
+            let layout = Layout::centered_and_justified(Direction::LeftToRight);
+            let layout = layout.with_main_justify(false).with_cross_justify(false);
+            let resp = kit::region(ui, spot, layout, |ui| {
+                kit::button(ui, "Try again", Tone::Plain)
+            });
+            if resp.clicked() {
+                out.page = Some(pager.page);
+            }
+        }
+    }
+}
+
+fn listed(listings: &[&ResultEntry]) -> Vec<Ask> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    listings.iter().map(|e| Ask::from_listing(e, now)).collect()
+}
+
+fn blank_row(ui: &mut Ui, rect: Rect) {
+    let rect = rect.shrink2(vec2(0.0, 3.0));
+    ui.painter().rect_filled(rect, 3.0, active().key(false));
 }
 
 fn listing_row(ui: &mut Ui, rect: Rect, ask: &Ask, focused: bool, out: &mut Outcome) {

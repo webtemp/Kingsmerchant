@@ -5,6 +5,9 @@ use egui::{
     pos2, vec2, Align, Align2, Color32, FontFamily, FontId, Galley, Id, Painter, Rect, Response,
     Sense, Stroke, TextEdit, Ui,
 };
+use egui_phosphor::regular as ph;
+
+use crate::pages::Pager;
 
 use super::shape::{Blade, PITCH};
 use super::theme;
@@ -240,6 +243,28 @@ pub(super) fn key(ui: &Ui, blade: &Blade, key: &Key) -> bool {
     middle(ui.painter(), rect, galley);
     tip(ui, &response, key.tip);
     response.clicked()
+}
+
+pub(super) fn pager(ui: &Ui, blade: &Blade, pager: &Pager, asked: &mut Option<usize>) {
+    blade.paint(ui.painter(), theme::ink(), theme::rim());
+    let rect = blade.rect().shrink2(vec2(3.0, 0.0));
+    let id = Id::new("pager");
+    let (back, next) = (
+        rect.with_max_x(rect.min.x + 28.0),
+        rect.with_min_x(rect.max.x - 28.0),
+    );
+    let range = pager.range();
+    let runs = [(range.as_str(), medium(15.0), theme::text())];
+    let words = rect.with_min_x(back.max.x).with_max_x(next.min.x);
+    middle(ui.painter(), words, line(ui, &runs, words.width() + 4.0));
+    for (spot, icon, to, help) in [
+        (back, ph::CARET_LEFT, pager.back(), "Previous page"),
+        (next, ph::CARET_RIGHT, pager.next(), &pager.next_help()),
+    ] {
+        if icon_button(ui, spot, id.with(icon), icon, help, to.is_some()) {
+            *asked = to;
+        }
+    }
 }
 
 pub(super) fn alpha() -> f32 {

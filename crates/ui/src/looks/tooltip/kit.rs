@@ -8,6 +8,7 @@ use super::paint::{
     band, body, caps, diamond, fade_line, galley, glow, paragraph, plate, put, socket, text, Socket,
 };
 use super::theme::{accent_gold, bronze, faint, ground, header_bg, ink, mix, muted};
+use crate::pages::Pager;
 
 pub(super) const ROW: f32 = 24.0;
 const TIP_DELAY: f64 = 0.3;
@@ -91,6 +92,43 @@ pub(super) fn icon_button(ui: &mut Ui, icon: &str, hint: &str) -> Response {
         .galley((rect.center() - g.size() / 2.0).round(), g, color);
     tip(ui, &resp, hint);
     resp
+}
+
+pub(super) fn pager(ui: &Ui, rect: Rect, pager: &Pager, asked: &mut Option<usize>) -> f32 {
+    let color = mix(ink(), accent_gold(), 0.45);
+    let widest = galley(ui.painter(), &pager.widest(), caps(16.0), color, 300.0);
+    let mid = rect.bottom() - 15.0;
+    let back = Rect::from_center_size(pos2(rect.left() + 7.0, mid), Vec2::splat(24.0));
+    let next = back.translate(vec2(widest.size().x + 28.0, 0.0));
+    let at = pos2(
+        f32::midpoint(back.right(), next.left()),
+        rect.bottom() - 10.0,
+    );
+    let range = pager.range();
+    text(ui.painter(), at, Align::Center, &range, caps(16.0), color);
+    for (cell, icon, to, hint) in [
+        (back, ph::CARET_LEFT, pager.back(), "Previous page"),
+        (next, ph::CARET_RIGHT, pager.next(), &pager.next_help()),
+    ] {
+        let sense = if to.is_some() {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let resp = ui.interact(cell, ui.id().with(icon), sense);
+        let color = if to.is_some() {
+            pressable(ui, &resp)
+        } else {
+            faint().gamma_multiply(0.6)
+        };
+        let at = pos2(cell.center().x, mid + 6.0);
+        text(ui.painter(), at, Align::Center, icon, body(17.0), color);
+        tip(ui, &resp, hint);
+        if resp.clicked() {
+            *asked = to;
+        }
+    }
+    next.right()
 }
 
 pub(super) fn word_width(ui: &Ui, icon: bool, word: &str) -> f32 {

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 use crate::model::{Account, Status};
+use crate::price::MEDIAN_SAMPLE;
 
 const ICON_HOST: &str = "https://web.poecdn.com";
 
@@ -207,15 +208,18 @@ pub struct ExchangeOffer {
 
 impl ExchangeCheck {
     pub fn median_unit_price(&self) -> Option<f64> {
-        if self.offers.is_empty() {
-            return None;
-        }
-        let mid = self.offers.len() / 2;
-        Some(if self.offers.len().is_multiple_of(2) {
-            f64::midpoint(self.offers[mid - 1].unit_price, self.offers[mid].unit_price)
+        let offers = self.cheapest(MEDIAN_SAMPLE);
+        let mid = offers.len() / 2;
+        let upper = offers.get(mid)?.unit_price;
+        Some(if offers.len().is_multiple_of(2) {
+            f64::midpoint(offers[mid - 1].unit_price, upper)
         } else {
-            self.offers[mid].unit_price
+            upper
         })
+    }
+
+    pub fn median_count(&self) -> usize {
+        self.cheapest(MEDIAN_SAMPLE).len()
     }
 
     pub fn cheapest(&self, n: usize) -> &[ExchangeOffer] {
@@ -311,6 +315,32 @@ mod tests {
             {"id":"farruls-rune-of-the-chase","text":"Farrul's Rune of the Chase"}
         ]}
     ]}"#;
+
+    #[test]
+    fn median_looks_at_the_first_ten_offers_only() {
+        let offer = |unit_price| ExchangeOffer {
+            unit_price,
+            stock: None,
+            account: String::new(),
+            character: None,
+            online: true,
+            indexed: None,
+            whisper: None,
+        };
+        let mut check = ExchangeCheck {
+            id: String::new(),
+            want_id: String::new(),
+            pay_currency: String::new(),
+            offers: (1..=31).map(|n| offer(f64::from(n))).collect(),
+        };
+        assert_eq!(check.median_unit_price(), Some(5.5));
+        assert_eq!(check.median_count(), 10);
+        check.offers.truncate(3);
+        assert_eq!(check.median_unit_price(), Some(2.0));
+        assert_eq!(check.median_count(), 3);
+        check.offers.clear();
+        assert_eq!(check.median_unit_price(), None);
+    }
 
     #[test]
     fn static_lookup_maps_name_to_id() {

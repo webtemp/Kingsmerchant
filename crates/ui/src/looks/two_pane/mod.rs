@@ -15,7 +15,8 @@ use egui_phosphor::regular as ph;
 
 use crate::looks::common::colors::{frame_color, rarity_color};
 use crate::looks::{surface_area, Design, SurfaceFrame, LOOK_TIP};
-use crate::model::{fmt_amount, Phase};
+use crate::model::{fmt_amount, median_words, Phase};
+use crate::pages::{Page, UNPRICED_PAGE};
 use crate::{CopyStatus, QuickModeApp, Surface, FILTER_DEBOUNCE, SHOWN};
 
 use crate::model::PriceMode;
@@ -44,6 +45,7 @@ struct Outcome {
     teleport: Option<String>,
     search: bool,
     account: bool,
+    page: Option<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -134,7 +136,7 @@ impl Screens<'_> {
         }
         let busy = self.app.awaiting_copy
             || (wide
-                && matches!(self.app.phase, Phase::Loading)
+                && (matches!(self.app.phase, Phase::Loading) || self.app.pages.loading())
                 && self.app.client.retry_in().is_none());
         if busy {
             kit::sweep(ui);
@@ -167,6 +169,9 @@ impl Screens<'_> {
     fn finish(&mut self, out: Outcome, ctx: &egui::Context) {
         if let Some(label) = out.copied {
             self.app.copy_status = Some(CopyStatus::Sent(label));
+        }
+        if let Some(page) = out.page {
+            self.app.turn_to(page, ctx);
         }
         if out.account {
             self.app.looks.two_pane.settings_page = SettingsPage::Account;
@@ -251,14 +256,10 @@ impl Screens<'_> {
                 ne,
                 ..Rounding::ZERO
             };
-            let color = match (inspected, &self.app.phase) {
-                (Some(i), Phase::Done(pc)) => pc
-                    .cheapest(SHOWN)
-                    .get(i)
-                    .and_then(|e| e.item.get("frameType")?.as_u64())
-                    .map_or(rarity_color(&item.rarity), frame_color),
-                _ => rarity_color(&item.rarity),
-            };
+            let color = inspected
+                .and_then(|i| self.app.shown_listings().get(i).copied())
+                .and_then(|e| e.item.get("frameType")?.as_u64())
+                .map_or(rarity_color(&item.rarity), frame_color);
             let lit = right.with_max_y(right.top() + 150.0);
             kit::glow(ui.painter(), lit, corners, color, 0.13);
         }
@@ -286,12 +287,10 @@ impl Screens<'_> {
     }
 
     fn inspect(&self, ui: &mut Ui, rect: Rect, index: usize) {
-        let Phase::Done(pc) = &self.app.phase else {
+        let Some(entry) = self.app.shown_listings().get(index).copied() else {
             return;
         };
-        let cheapest = pc.cheapest(SHOWN);
-        let rows = listing_rows(pc, SHOWN);
-        let (Some(entry), Some(row)) = (cheapest.get(index), rows.get(index)) else {
+        let Some(row) = listing_rows(&[entry]).pop() else {
             return;
         };
         inspector(
@@ -322,7 +321,7 @@ impl Screens<'_> {
         let state_top = rect.top() + 150.0;
         let width = right - left;
         match &self.app.phase {
-            Phase::Done(pc) if pc.median_price().is_some() => {
+            Phase::Done(pc) if pc.median_price().is_some() || self.app.pager().is_some() => {
                 hovered = self.results(ui, rect, pc, out);
             }
             Phase::Loading | Phase::Idle if wait.is_none() => {
@@ -391,21 +390,38 @@ impl Screens<'_> {
     ) -> Option<usize> {
         let tone = Tone::of(ui);
         let (left, right) = (rect.left() + PAD, rect.right() - PAD);
-        let total = match pc.total {
-            1 => "1 listing".to_string(),
-            n => format!("{n} listings"),
-        };
-        let total = line(ui, total, regular(13.0), tone.ink3, 180.0);
-        right_aligned(ui.painter(), right, rect.top() + 26.0, total);
+        let pager = self.app.pager();
+        if let Some(pager) = &pager {
+            out.page = kit::pager(ui, right, rect.top() + 26.0, pager);
+        } else {
+            let total = match pc.total {
+                1 => "1 listing".to_string(),
+                n => format!("{n} listings"),
+            };
+            let total = line(ui, total, regular(13.0), tone.ink3, 180.0);
+            right_aligned(ui.painter(), right, rect.top() + 26.0, total);
+        }
 
-        let median = pc.median_price()?;
+        let rows_top = rect.top() + ROWS_TOP;
+        let Some(median) = pc.median_price() else {
+            let empty = Notice {
+                glyph: ph::BINOCULARS,
+                color: tone.ink3,
+                title: "No asking prices",
+                body: "None of the first listings has a price.",
+                action: None,
+            };
+            let at = pos2(left, rect.top() + TOP_BAR);
+            market::notice(ui, at, right - left, &empty);
+            return self.page(ui, rect, rows_top, "", None, out);
+        };
         market::hero(
             ui,
             pos2(left, rect.top() + TOP_BAR),
             right - left,
             &Hero {
                 number: &fmt_amount(median.amount),
-                over: "median price",
+                over: &median_words(pc.median_count()),
                 unit: &median.currency,
                 color: accent_gold(),
                 coin: &median.currency,
@@ -427,22 +443,62 @@ impl Screens<'_> {
         ));
         let canvas = ui.painter().add(egui::Shape::Noop);
         axis.labels(ui, &layout);
-        let pointed = layout.dot_under_pointer(ui);
-        let rows = listing_rows(pc, SHOWN);
-        let picked = listings::rows(
-            ui,
-            rect.top() + ROWS_TOP,
-            rect.x_range(),
-            &rows,
-            &median.currency,
-            pointed,
-        );
-        let hovered = picked.hovered.or(pointed);
+        // The dots are the first page's listings.
+        let first = pager.is_none_or(|p| p.page == 0);
+        let dot = layout.dot_under_pointer(ui);
+        let lit = dot.filter(|_| first);
+        let row = self.page(ui, rect, rows_top, &median.currency, lit, out);
+        let dot = if first { row.or(dot) } else { dot };
         ui.painter()
-            .set(canvas, egui::Shape::Vec(axis.paint(ui, &layout, hovered)));
-        out.copied = picked.copied.or(out.copied.take());
-        out.teleport = picked.teleport.or(out.teleport.take());
-        hovered
+            .set(canvas, egui::Shape::Vec(axis.paint(ui, &layout, dot)));
+        row.or(lit)
+    }
+
+    fn page(
+        &self,
+        ui: &mut Ui,
+        rect: Rect,
+        top: f32,
+        common: &str,
+        lit: Option<usize>,
+        out: &mut Outcome,
+    ) -> Option<usize> {
+        let (left, right) = (rect.left() + PAD, rect.right() - PAD);
+        let (text, ink, retry) = match self.app.shown_page() {
+            Page::Listings(listings) if !listings.is_empty() => {
+                let rows = listing_rows(&listings);
+                let picked = listings::rows(ui, top, rect.x_range(), &rows, common, lit);
+                out.copied = picked.copied.or(out.copied.take());
+                out.teleport = picked.teleport.or(out.teleport.take());
+                return picked.hovered;
+            }
+            Page::Listings(_) => (UNPRICED_PAGE.to_string(), Tone::of(ui).ink2, false),
+            Page::Loading(text) => {
+                market::skeleton_rows(ui, left, right, top, SHOWN);
+                let y = top + SHOWN as f32 * ROW_H / 2.0;
+                let text = line(ui, text, medium(14.0), Tone::of(ui).ink, right - left);
+                let x = rect.center().x - text.size().x / 2.0;
+                let bed = Rect::from_min_size(pos2(x, y - 9.0), vec2(text.size().x, 18.0));
+                let fill = Tone::of(ui).wash;
+                let bed = bed.expand2(vec2(14.0, 8.0));
+                ui.painter().rect_filled(bed, 6.0, fill);
+                kit::centred_y(ui.painter(), x, y, text);
+                return None;
+            }
+            Page::Failed(text) => (text, BAD, true),
+        };
+        let text = kit::para(ui, text, regular(14.0), ink, right - left);
+        let at = pos2(left, top + ROW_H * 3.0);
+        let below = at.y + text.size().y + 14.0;
+        ui.painter().galley(at, text, ink);
+        if retry {
+            let slot = Rect::from_min_max(pos2(left, below), pos2(right, below + kit::CONTROL_H));
+            let mut slot = ui.new_child(UiBuilder::new().max_rect(slot).id_salt("retry"));
+            if button(&mut slot, ph::ARROW_CLOCKWISE, "Try again", Look::Soft).clicked() {
+                out.page = self.app.pager().map(|p| p.page);
+            }
+        }
+        None
     }
 
     fn market_strip(&self, ui: &mut Ui, rect: Rect, wait: Option<Duration>, out: &mut Outcome) {

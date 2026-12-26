@@ -7,10 +7,12 @@ use egui::{
     pos2, vec2, Align2, Color32, FontFamily, FontId, Galley, Id, Painter, Pos2, Rect, Response,
     Sense, Shape, Stroke, Ui, Vec2,
 };
+use egui_phosphor::fill as ph;
 
 use super::super::common::coins;
 use super::art::{blit, flipped, mirrored, tile, Art, FULL};
 use super::theme::{accent_gold, header_bg, overlay_fill, overlay_stroke};
+use crate::pages::Pager;
 
 pub(super) const CREAM: Color32 = Color32::from_rgb(0xf0, 0xe8, 0xd2);
 pub(super) const TAN: Color32 = Color32::from_rgb(0xcb, 0xc0, 0xa0);
@@ -617,16 +619,61 @@ pub(super) fn bar(ui: &mut Ui, title: &str, note: &str) -> Response {
 
 pub(super) fn market_bar(ui: &mut Ui, title: &str, note: &str, league: &str) {
     let resp = bar(ui, title, note);
-    let (p, r) = (ui.painter(), resp.rect);
-    let width = |text: &str, font| p.layout_no_wrap(text.to_owned(), font, TAN).size().x;
-    let sides = width(title, caps(17.0)).max(width(note, plain(13.5))) + 22.0;
-    if width(league, plain(13.5)) > r.width() - 2.0 * sides {
+    let side = galley(ui.painter(), note, plain(13.5), TAN).size().x;
+    league_name(ui, &resp, title, side, league);
+}
+
+fn league_name(ui: &Ui, bar: &Response, title: &str, side: f32, league: &str) {
+    let (p, r) = (ui.painter(), bar.rect);
+    let title = galley(p, title, caps(17.0), CREAM).size().x;
+    let sides = title.max(side) + 22.0;
+    if galley(p, league, plain(13.5), ASH).size().x > r.width() - 2.0 * sides {
         return;
     }
     let at = r.center() - vec2(0.0, 0.5);
     let name = write(p, at, Align2::CENTER_CENTER, league, plain(13.5), ASH);
-    let name = ui.interact(name, resp.id.with("league"), Sense::hover());
+    let name = ui.interact(name, bar.id.with("league"), Sense::hover());
     tip(&name, "Change the league in Settings");
+}
+
+pub(super) fn paged_bar(ui: &mut Ui, title: &str, pager: &Pager, league: &str) -> Option<usize> {
+    const ARROW: f32 = 26.0;
+    let resp = bar(ui, title, "");
+    let r = resp.rect;
+    let mid = r.center().y - 0.5;
+    let words = galley(ui.painter(), &pager.widest(), plain(13.5), TAN);
+    let words = words.size().x + 8.0;
+    let arrow = |x: f32| Rect::from_center_size(pos2(x, mid), vec2(ARROW, 24.0));
+    let next = arrow(r.right() - 3.0 - ARROW * 0.5);
+    let back = arrow(next.left() - words - ARROW * 0.5);
+    let at = pos2(f32::midpoint(back.right(), next.left()), mid);
+    let range = pager.range();
+    write(
+        ui.painter(),
+        at,
+        Align2::CENTER_CENTER,
+        &range,
+        plain(13.5),
+        TAN,
+    );
+    let mut asked = None;
+    for (r, icon, to, help) in [
+        (back, ph::CARET_LEFT, pager.back(), "Previous page"),
+        (next, ph::CARET_RIGHT, pager.next(), &pager.next_help()),
+    ] {
+        let b = IconButton {
+            icon,
+            glow: Glow::Amber,
+            enabled: to.is_some(),
+            quiet: to.is_none(),
+            help,
+        };
+        if icon_button(ui, r, resp.id.with(icon), &b).clicked() {
+            asked = to;
+        }
+    }
+    league_name(ui, &resp, title, r.right() - back.left(), league);
+    asked
 }
 
 pub(super) fn bar_at(p: &Painter, r: Rect) {

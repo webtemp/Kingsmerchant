@@ -283,20 +283,15 @@ impl Screens<'_> {
             Phase::Loading => Amount::Waiting("Asking the trade site".to_string()),
             Phase::Failed(e) => Amount::Void(e.clone()),
             Phase::Done(pc) => match pc.median_price() {
-                Some(p) => {
-                    let same = pc
-                        .listings
-                        .iter()
-                        .filter_map(|e| e.listing.price.as_ref())
-                        .filter(|q| q.currency == p.currency)
-                        .count();
-                    Amount::Price {
-                        amount: p.amount,
-                        figure: fmt_amount(p.amount),
-                        basis: format!("of the {same} cheapest in {}", p.currency),
-                        word: p.currency,
-                    }
-                }
+                Some(p) => Amount::Price {
+                    amount: p.amount,
+                    figure: fmt_amount(p.amount),
+                    basis: match pc.median_count() {
+                        1 => "the only price".to_string(),
+                        n => format!("of the first {n}"),
+                    },
+                    word: p.currency,
+                },
                 None if pc.total > 0 => Amount::Nil(
                     "Similar items are listed, but none of them has a price.".to_string(),
                 ),
@@ -337,7 +332,10 @@ impl Screens<'_> {
                         amount: m,
                         figure: fmt_amount(m),
                         word: pay.to_string(),
-                        basis: "for one".to_string(),
+                        basis: match ex.median_count() {
+                            1 => "the only offer, for one".to_string(),
+                            n => format!("of the first {n} offers, for one"),
+                        },
                     },
                     None => Amount::Nil(format!(
                         "No offers in {pay}. Try a different pay currency below."

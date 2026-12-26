@@ -13,13 +13,15 @@ mod toast;
 mod wings;
 mod words;
 
+use std::ops::Range;
 use std::time::Instant;
 
 use egui::{pos2, vec2, Color32, Context, Id, Pos2, Rect, Ui};
 use egui_phosphor::regular as ph;
 
 use crate::looks::{surface_area, Design, SurfaceFrame, LOOK_TIP};
-use crate::model::{fmt_amount, ExchangePhase, Phase, PriceMode, ScoutPhase, View};
+use crate::model::{fmt_amount, median_words, ExchangePhase, Phase, PriceMode, ScoutPhase, View};
+use crate::pages::{self, UNPRICED_PAGE};
 use crate::{CopyStatus, QuickModeApp, Surface, FILTER_DEBOUNCE, SHOWN};
 
 use dial::{Face, Mood, Ring};
@@ -48,6 +50,7 @@ enum Seen {
     Facts(Vec<Fact>),
     Empty(Vec<String>),
     Trouble(String),
+    PageFailed(String),
 }
 
 struct Notice {
@@ -64,6 +67,7 @@ struct Wants {
     open_url: Option<String>,
     copied: Option<String>,
     teleport: Option<String>,
+    page: Option<usize>,
 }
 
 type Screens<'a> = super::Screens<'a, Theme>;
@@ -238,6 +242,10 @@ impl Screens<'_> {
             // Hide at once; if the teleport fails, its result re-opens the popup with the error.
             self.app.close_requested = true;
         }
+        if let Some(page) = wants.page {
+            self.app.looks.floating.picking_league = false;
+            self.app.turn_to(page, ctx);
+        }
     }
 
     fn seen(&self) -> Seen {
@@ -249,14 +257,17 @@ impl Screens<'_> {
             Phase::Loading => Seen::Waiting(LEAST_ROWS),
             Phase::Failed(_) if self.app.item.is_none() => Seen::Nothing,
             Phase::Failed(e) => Seen::Trouble(e.clone()),
-            Phase::Done(pc) => {
-                let offers = listing_offers(pc);
-                if offers.is_empty() {
-                    Seen::Empty(Self::nothing_found(pc.total))
-                } else {
-                    Seen::Offers(offers)
+            Phase::Done(pc) => match self.app.shown_page() {
+                pages::Page::Listings(listings) if !listings.is_empty() => {
+                    Seen::Offers(listing_offers(&listings))
                 }
-            }
+                pages::Page::Listings(_) if self.app.pager().is_some() => {
+                    Seen::Empty(vec![UNPRICED_PAGE.to_string()])
+                }
+                pages::Page::Listings(_) => Seen::Empty(Self::nothing_found(pc.total)),
+                pages::Page::Loading(text) => Seen::Empty(vec![text]),
+                pages::Page::Failed(text) => Seen::PageFailed(text),
+            },
         }
     }
 
@@ -273,7 +284,7 @@ impl Screens<'_> {
     fn body_rows(&self, seen: &Seen, sheet: Option<&Sheet>) -> usize {
         let right =
             match seen {
-                Seen::Nothing | Seen::Trouble(_) | Seen::Empty(_) => 0,
+                Seen::Nothing | Seen::Trouble(_) | Seen::Empty(_) | Seen::PageFailed(_) => 0,
                 Seen::Waiting(rows) => *rows,
                 Seen::Offers(offers) => offers.len(),
                 Seen::Facts(facts) => facts.len(),
@@ -391,6 +402,8 @@ impl Screens<'_> {
         let Some(price) = pc.median_price() else {
             let below = if pc.total == 0 {
                 ["is listed like this", "click to try again"]
+            } else if self.app.pager().is_some() {
+                ["on page 1 has a price", "click to try again"]
             } else {
                 ["listed has a price", "click to try again"]
             };
@@ -421,7 +434,7 @@ impl Screens<'_> {
             mood: Mood::Lit,
             opened: age(self.app.looks.floating.result_at),
             ring,
-            above: format!("median, {} listed", pc.total),
+            above: median_words(pc.median_count()),
             worth: (!self.app.filter_dirty)
                 .then(|| self.app.equivalents(&price.currency, price.amount)),
             main: fmt_amount(price.amount),
@@ -450,7 +463,9 @@ impl Screens<'_> {
             warn(hint.clone(), "", false);
         }
         let shown = match self.app.mode {
-            PriceMode::Item => matches!(self.app.phase, Phase::Done(_)),
+            PriceMode::Item => {
+                matches!(self.app.phase, Phase::Done(_)) && !self.app.pages.loading()
+            }
             PriceMode::Exchange => matches!(self.app.exchange_phase, ExchangePhase::Done(_)),
         };
         if let (true, Some(wait)) = (shown, self.app.client.retry_in()) {
@@ -525,15 +540,30 @@ impl Screens<'_> {
                 wings.ghosts(ui, Side::Right, 0..facts.len());
             }
             Seen::Empty(lines) => {
-                messages(ui, wings, lines, theme::text());
+                let used = messages(ui, wings, lines, theme::text());
+                wings.ghosts(ui, Side::Right, used);
             }
             Seen::Trouble(error) => {
-                let mut lines = Vec::new();
-                for line in error.lines() {
-                    lines.extend(kit::wrap(ui, line, 15.0, LENGTH - 26.0));
+                let lines = trouble_lines(ui, error, body);
+                let used = messages(ui, wings, &lines, theme::BAD);
+                wings.ghosts(ui, Side::Right, used);
+            }
+            Seen::PageFailed(error) => {
+                let lines = trouble_lines(ui, error, body - 1);
+                let used = messages(ui, wings, &lines, theme::BAD);
+                let retry = Key {
+                    id: Id::new("retry-page"),
+                    icon: Some(ph::ARROW_CLOCKWISE),
+                    text: "Try again",
+                    tip: "",
+                    active: false,
+                };
+                if let Some(blade) = wings.row(ui, Side::Right, used.end) {
+                    if kit::key(ui, &blade, &retry) {
+                        wants.page = self.app.pager().map(|p| p.page);
+                    }
                 }
-                lines.truncate(body);
-                messages(ui, wings, &lines, theme::BAD);
+                wings.ghosts(ui, Side::Right, used.start..used.end + 1);
             }
             Seen::Offers(offers) => {
                 let paying = self.app.mode == PriceMode::Exchange;
@@ -550,8 +580,9 @@ impl Screens<'_> {
                     copied: &mut wants.copied,
                     teleport: &mut wants.teleport,
                 };
-                let gen = self.app.query_gen;
-                let hovered = show_offers(ui, wings, offers, from, &usual, gen, &mut deal);
+                let page = self.app.pager().map_or(0, |p| p.page);
+                let result = (self.app.query_gen, page);
+                let hovered = show_offers(ui, wings, offers, from, &usual, result, &mut deal);
                 wings.ghosts(ui, Side::Right, 0..from + offers.len());
                 return hovered;
             }
@@ -749,7 +780,13 @@ impl Screens<'_> {
             }
             return;
         }
-        let pieces = blade.split(&[1.0, 1.1, 0.92]);
+        let mut pieces = blade.split(&[1.0, 1.1, 0.92]);
+        let (mut search, mut craft, mut trade) = (search, craft, trade);
+        if let Some(pager) = self.app.pager() {
+            pieces = blade.split(&[1.75, 1.0, 0.92, 0.9]);
+            kit::pager(ui, &pieces.remove(0), &pager, &mut wants.page);
+            (search.text, craft.text, trade.text) = ("Search", "Craft", "Trade");
+        }
         wants.search |= kit::key(ui, &pieces[0], &search);
         if kit::key(ui, &pieces[1], &craft) {
             wants.open_url = Some(self.app.craft_of_exile_url());
@@ -855,7 +892,12 @@ fn left_header(ui: &mut Ui, wings: &Wings, sheet: Option<&Sheet>) {
     kit::left(ui.painter(), rect, galley);
 }
 
-fn messages(ui: &mut Ui, wings: &Wings, lines: &[String], color: Color32) {
+fn trouble_lines(ui: &Ui, error: &str, most: usize) -> Vec<String> {
+    let wrap = |line| kit::wrap(ui, line, 15.0, LENGTH - 26.0);
+    error.lines().flat_map(wrap).take(most).collect()
+}
+
+fn messages(ui: &mut Ui, wings: &Wings, lines: &[String], color: Color32) -> Range<usize> {
     let from = wings.body_rows().saturating_sub(lines.len()) / 2;
     for (i, text) in lines.iter().enumerate() {
         let Some(blade) = wings.row(ui, Side::Right, from + i) else {
@@ -866,5 +908,5 @@ fn messages(ui: &mut Ui, wings: &Wings, lines: &[String], color: Color32) {
         let galley = kit::shrink(ui, text, 15.0, rect.width(), color);
         kit::left(ui.painter(), rect, galley);
     }
-    wings.ghosts(ui, Side::Right, from..from + lines.len());
+    from..from + lines.len()
 }

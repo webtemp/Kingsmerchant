@@ -1,5 +1,6 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::Result;
@@ -21,7 +22,20 @@ pub(crate) enum Mode {
     Empty,
     Error,
     RateLimited,
+    FirstUnpriced,
+    SecondPage(Trouble),
 }
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Trouble {
+    Slow,
+    FailsOnce,
+    Unpriced,
+    Limited,
+}
+
+const LISTED: usize = 34;
+const PER_PAGE: usize = 10;
 
 pub(crate) fn serve(mode: Mode, art: bool) -> Result<String> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
@@ -66,20 +80,16 @@ fn respond(path: &str, mode: Mode, art: bool) -> (u16, String) {
                 429,
                 r#"{"error":{"code":3,"message":"Rate limit exceeded"}}"#.to_string(),
             ),
-            Mode::Normal | Mode::NoScout => {
-                let ids: Vec<String> = (1..=10).map(|i| format!("{i:x}").repeat(64)).collect();
+            Mode::Normal | Mode::NoScout | Mode::FirstUnpriced | Mode::SecondPage(_) => {
+                let ids: Vec<String> = (0..LISTED).map(|i| format!("{i:064}")).collect();
                 let body = serde_json::json!({"id": "q", "result": ids, "total": 247});
                 (200, body.to_string())
             }
         };
     }
-    if path.starts_with("/api/trade2/fetch") {
-        let listings = if art {
-            LISTINGS.to_string()
-        } else {
-            LISTINGS.replace("\"icon\":", "\"hidden\":")
-        };
-        return (200, listings);
+    if let Some(rest) = path.strip_prefix("/api/trade2/fetch/") {
+        let ids = rest.split('?').next().unwrap_or_default();
+        return fetch(ids, mode, art);
     }
     if path.starts_with("/api/trade2/exchange") {
         return (200, EXCHANGE.to_string());
@@ -105,6 +115,51 @@ fn respond(path: &str, mode: Mode, art: bool) -> (u16, String) {
         );
     }
     (404, "{}".to_string())
+}
+
+fn fetch(ids: &str, mode: Mode, art: bool) -> (u16, String) {
+    static FAILED: AtomicBool = AtomicBool::new(false);
+    let places: Vec<usize> = ids.split(',').filter_map(|id| id.parse().ok()).collect();
+    let second = places.first() == Some(&PER_PAGE);
+    let trouble = match mode {
+        Mode::SecondPage(trouble) if second => Some(trouble),
+        _ => None,
+    };
+    match trouble {
+        Some(Trouble::Slow) => std::thread::sleep(Duration::from_mins(1)),
+        Some(Trouble::Limited) => return (429, "{}".to_string()),
+        Some(Trouble::FailsOnce) if !FAILED.swap(true, Ordering::Relaxed) => {
+            let body = r#"{"error":{"code":8,"message":"Internal error"}}"#;
+            return (500, body.to_string());
+        }
+        _ => {}
+    }
+    let canned = if art {
+        LISTINGS.to_string()
+    } else {
+        LISTINGS.replace("\"icon\":", "\"hidden\":")
+    };
+    let canned: serde_json::Value = serde_json::from_str(&canned).unwrap_or_default();
+    let listings: Vec<_> = places
+        .into_iter()
+        .map(|n| {
+            let page = n / PER_PAGE;
+            let mut listing = canned["result"][(n + page) % PER_PAGE].clone();
+            if page > 0 {
+                let name = format!("Page{}Seller{}", page + 1, n + 1);
+                listing["listing"]["account"]["name"] = format!("{name}#0000").into();
+                listing["listing"]["account"]["lastCharacterName"] = name.clone().into();
+                listing["listing"]["price"]["currency"] = "divine".into();
+                listing["listing"]["price"]["amount"] = (n as f64 / 2.0 - 1.5).into();
+                listing["item"]["name"] = name.into();
+            }
+            if trouble == Some(Trouble::Unpriced) || (mode == Mode::FirstUnpriced && page == 0) {
+                listing["listing"]["price"] = serde_json::Value::Null;
+            }
+            listing
+        })
+        .collect();
+    (200, serde_json::json!({ "result": listings }).to_string())
 }
 
 fn handle(mut stream: TcpStream, mode: Mode, art: bool) -> Result<()> {

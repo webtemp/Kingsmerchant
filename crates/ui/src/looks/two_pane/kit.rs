@@ -12,6 +12,7 @@ use egui::{
 use egui_phosphor::regular as ph;
 
 use super::theme::{accent_gold, fade, mix, Tone};
+use crate::pages::Pager;
 
 const TIP_DELAY: f32 = 0.35;
 pub(super) const CONTROL_H: f32 = 30.0;
@@ -343,6 +344,27 @@ pub(super) fn icon_button_at(
         resp
     };
     tip(resp, help)
+}
+
+pub(super) fn pager(ui: &Ui, right: f32, y: f32, pager: &Pager) -> Option<usize> {
+    let tone = Tone::of(ui);
+    let widest = line(ui, pager.widest(), regular(13.0), tone.ink2, 200.0);
+    let next = Rect::from_center_size(pos2(right - 8.0, y), Vec2::splat(24.0));
+    let back = next.translate(vec2(-widest.size().x - 32.0, 0.0));
+    let range = line(ui, pager.range(), regular(13.0), tone.ink2, 200.0);
+    let mid = f32::midpoint(back.right(), next.left());
+    centred_y(ui.painter(), mid - range.size().x / 2.0, y, range);
+    let mut asked = None;
+    for (slot, glyph, to, help) in [
+        (back, ph::CARET_LEFT, pager.back(), "Previous page"),
+        (next, ph::CARET_RIGHT, pager.next(), &pager.next_help()),
+    ] {
+        let id = ui.id().with(("page", glyph));
+        if icon_button_at(ui, slot, id, glyph, help, to.is_some()).clicked() {
+            asked = to;
+        }
+    }
+    asked
 }
 
 pub(super) fn select(

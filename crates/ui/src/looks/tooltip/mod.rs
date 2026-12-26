@@ -156,7 +156,8 @@ impl Screens<'_> {
                 self.app.settings_requested = true;
             }
         }
-        if let (Some(wait), false) = (self.app.client.retry_in(), self.plaque_counts_down()) {
+        let told = self.plaque_counts_down() || self.app.pages.loading();
+        if let (Some(wait), false) = (self.app.client.retry_in(), told) {
             let secs = (wait.as_millis() as u64).div_ceil(1000);
             let words = format!("Rate limited, the next search can go out in {secs}s");
             notice(ui, ph::HOURGLASS, &words, WARN);
@@ -183,6 +184,9 @@ impl Screens<'_> {
                 .wake_at(ctx, self.app.filter_changed_at + FILTER_DEBOUNCE);
         }
         hairline(ui, 9.0);
+        if let Some(pager) = self.app.pager() {
+            return self.paged_ledger(ui, &pager);
+        }
         match &self.app.phase {
             Phase::Loading => {
                 self.ledger_header(ui, "Looking through the listings");
@@ -190,7 +194,7 @@ impl Screens<'_> {
                 LedgerActions::default()
             }
             Phase::Done(pc) if pc.median_price().is_some() => {
-                let rows = listing_rows(pc);
+                let rows = listing_rows(&pc.cheapest(SHOWN));
                 let total = pc.total.max(rows.len() as u64);
                 let words = if total <= SHOWN as u64 {
                     format!("All {total} listed")
@@ -382,6 +386,9 @@ impl Screens<'_> {
             self.app.spawn_teleport(token, ctx);
             // The teleport runs on in the background; a failure re-opens the popup.
             self.app.close_requested = true;
+        }
+        if let Some(page) = acts.page {
+            self.app.turn_to(page, ctx);
         }
         if acts.hot != self.app.looks.tooltip.hot_price {
             self.app.looks.tooltip.hot_price = acts.hot;

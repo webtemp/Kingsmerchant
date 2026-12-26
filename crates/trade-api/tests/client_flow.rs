@@ -106,7 +106,7 @@ async fn price_check_searches_then_fetches_and_aggregates() {
     assert_eq!(pc.query_id, "kA2eGYh9");
     assert_eq!(pc.total, 137);
     assert_eq!(pc.listings.len(), 5);
-    assert_eq!(pc.median_price().unwrap().amount, 3.0);
+    assert_eq!(pc.median_price().unwrap().amount, 5.0);
     assert_eq!(pc.cheapest(5).len(), 4);
 
     let reqs = requests.lock().unwrap();
@@ -124,6 +124,37 @@ async fn price_check_searches_then_fetches_and_aggregates() {
     assert!(reqs[1]
         .url
         .contains("a1b2c3d4e5f60718293a4b5c6d7e8f90112233445566778899aabbccddeeff00"));
+}
+
+#[tokio::test]
+async fn a_further_page_is_one_fetch_of_ids_the_search_already_gave() {
+    let ids: Vec<String> = (0..34).map(|i| format!("id{i:02}")).collect();
+    let search = serde_json::json!({"id": "QID", "result": ids, "total": 247});
+    let empty = r#"{"result":[]}"#;
+    let (transport, requests) =
+        MockTransport::new(vec![ok(&search.to_string()), ok(empty), ok(empty)]);
+    let (stats, items) = defs();
+    let client = TradeClient::new(
+        transport,
+        ClientConfig::new("Mirage"),
+        stats,
+        items,
+        CurrencyDefinitions::default(),
+    );
+
+    let item = parse_item(RARE_RING).unwrap();
+    let pc = client
+        .price_check(&item, QueryOptions::default(), 10)
+        .await
+        .unwrap();
+    assert_eq!(pc.ids, ids);
+    client.fetch(&pc.ids[30..], &pc.query_id).await.unwrap();
+
+    let reqs = requests.lock().unwrap();
+    assert_eq!(reqs.len(), 3);
+    assert_eq!(reqs[1].url.matches("id").count(), 10);
+    assert_eq!(reqs[2].method, Method::Get);
+    assert!(reqs[2].url.contains("/fetch/id30,id31,id32,id33?query=QID"));
 }
 
 #[tokio::test]

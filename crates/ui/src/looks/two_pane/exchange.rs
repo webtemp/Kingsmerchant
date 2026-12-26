@@ -7,7 +7,7 @@ use trade_api::{ExchangeOffer, ScoutPrice};
 
 use super::Screens;
 use crate::looks::common::links::{exchange_page_url, exchange_url};
-use crate::model::{epoch_secs, fmt_amount, ExchangePhase, Phase, ScoutPhase};
+use crate::model::{epoch_secs, fmt_amount, offer_median_words, ExchangePhase, Phase, ScoutPhase};
 use crate::{CopyStatus, SHOWN};
 
 use super::kit::{
@@ -202,7 +202,7 @@ impl Screens<'_> {
                 if let Some(median) = ex.median_unit_price() {
                     let hero = Hero {
                         number: &fmt_amount(median),
-                        over: "median, each",
+                        over: &format!("{}, each", offer_median_words(ex.median_count())),
                         unit: &unit,
                         color: accent_gold(),
                         coin: &unit,

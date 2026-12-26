@@ -30,6 +30,7 @@ struct Outcome {
     copied: Option<String>,
     open_url: Option<String>,
     teleport: Option<String>,
+    page: Option<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -58,6 +59,8 @@ pub(super) struct State {
     drawer: Drawer,
     drawer_item: Option<u64>,
     focused_listing: usize,
+    // The search it belongs to, and the tallest preview shown for it.
+    pane: (u64, f32),
     settings_tab: SettingsTab,
     // HSV kept beside the hex so hue survives greys.
     swatch: Option<(usize, [f32; 3])>,
@@ -142,7 +145,7 @@ impl Screens<'_> {
         let mut apply_now = false;
         match self.open_drawer() {
             Drawer::Closed => {}
-            Drawer::Listings => drawer(ui, |ui| self.listings_drawer(ui, &asks, &mut out)),
+            Drawer::Listings => drawer(ui, |ui| self.listings_drawer(ui, &mut out)),
             Drawer::Filters => drawer(ui, |ui| apply_now = self.filters_drawer(ui)),
             Drawer::Item => drawer(ui, |ui| self.item_drawer(ui, &ctx, &mut out)),
             Drawer::League => drawer(ui, |ui| self.league_drawer(ui, &ctx)),
@@ -164,6 +167,10 @@ impl Screens<'_> {
 
         if let Some(label) = out.copied {
             self.app.copy_status = Some(CopyStatus::Sent(label));
+        }
+        if let Some(page) = out.page {
+            self.app.looks.strip.focused_listing = 0;
+            self.app.turn_to(page, &ctx);
         }
         if let Some(url) = out.open_url {
             match platform::open_url(&url) {

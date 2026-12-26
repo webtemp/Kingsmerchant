@@ -9,20 +9,65 @@ use super::*;
 
 const SID: &str = "0123456789abcdef0123456789abcdef";
 const RING: &str = include_str!("../../parser/tests/items/rare_ring.txt");
+const HELMET: &str = include_str!("../../parser/tests/items/rare_helmet_open_prefixes.txt");
+const BOW: &str = include_str!("../../parser/tests/items/rare_bow_fractured_mirrored.txt");
 const LINEAGE_GEM: &str = include_str!("../../parser/tests/items/lineage_gem.txt");
 const UNIQUE: &str = "Item Class: Belts\nRarity: Unique\nHeadhunter\nHeavy Belt";
 const COOLDOWN: &str = "X-Rate-Limit-Policy: p\r\nX-Rate-Limit-Rules: Ip\r\n\
                         X-Rate-Limit-Ip: 50:10:60\r\nX-Rate-Limit-Ip-State: 1:10:30\r\n";
 
+#[derive(Clone, Copy, Default)]
+struct Market {
+    ids: usize,
+    total: u64,
+    further_fail: bool,
+    further_wait: bool,
+}
+
 struct Site {
     app: QuickModeApp,
     ctx: egui::Context,
     asked: Arc<Mutex<Vec<String>>>,
+    market: Arc<Mutex<Market>>,
 }
 
 const VAAL: &str = r#"{"result":[{"id":"Currency","entries":[{"id":"vaal","text":"Vaal Orb","image":"/vaal.png"}]}]}"#;
 
-fn answer(mut stream: TcpStream, fetch_headers: &str, asked: &Mutex<Vec<String>>) -> Option<()> {
+fn search_answer(market: Market) -> String {
+    if market.ids == 0 {
+        return r#"{"id":"q","result":["a"],"total":1}"#.to_string();
+    }
+    let ids: Vec<String> = (1..=market.ids).map(|n| n.to_string()).collect();
+    serde_json::json!({"id": "q", "result": ids, "total": market.total}).to_string()
+}
+
+fn fetch_answer(path: &str, market: &Mutex<Market>) -> Option<String> {
+    let ids = path.split("/fetch/").nth(1)?.split('?').next()?;
+    let places: Vec<usize> = ids.split(',').filter_map(|id| id.parse().ok()).collect();
+    if places.first().is_some_and(|n| *n > 1) {
+        while market.lock().unwrap().further_wait {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if market.lock().unwrap().further_fail {
+            return None;
+        }
+    }
+    let listing = |n: &usize| {
+        serde_json::json!({"id": n.to_string(), "item": {}, "listing": {
+            "account": {"name": format!("Seller{n}")},
+            "price": {"type": "~price", "amount": n, "currency": "exalted"},
+        }})
+    };
+    let listings: Vec<_> = places.iter().map(listing).collect();
+    Some(serde_json::json!({ "result": listings }).to_string())
+}
+
+fn answer(
+    mut stream: TcpStream,
+    fetch_headers: &str,
+    asked: &Mutex<Vec<String>>,
+    market: &Mutex<Market>,
+) -> Option<()> {
     let mut reader = BufReader::new(stream.try_clone().ok()?);
     let mut line = String::new();
     reader.read_line(&mut line).ok()?;
@@ -39,6 +84,8 @@ fn answer(mut stream: TcpStream, fetch_headers: &str, asked: &Mutex<Vec<String>>
         }
     }
     reader.read_exact(&mut vec![0; length]).ok()?;
+    let searched = search_answer(*market.lock().unwrap());
+    let fetched;
     let (status, headers, body) = if path.contains("/Currencies/arjuns-medal") {
         (
             "200 OK",
@@ -46,15 +93,22 @@ fn answer(mut stream: TcpStream, fetch_headers: &str, asked: &Mutex<Vec<String>>
             r#"{"ApiId":"arjuns-medal","CurrentPrice":6.15,"IconUrl":"http://127.0.0.1/gem.png"}"#,
         )
     } else if path.contains("/trade2/search/") {
-        ("200 OK", "", r#"{"id":"q","result":["a"],"total":1}"#)
+        ("200 OK", "", searched.as_str())
     } else if path.contains("/trade2/fetch/") {
-        ("200 OK", fetch_headers, r#"{"result":[]}"#)
+        asked.lock().unwrap().push(path.clone());
+        fetched = fetch_answer(&path, market);
+        match &fetched {
+            Some(body) => ("200 OK", fetch_headers, body.as_str()),
+            None => ("500 Internal Server Error", "", "{}"),
+        }
     } else if path == "/api/profile" {
         ("401 Unauthorized", "", "{}")
     } else {
         ("404 Not Found", "", "{}")
     };
-    asked.lock().unwrap().push(path);
+    if !path.contains("/trade2/fetch/") {
+        asked.lock().unwrap().push(path);
+    }
     write!(
         stream,
         "HTTP/1.1 {status}\r\n{headers}Connection: close\r\nContent-Length: {}\r\n\r\n{body}",
@@ -73,10 +127,12 @@ impl Site {
         let base = format!("http://{}", listener.local_addr().unwrap());
         let asked = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&asked);
+        let market = Arc::new(Mutex::new(Market::default()));
+        let sold = Arc::clone(&market);
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let log = Arc::clone(&log);
-                std::thread::spawn(move || answer(stream, headers, &log));
+                let (log, sold) = (Arc::clone(&log), Arc::clone(&sold));
+                std::thread::spawn(move || answer(stream, headers, &log, &sold));
             }
         });
 
@@ -123,7 +179,38 @@ impl Site {
             app,
             ctx: egui::Context::default(),
             asked,
+            market,
         }
+    }
+
+    fn selling(ids: usize, total: u64) -> Self {
+        let mut site = Site::new().checked(Duration::ZERO);
+        site.market.lock().unwrap().ids = ids;
+        site.market.lock().unwrap().total = total;
+        site.price_a_ring();
+        site
+    }
+
+    fn turn_to(&mut self, page: usize) {
+        self.app.turn_to(page, &self.ctx);
+        self.until(|app| !app.pages.loading());
+    }
+
+    fn sellers(&self) -> Vec<String> {
+        let shown = self.app.shown_listings();
+        let name = |e: &&trade_api::ResultEntry| e.listing.account.name.clone();
+        shown.iter().map(name).collect()
+    }
+
+    fn page(&self) -> Option<usize> {
+        self.app.pager().map(|p| p.page)
+    }
+
+    // Searches, then fetches.
+    fn requests(&self) -> (usize, usize) {
+        let asked = self.asked.lock().unwrap();
+        let count = |part: &str| asked.iter().filter(|p| p.contains(part)).count();
+        (count("/trade2/search/"), count("/trade2/fetch/"))
     }
 
     fn checked(mut self, ago: Duration) -> Self {
@@ -450,4 +537,171 @@ fn bounds_stay_within_what_the_game_has() {
     let decimal = kept("1,5x");
     assert_eq!(decimal[5..], ["1.5"; 3]);
     assert_eq!(kept("abc"), [""; 8]);
+}
+
+#[test]
+fn empty_affix_filters_start_at_the_open_count() {
+    let mut site = Site::new();
+    for (text, want) in [
+        (HELMET, vec![("# Empty Prefix Modifiers", "2", false)]),
+        (BOW, vec![]),
+    ] {
+        site.app.item_text = text.to_string();
+        site.app.start_price_check(&site.ctx);
+        let rows: Vec<_> = site
+            .app
+            .filters
+            .iter()
+            .filter(|f| f.label.starts_with("# Empty"))
+            .map(|f| (f.label.as_str(), f.min.as_str(), f.enabled))
+            .collect();
+        assert_eq!(rows, want);
+    }
+}
+
+fn sellers(places: std::ops::RangeInclusive<usize>) -> Vec<String> {
+    places.map(|n| format!("Seller{n}")).collect()
+}
+
+#[test]
+fn a_page_costs_one_fetch_the_first_time_and_nothing_after() {
+    let mut site = Site::selling(34, 247);
+    assert_eq!(site.requests(), (1, 1));
+    assert_eq!(site.sellers(), sellers(1..=10));
+
+    site.turn_to(1);
+    assert_eq!(site.requests(), (1, 2));
+    assert_eq!(site.sellers(), sellers(11..=20));
+    let asked = site.asked.lock().unwrap().clone();
+    let fetch = "/api/trade2/fetch/11,12,13,14,15,16,17,18,19,20?query=q";
+    assert!(asked.iter().any(|p| p.starts_with(fetch)), "{asked:?}");
+
+    site.turn_to(3);
+    assert_eq!(site.requests(), (1, 3));
+    assert_eq!(site.sellers(), sellers(31..=34));
+
+    for (page, expected) in [(0, 1..=10), (1, 11..=20), (3, 31..=34)] {
+        site.app.turn_to(page, &site.ctx);
+        assert!(!site.app.pages.loading());
+        assert_eq!(site.sellers(), sellers(expected));
+    }
+    assert_eq!(site.requests(), (1, 3));
+}
+
+#[test]
+fn turning_pages_leaves_the_first_page_and_its_median_alone() {
+    let mut site = Site::selling(34, 247);
+    let first = |app: &QuickModeApp| {
+        let Phase::Done(pc) = &app.phase else {
+            panic!("no results");
+        };
+        let ids: Vec<String> = pc.listings.iter().map(|e| e.id.clone()).collect();
+        (ids, pc.median_price().map(|p| (p.amount, p.currency)))
+    };
+    let before = first(&site.app);
+    assert_eq!(before.0.len(), 10);
+    assert!(before.1.is_some());
+    for page in [1, 3, 0] {
+        site.turn_to(page);
+        assert_eq!(first(&site.app), before);
+    }
+}
+
+#[test]
+fn a_late_page_of_an_old_search_is_ignored() {
+    let mut site = Site::selling(34, 247);
+    let old = site.app.query_gen;
+    site.market.lock().unwrap().further_wait = true;
+    site.app.turn_to(1, &site.ctx);
+    assert!(site.app.pages.loading());
+    assert!(site.app.if_queued(true, false));
+    site.app.rerun_query(&site.ctx);
+    assert!(!site.app.pages.loading());
+    site.settle();
+    site.market.lock().unwrap().further_wait = false;
+
+    let _ = site.app.tx.send((old, Msg::Page(1, Ok(Vec::new()))));
+    site.app.pump(&site.ctx);
+    assert_eq!(site.page(), Some(0));
+    assert_eq!(site.sellers(), sellers(1..=10));
+    site.turn_to(1);
+    assert_eq!(
+        site.sellers(),
+        sellers(11..=20),
+        "fetched for the new search"
+    );
+}
+
+#[test]
+fn a_page_that_failed_can_be_tried_again() {
+    let mut site = Site::selling(34, 247);
+    site.turn_to(1);
+    site.market.lock().unwrap().further_fail = true;
+    site.turn_to(2);
+    assert!(matches!(site.app.shown_page(), pages::Page::Failed(_)));
+    assert!(matches!(site.app.phase, Phase::Done(_)));
+    let spent = site.requests();
+    site.turn_to(1);
+    assert_eq!(site.sellers(), sellers(11..=20), "still there");
+    assert_eq!(site.requests(), spent);
+
+    site.market.lock().unwrap().further_fail = false;
+    site.turn_to(2);
+    assert_eq!(site.sellers(), sellers(21..=30));
+    assert_eq!(site.requests(), (spent.0, spent.1 + 1));
+}
+
+#[test]
+fn every_new_search_starts_at_the_first_page() {
+    let mut site = Site::selling(34, 247);
+    site.turn_to(2);
+    site.app.rerun_query(&site.ctx);
+    site.settle();
+    assert_eq!(site.page(), Some(0));
+    assert_eq!(site.sellers(), sellers(1..=10));
+
+    site.turn_to(2);
+    site.price_a_ring();
+    assert_eq!(site.page(), Some(0));
+    assert_eq!(site.requests(), (3, 5));
+}
+
+#[test]
+fn only_the_page_stopped_at_is_fetched_when_leafing_quickly() {
+    let mut site = Site::selling(100, 247);
+    site.market.lock().unwrap().further_wait = true;
+    for page in 1..=6 {
+        site.app.turn_to(page, &site.ctx);
+    }
+    site.market.lock().unwrap().further_wait = false;
+    site.until(|app| !app.pages.loading());
+    assert_eq!(site.sellers(), sellers(61..=70));
+    assert_eq!(
+        site.requests(),
+        (1, 3),
+        "the first page, the second and the seventh"
+    );
+}
+
+#[test]
+fn there_are_as_many_pages_as_the_search_gave_listings_for() {
+    let pages = |ids, total| Site::selling(ids, total).app.pager().map(|p| p.pages);
+    assert_eq!(pages(7, 7), None);
+    assert_eq!(pages(10, 10), None);
+    assert_eq!(pages(31, 31), Some(4));
+    assert_eq!(pages(100, 100), Some(10));
+
+    let mut site = Site::selling(100, 5310);
+    assert_eq!(site.app.pager().map(|p| p.pages), Some(10));
+    site.turn_to(9);
+    let pager = site.app.pager().unwrap();
+    assert_eq!(pager.range(), "91–100 of 5310");
+    assert_eq!((pager.back(), pager.next()), (Some(8), None));
+    assert!(pager.next_help().contains("first 100"));
+    site.turn_to(10);
+    assert_eq!(site.page(), Some(9), "there is no eleventh page");
+
+    let mut site = Site::selling(31, 31);
+    site.turn_to(3);
+    assert_eq!(site.app.pager().unwrap().range(), "31 of 31");
 }

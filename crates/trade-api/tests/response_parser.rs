@@ -1,7 +1,7 @@
 //! Response-parser tests: decode recorded search/fetch JSON fixtures and assert fields + price aggregation.
 
 use trade_api::model::{FetchResponse, SearchResponse};
-use trade_api::price::{cheapest, median_price, modal_currency};
+use trade_api::price::{cheapest, median_price, median_sample};
 
 fn fetch_entries() -> Vec<trade_api::ResultEntry> {
     let json = include_str!("fixtures/api/fetch_response.json");
@@ -58,13 +58,94 @@ fn null_priced_listing_decodes_without_a_price() {
     assert!(last.listing.price.is_none());
 }
 
+fn listed(prices: &[(f64, &str)]) -> Vec<trade_api::ResultEntry> {
+    prices
+        .iter()
+        .map(|&(amount, currency)| {
+            let price = (!currency.is_empty()).then(
+                || serde_json::json!({"type": "~price", "amount": amount, "currency": currency}),
+            );
+            serde_json::from_value(serde_json::json!({
+                "id": "a",
+                "listing": {"account": {"name": "a"}, "price": price},
+            }))
+            .unwrap()
+        })
+        .collect()
+}
+
+const UNPRICED: (f64, &str) = (0.0, "");
+
+fn median_of(prices: &[(f64, &str)]) -> (f64, String) {
+    let median = median_price(&listed(prices)).unwrap();
+    (median.amount, median.currency)
+}
+
+fn ex(amount: f64) -> (f64, &'static str) {
+    (amount, "exalted")
+}
+
+fn chaos(amount: f64) -> (f64, &'static str) {
+    (amount, "chaos")
+}
+
+fn div(amount: f64) -> (f64, &'static str) {
+    (amount, "divine")
+}
+
 #[test]
-fn median_is_computed_over_the_modal_currency() {
-    let entries = fetch_entries();
-    assert_eq!(modal_currency(&entries).as_deref(), Some("exalted"));
-    let median = median_price(&entries).unwrap();
-    assert_eq!(median.currency, "exalted");
-    assert_eq!(median.amount, 3.0);
+fn median_is_the_middle_listing_whatever_its_currency() {
+    let mixed = [
+        ex(15.0),
+        chaos(5.0),
+        chaos(10.0),
+        chaos(15.0),
+        div(1.0),
+        div(1.0),
+        div(1.0),
+        div(1.0),
+        div(1.0),
+        chaos(32.0),
+    ];
+    assert_eq!(median_of(&mixed), (1.0, "divine".to_string()));
+    let odd = [ex(1.0), ex(2.0), chaos(7.0), div(1.0), div(2.0)];
+    assert_eq!(median_of(&odd), (7.0, "chaos".to_string()));
+}
+
+#[test]
+fn even_median_averages_only_within_one_currency() {
+    let same = [ex(1.0), chaos(2.0), chaos(5.0), div(1.0)];
+    assert_eq!(median_of(&same), (3.5, "chaos".to_string()));
+    let different = [ex(1.0), chaos(20.0), div(1.0), div(2.0)];
+    assert_eq!(median_of(&different), (20.0, "chaos".to_string()));
+}
+
+#[test]
+fn median_skips_unpriced_listings() {
+    let entries = listed(&[UNPRICED, ex(2.0), UNPRICED, ex(4.0), ex(9.0), UNPRICED]);
+    assert_eq!(median_sample(&entries).count(), 3);
+    assert_eq!(median_price(&entries).unwrap().amount, 4.0);
+    assert!(median_price(&listed(&[UNPRICED, UNPRICED])).is_none());
+}
+
+#[test]
+fn median_looks_at_the_first_ten_listings_only() {
+    let mut prices: Vec<_> = (1..=10).map(|n| ex(f64::from(n))).collect();
+    prices.extend((0..21).map(|_| div(50.0)));
+    assert_eq!(median_of(&prices), (5.5, "exalted".to_string()));
+    assert_eq!(median_sample(&listed(&prices)).count(), 10);
+
+    prices[0] = UNPRICED;
+    assert_eq!(median_of(&prices), (6.0, "exalted".to_string()));
+    assert_eq!(median_sample(&listed(&prices)).count(), 9);
+}
+
+#[test]
+fn median_of_fewer_than_ten_uses_them_all() {
+    let entries = listed(&[ex(2.0), ex(3.0), div(1.0)]);
+    assert_eq!(median_sample(&entries).count(), 3);
+    assert_eq!(median_price(&entries).unwrap().amount, 3.0);
+    assert_eq!(median_of(&[div(4.0)]), (4.0, "divine".to_string()));
 }
 
 #[test]
@@ -79,7 +160,6 @@ fn cheapest_keeps_search_order_and_skips_unpriced() {
 #[test]
 fn empty_listing_set_has_no_median() {
     assert!(median_price(&[]).is_none());
-    assert!(modal_currency(&[]).is_none());
 }
 
 #[test]

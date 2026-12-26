@@ -74,11 +74,17 @@ pub(super) fn hero(ui: &Ui, at: Pos2, width: f32, hero: &Hero) {
     let room = (width - number.size().x - 12.0).max(40.0);
     let size = coins::fitting(ui.painter(), hero.unit, 23.0, room, medium).max(13.0);
     let unit = line(ui, hero.unit, medium(size), fade(hero.color, 0.82), room);
-    let over = line(ui, hero.over, medium(12.5), tone.ink3, room);
+    let over = para(ui, hero.over, medium(12.5), tone.ink3, room);
+    let lift = over
+        .rows
+        .iter()
+        .skip(1)
+        .map(egui::epaint::text::Row::height)
+        .sum::<f32>();
     let base = at.y + 50.0;
     let painter = ui.painter();
     let right = on_baseline(painter, pos2(at.x - 2.0, base), number);
-    on_baseline(painter, pos2(right + 10.0, base - 30.0), over);
+    on_baseline(painter, pos2(right + 10.0, base - 30.0 - lift), over);
     let cut = unit.elided;
     let end = on_baseline(painter, pos2(right + 9.0, base), unit);
     if cut {
@@ -404,17 +410,26 @@ pub(super) fn notice(ui: &mut Ui, at: Pos2, width: f32, notice: &Notice) -> (boo
     (clicked, y)
 }
 
-pub(super) fn skeleton(ui: &Ui, left: f32, right: f32, hero_top: f32, rows_top: f32, rows: usize) {
+fn skeleton_bar(ui: &Ui) -> impl Fn(f32, f32, f32, f32, f32) + '_ {
     let tone = Tone::of(ui);
     let glow = kit::pulse(ui.ctx());
-    let bar = |x: f32, y: f32, w: f32, h: f32, k: f32| {
+    move |x: f32, y: f32, w: f32, h: f32, k: f32| {
         let fill = mix(tone.bg, tone.ink, egui::lerp(0.05..=0.11, glow) * k);
         ui.painter()
             .rect_filled(Rect::from_min_size(pos2(x, y), vec2(w, h)), 4.0, fill);
-    };
+    }
+}
+
+pub(super) fn skeleton(ui: &Ui, left: f32, right: f32, hero_top: f32, rows_top: f32, rows: usize) {
+    let bar = skeleton_bar(ui);
     bar(left, hero_top + 6.0, 74.0, 44.0, 1.4);
     bar(left + 86.0, hero_top + 32.0, 84.0, 18.0, 1.2);
     bar(left, rows_top - 38.0, right - left, 2.0, 1.2);
+    skeleton_rows(ui, left, right, rows_top, rows);
+}
+
+pub(super) fn skeleton_rows(ui: &Ui, left: f32, right: f32, rows_top: f32, rows: usize) {
+    let bar = skeleton_bar(ui);
     let widths = [96.0, 132.0, 88.0, 118.0, 104.0];
     for i in 0..rows {
         let y = rows_top + i as f32 * super::listings::ROW_H + 9.0;

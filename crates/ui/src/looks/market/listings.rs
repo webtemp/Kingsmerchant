@@ -2,24 +2,27 @@
 
 use egui::{pos2, vec2, Align2, Color32, Id, Rect, Sense, Ui};
 use egui_phosphor::fill as ph;
-use trade_api::{Presence, PriceCheck};
+use trade_api::{Presence, PriceCheck, ResultEntry};
 
 use crate::looks::common::actions::send_chat_to_poe2;
 use crate::looks::common::coins;
 use crate::model::fmt_amount;
+use crate::pages::{Page, Pager, UNPRICED_PAGE};
 use crate::SHOWN;
 
 use super::item_card::{
     item_preview, show_item_preview_at_cursor, ItemPreview, MIRRORED_TEXT, SANCTIFIED_TEXT,
 };
 use super::kit::{
-    caps, coin, dim, elided, icon_button, market_bar, orb, plain, prose, put_galley, strip,
-    surface, tip, tip_beside, write, Glow, IconButton, ASH, BAD, SOOT, TAN, VALUE, WARN,
+    button_at, caps, coin, dim, elided, icon_button, market_bar, orb, paged_bar, place, plain,
+    prose, put_galley, strip, surface, tip, tip_beside, write, Glow, IconButton, ASH, BAD, SOOT,
+    TAN, VALUE, WARN,
 };
 use super::origin::capitalised;
 use super::theme::online_dot as online_color;
 
 const ROW_H: f32 = 27.0;
+const RESULTS: &str = "Search Results";
 
 /// One results row (an item listing or an exchange offer).
 pub(super) struct RowData {
@@ -113,6 +116,33 @@ fn unix_now() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
+fn row_of(e: &ResultEntry, now: i64) -> RowData {
+    let l = &e.listing;
+    let price = l.price.as_ref();
+    RowData {
+        amount: price.map_or_else(|| "\u{2014}".to_string(), |p| fmt_amount(p.amount)),
+        currency: price.map(|p| p.currency.clone()).unwrap_or_default(),
+        presence: l.account.presence(),
+        seller: l.account.name.clone(),
+        note: String::new(),
+        age: l
+            .indexed
+            .as_deref()
+            .and_then(|at| listed_ago(at, now))
+            .unwrap_or_default(),
+        whisper: l.whisper.clone(),
+        character: l.account.last_character_name.clone(),
+        hideout_token: l.hideout_token.clone(),
+        states: listing_states(&e.item),
+        item: Some(item_preview(&e.item)),
+    }
+}
+
+fn rows_of(listings: &[&ResultEntry]) -> Vec<RowData> {
+    let now = unix_now();
+    listings.iter().map(|e| row_of(e, now)).collect()
+}
+
 pub(super) fn show_results(
     ui: &mut Ui,
     pc: &PriceCheck,
@@ -120,38 +150,13 @@ pub(super) fn show_results(
     copied: &mut Option<String>,
     teleport: &mut Option<String>,
 ) {
-    let now = unix_now();
-    let rows: Vec<RowData> = pc
-        .cheapest(SHOWN)
-        .into_iter()
-        .map(|e| {
-            let l = &e.listing;
-            let price = l.price.as_ref();
-            RowData {
-                amount: price.map_or_else(|| "\u{2014}".to_string(), |p| fmt_amount(p.amount)),
-                currency: price.map(|p| p.currency.clone()).unwrap_or_default(),
-                presence: l.account.presence(),
-                seller: l.account.name.clone(),
-                note: String::new(),
-                age: l
-                    .indexed
-                    .as_deref()
-                    .and_then(|at| listed_ago(at, now))
-                    .unwrap_or_default(),
-                whisper: l.whisper.clone(),
-                character: l.account.last_character_name.clone(),
-                hideout_token: l.hideout_token.clone(),
-                states: listing_states(&e.item),
-                item: Some(item_preview(&e.item)),
-            }
-        })
-        .collect();
+    let rows = rows_of(&pc.cheapest(SHOWN));
     let note = if rows.is_empty() {
         format!("{} listed", pc.total)
     } else {
         format!("cheapest {} of {}", rows.len(), pc.total)
     };
-    market_bar(ui, "Search Results", &note, league);
+    market_bar(ui, RESULTS, &note, league);
     if rows.is_empty() {
         ui.add_space(14.0);
         let text = if pc.total > 0 {
@@ -166,19 +171,75 @@ pub(super) fn show_results(
     results_table(ui, &rows, copied, teleport);
 }
 
-pub(super) fn ghost_rows(ui: &mut Ui, text: &str, league: &str) {
-    market_bar(ui, "Search Results", text, league);
-    let (area, _) = ui.allocate_exact_size(
-        vec2(ui.available_width(), ROW_H * SHOWN as f32),
-        Sense::hover(),
-    );
-    for i in 0..SHOWN {
+pub(super) fn show_page(
+    ui: &mut Ui,
+    page: Page,
+    pager: &Pager,
+    league: &str,
+    copied: &mut Option<String>,
+    teleport: &mut Option<String>,
+) -> Option<usize> {
+    let mut asked = paged_bar(ui, RESULTS, pager, league);
+    match page {
+        Page::Listings(listings) if listings.is_empty() => {
+            notice(ui, UNPRICED_PAGE, VALUE);
+        }
+        Page::Listings(listings) => {
+            let rows = rows_of(&listings);
+            results_table(ui, &rows, copied, teleport);
+            empty_rows(ui, SHOWN - rows.len());
+        }
+        Page::Loading(text) => {
+            let area = empty_rows(ui, SHOWN);
+            let font = plain(14.5);
+            write(
+                ui.painter(),
+                area.center(),
+                Align2::CENTER_CENTER,
+                &text,
+                font,
+                VALUE,
+            );
+        }
+        Page::Failed(text) => {
+            let words = notice(ui, &text, BAD);
+            let r = Rect::from_center_size(words + vec2(0.0, 28.0), vec2(140.0, 33.0));
+            let retry = button_at(ui, r, Id::new("retry-page"), "Try Again", Glow::Amber);
+            if retry.clicked() {
+                asked = Some(pager.page);
+            }
+        }
+    }
+    asked
+}
+
+fn notice(ui: &mut Ui, text: &str, color: Color32) -> egui::Pos2 {
+    let size = vec2(ui.available_width(), ROW_H * SHOWN as f32);
+    let (area, _) = ui.allocate_exact_size(size, Sense::hover());
+    let words = area.shrink2(vec2(20.0, 0.0));
+    let words = words.with_min_y(area.top() + area.height() * 0.36);
+    place(ui, words, Id::new("page-notice"), |ui| {
+        prose(ui, text, color, 14.5, egui::Align::Center);
+        ui.min_rect().center_bottom()
+    })
+}
+
+fn empty_rows(ui: &mut Ui, count: usize) -> Rect {
+    let size = vec2(ui.available_width(), ROW_H * count as f32);
+    let (area, _) = ui.allocate_exact_size(size, Sense::hover());
+    for i in 0..count {
         let r = Rect::from_min_size(
             area.min + vec2(0.0, i as f32 * ROW_H),
             vec2(area.width(), ROW_H - 1.0),
         );
         strip(ui.painter(), r, false);
     }
+    area
+}
+
+pub(super) fn ghost_rows(ui: &mut Ui, text: &str, league: &str) {
+    market_bar(ui, RESULTS, text, league);
+    empty_rows(ui, SHOWN);
 }
 
 pub(super) fn results_table(

@@ -222,13 +222,21 @@ impl Screens<'_> {
                         unit: &ex.pay_currency,
                         scale: Some(scale),
                         open: settle(ui, self.app.exchange_gen, true),
+                        first: true,
                     };
                     market.show(ui, plan, &mut out.pressed);
                     let dial = &plan.dial;
                     dial.paint_scale(ui, &scale, Side::Right);
                     dial.paint_pointer(ui.painter(), Side::Right);
                     let small = regular(13.0);
-                    let words = format!("median of {}", ex.offers.len());
+                    let words = match ex.median_count() {
+                        1 => "the only offer".to_string(),
+                        n => {
+                            let lead = "median of the";
+                            dial.paint_words(ui, -99.0, lead, small.clone(), ink.mark);
+                            format!("first {n} offers")
+                        }
+                    };
                     dial.paint_words(ui, -78.0, &words, small.clone(), ink.mark);
                     dial.paint_figure(ui, -21.0, &figure(m), 92.0);
                     dial.paint_unit(ui, &ex.pay_currency);

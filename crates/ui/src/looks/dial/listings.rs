@@ -1,9 +1,8 @@
 use egui::{pos2, vec2, Align2, Color32, CursorIcon, Id, Rect, Sense, Stroke, Ui};
 use egui_phosphor::regular as ph;
-use trade_api::{Presence, PriceCheck, ResultEntry};
+use trade_api::{Presence, ResultEntry};
 
 use crate::looks::common::actions::send_chat_to_poe2;
-use crate::SHOWN;
 
 use super::figures::{brief, short_age};
 use super::gauge::{parked, Scale, Side};
@@ -80,11 +79,7 @@ pub(super) fn listing_states(item: &serde_json::Value) -> Vec<ListingState> {
     out
 }
 
-pub(super) fn offers(pc: &PriceCheck) -> Vec<Offer> {
-    pc.cheapest(SHOWN).into_iter().map(offer).collect()
-}
-
-fn offer(e: &ResultEntry) -> Offer {
+pub(super) fn offer(e: &ResultEntry) -> Offer {
     let l = &e.listing;
     Offer {
         price: l.price.as_ref().map(|p| (p.amount, p.currency.clone())),
@@ -155,11 +150,16 @@ pub(super) struct Market<'a> {
     pub(super) unit: &'a str,
     pub(super) scale: Option<Scale>,
     pub(super) open: f32,
+    pub(super) first: bool,
 }
 
 impl Market<'_> {
     pub(super) fn show(&self, ui: &Ui, plan: &Plan, pressed: &mut Pressed) -> Option<usize> {
-        let seats = seat(self.offers, self.unit);
+        let seats = if self.first {
+            seat(self.offers, self.unit)
+        } else {
+            self.seat_further()
+        };
         let changes = seats.windows(2).filter(|w| w[0].1 != w[1].1).count();
         let height = seats.len() as f32 * plan.row_h + changes as f32 * GROUP_GAP;
         let mut y = plan.dial.c.y - height / 2.0 + plan.row_h / 2.0;
@@ -186,6 +186,20 @@ impl Market<'_> {
             row(ui, &self.offers[*i], *rect, over == Some(*i), pressed);
         }
         over
+    }
+
+    // The dial is drawn for the first page, so most listings after it are off its top end.
+    fn seat_further(&self) -> Vec<(usize, Seat)> {
+        let top = self.scale.map_or(0.0, |s| s.ends().1);
+        let fits = |i: usize| {
+            let price = self.offers[i].price.as_ref();
+            price.is_some_and(|(amount, unit)| unit == self.unit && *amount <= top)
+        };
+        let (on, off): (Vec<usize>, Vec<usize>) =
+            (0..self.offers.len()).rev().partition(|i| fits(*i));
+        let off = off.into_iter().map(|i| (i, Seat::Above));
+        off.chain(on.into_iter().map(|i| (i, Seat::OnScale)))
+            .collect()
     }
 
     fn angle(&self, i: usize, seat: Seat) -> f32 {
@@ -417,5 +431,21 @@ mod tests {
         );
         let cheap = offers(&[(5.0, "c"), (12.0, "ex"), (25.0, "ex")]);
         assert_eq!(seat(&cheap, "ex").last(), Some(&(0, Seat::Below)));
+    }
+
+    #[test]
+    fn later_pages_leave_the_dial_at_its_top_end() {
+        let offers = offers(&[(26.0, "ex"), (45.0, "c"), (90.0, "ex"), (1.0, "div")]);
+        let market = Market {
+            offers: &offers,
+            unit: "ex",
+            scale: Scale::around(19.0, [12.0, 30.0].into_iter()),
+            open: 1.0,
+            first: false,
+        };
+        let got = market.seat_further();
+        let above = [3, 2, 1].map(|i| (i, Seat::Above));
+        assert_eq!(got[..3], above);
+        assert_eq!(got[3..], [(0, Seat::OnScale)]);
     }
 }

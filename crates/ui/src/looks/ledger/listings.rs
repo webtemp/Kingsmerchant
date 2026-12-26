@@ -9,13 +9,13 @@ use super::Screens;
 use crate::looks::common::actions::send_chat_to_poe2;
 use crate::looks::common::coins;
 use crate::model::{fmt_amount, Phase};
-use crate::SHOWN;
+use crate::pages::{Page, Pager, UNPRICED_PAGE};
 
 use super::amount::UNDER_FIGURE;
 use super::item_card::{item_preview, show_preview};
 use super::paper::{
-    bold, caption, form, icon, rule, seed, set, set_cut, stamp, stamp_width, tip, tip_on, typed,
-    wide, with_alpha, MARGIN, ROW_H,
+    bold, button, button_width, caption, form, icon, lines_of, rule, seed, set, set_block, set_cut,
+    stamp, stamp_width, tip, tip_on, typed, wide, with_alpha, MARGIN, ROW_H,
 };
 use super::theme::{active, legible, mix};
 use super::{Asked, TABLE_HEAD_H};
@@ -23,6 +23,7 @@ use super::{Asked, TABLE_HEAD_H};
 const FIGURE_X: f32 = 76.0;
 const DOT_X: f32 = 154.0;
 const SELLER_X: f32 = 166.0;
+const PAGES_X: f32 = 282.0;
 const AGE_X: f32 = 384.0;
 const ICONS_X: f32 = 404.0;
 const ICON_STEP: f32 = 23.5;
@@ -109,33 +110,45 @@ pub(super) struct Hovered {
 
 impl Screens<'_> {
     pub(super) fn listings_sheet(&self, ui: &mut Ui, r: Rect, asked: &mut Asked) {
-        let (offers, median) = match &self.app.phase {
-            Phase::Done(pc) => {
-                let offers: Vec<Offer> = pc
-                    .cheapest(SHOWN)
-                    .into_iter()
-                    .map(|e| {
-                        let l = &e.listing;
-                        Offer {
-                            price: l.price.as_ref().map(|p| (p.amount, p.currency.as_str())),
-                            presence: l.account.presence(),
-                            seller: &l.account.name,
-                            note: None,
-                            indexed: l.indexed.as_deref(),
-                            whisper: l.whisper.as_deref(),
-                            character: l.account.last_character_name.as_deref(),
-                            hideout_token: l.hideout_token.as_deref(),
-                            item: Some(&e.item),
-                        }
-                    })
-                    .collect();
-                (offers, pc.median_price())
-            }
-            _ => (Vec::new(), None),
+        let median = match &self.app.phase {
+            Phase::Done(pc) => pc.median_price(),
+            _ => None,
         };
-        let done = matches!(self.app.phase, Phase::Done(_));
+        let pager = self.app.pager();
+        let (listings, note, failed) = match self.app.shown_page() {
+            Page::Listings(listings) if listings.is_empty() && pager.is_some() => {
+                (listings, Some(UNPRICED_PAGE.to_string()), false)
+            }
+            Page::Listings(listings) => (listings, None, false),
+            Page::Loading(text) => (Vec::new(), Some(text), false),
+            Page::Failed(text) => (Vec::new(), Some(text), true),
+        };
+        let offers: Vec<Offer> = listings
+            .into_iter()
+            .map(|e| {
+                let l = &e.listing;
+                Offer {
+                    price: l.price.as_ref().map(|p| (p.amount, p.currency.as_str())),
+                    presence: l.account.presence(),
+                    seller: &l.account.name,
+                    note: None,
+                    indexed: l.indexed.as_deref(),
+                    whisper: l.whisper.as_deref(),
+                    character: l.account.last_character_name.as_deref(),
+                    hideout_token: l.hideout_token.as_deref(),
+                    item: Some(&e.item),
+                }
+            })
+            .collect();
+        let done = matches!(self.app.phase, Phase::Done(_)) && note.is_none();
         let usual = median.as_ref().map(|p| p.currency.as_str());
         let hovered = table(ui, r, &offers, usual, done, asked);
+        if let Some(pager) = &pager {
+            pages(ui, r.with_max_y(r.top() + TABLE_HEAD_H), pager, asked);
+            if let Some(note) = note {
+                page_note(ui, r, pager, &note, failed, asked);
+            }
+        }
         let Some(hovered) = hovered else { return };
         let offer = &offers[hovered.index];
         let Some(item) = offer.item else { return };
@@ -154,6 +167,63 @@ impl Screens<'_> {
         let below = show_preview(ui, row, figure, &item_preview(item), [&listed, &median]);
         if let (Some(cell), Some((_, currency))) = (hovered.cut_currency, offer.price) {
             tip_on(ui, &cell, currency, !below);
+        }
+    }
+}
+
+fn pages(ui: &Ui, head: Rect, pager: &Pager, asked: &mut Asked) {
+    let t = active();
+    let ground = mix(t.sheets[0].to_opaque(), t.form, 0.17);
+    let half = wide(ui, &pager.widest(), bold(11.5)) / 2.0 + 14.0;
+    let mid = head.left() + PAGES_X;
+    let at = pos2(mid, head.bottom() - 7.0);
+    let range = pager.range();
+    set(ui, at, Align::Center, &range, bold(11.5), t.ink);
+    for (x, glyph, to, hint) in [
+        (mid - half, ph::CARET_LEFT, pager.back(), "Previous page"),
+        (
+            mid + half,
+            ph::CARET_RIGHT,
+            pager.next(),
+            &pager.next_help(),
+        ),
+    ] {
+        let center = pos2(x, head.center().y);
+        let id = Id::new(("page", glyph));
+        let response = if to.is_some() {
+            icon(ui, center, id, glyph, 14.0, t.form, ground)
+        } else {
+            let faint = with_alpha(t.form, 0.35);
+            let align = egui::Align2::CENTER_CENTER;
+            ui.painter().text(center, align, glyph, form(14.0), faint);
+            let dead = Rect::from_center_size(center, vec2(22.0, 22.0));
+            ui.interact(dead, id, Sense::hover())
+        };
+        tip(ui, &response, hint);
+        if response.clicked() {
+            asked.page = to;
+        }
+    }
+}
+
+fn page_note(ui: &Ui, r: Rect, pager: &Pager, note: &str, failed: bool, asked: &mut Asked) {
+    let t = active();
+    let color = if failed { t.red } else { t.ink };
+    let width = r.width() - 2.0 * MARGIN - 20.0;
+    let lines = lines_of(ui, note, form(13.5), width, 3);
+    let left = if lines > 1 {
+        r.left() + MARGIN + 10.0
+    } else {
+        r.center().x - wide(ui, note, form(13.5)) / 2.0
+    };
+    let at = pos2(left, r.top() + TABLE_HEAD_H + ROW_H * 3.6);
+    let words = set_block(ui, at, note, form(13.5), color, width, 3);
+    if failed {
+        let size = vec2(button_width(ui, "Try again"), 26.0);
+        let spot = pos2(r.center().x, words.bottom() + 24.0);
+        let spot = Rect::from_center_size(spot, size);
+        if button(ui, spot, Id::new("retry-page"), "Try again", false).clicked() {
+            asked.page = Some(pager.page);
         }
     }
 }

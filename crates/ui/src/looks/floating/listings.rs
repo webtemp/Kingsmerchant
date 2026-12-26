@@ -2,14 +2,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use egui::{pos2, vec2, Color32, Id, Rect, Sense, Ui};
 use egui_phosphor::regular as ph;
-use trade_api::{Presence, PriceCheck};
+use trade_api::{Presence, ResultEntry};
 
 use crate::looks::common::actions::send_chat_to_poe2;
 use crate::model::fmt_amount;
 
 use super::words::{epoch_secs, fmt_age};
 use crate::looks::common::coins;
-use crate::SHOWN;
 
 use super::item_card::{item_preview, ItemPreview, Tag};
 use super::kit::{self, bold, medium};
@@ -39,12 +38,12 @@ pub(super) struct Deal<'a> {
     pub(super) teleport: &'a mut Option<String>,
 }
 
-pub(super) fn listing_offers(pc: &PriceCheck) -> Vec<Offer> {
+pub(super) fn listing_offers(listings: &[&ResultEntry]) -> Vec<Offer> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
-    pc.cheapest(SHOWN)
-        .into_iter()
+    listings
+        .iter()
         .map(|entry| {
             let listing = &entry.listing;
             let price = listing.price.as_ref();
@@ -99,11 +98,11 @@ pub(super) fn show_offers(
     offers: &[Offer],
     from: usize,
     usual_unit: &str,
-    result: u64,
+    result: (u64, usize),
     deal: &mut Deal,
 ) -> Option<usize> {
     let (for_result, mut open) = ui
-        .data(|d| d.get_temp::<(u64, usize)>(open_id()))
+        .data(|d| d.get_temp::<((u64, usize), usize)>(open_id()))
         .unwrap_or((result, 0));
     if for_result != result || open >= offers.len() {
         open = 0;
