@@ -11,6 +11,26 @@ if [ ! -x "$bin" ]; then
     exit 1
 fi
 
+missing=
+for pair in xclip:xclip xdotool:xdotool xdg-open:xdg-utils; do
+    command -v "${pair%%:*}" >/dev/null 2>&1 || missing="$missing ${pair#*:}"
+done
+if [ -n "$missing" ]; then
+    echo "Installing required tools:$missing"
+    # shellcheck disable=SC2086
+    if command -v pacman >/dev/null 2>&1; then
+        sudo pacman -S --needed $missing
+    elif command -v apt-get >/dev/null 2>&1; then
+        sudo apt-get install $missing
+    elif command -v dnf >/dev/null 2>&1; then
+        sudo dnf install $missing
+    elif command -v zypper >/dev/null 2>&1; then
+        sudo zypper install $missing
+    else
+        false
+    fi || { echo "error: install these with your package manager, then run this again:$missing" >&2; exit 1; }
+fi
+
 install -Dm755 "$bin" "$HOME/.local/bin/kingsmerchant"
 install -Dm644 "$repo_root/assets/kingsmerchant.desktop" \
     "$HOME/.local/share/applications/kingsmerchant.desktop"

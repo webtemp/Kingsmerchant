@@ -1,7 +1,7 @@
 # Installing kingsmerchant (KDE Plasma 6 Wayland)
 
 This installs the binary, the launcher entry, and the icon into your user
-prefix (`~/.local`) — no root needed. Run from the repo root.
+prefix (`~/.local`). Run from the repo root.
 
 ## 1. Build the release binary
 
@@ -12,13 +12,14 @@ cargo build --release
 
 ## 2. Install (binary + .desktop + icon)
 
-The helper script does all three:
+The helper script does all three. If `xclip`, `xdotool` or `xdg-utils` is
+missing, it installs them with your package manager (asks for `sudo`):
 
 ```sh
 ./assets/install.sh
 ```
 
-Or do it by hand:
+Or do it by hand (install `xclip`, `xdotool` and `xdg-utils` first):
 
 ```sh
 # Binary onto your PATH
@@ -51,7 +52,7 @@ sudo usermod -aG input "$USER"
 ## 4. Run
 
 Launch **kingsmerchant** from the KDE app launcher (or just run `kingsmerchant`). It starts
-hidden with a tray icon (a Chaos-orb nebula). Hover an item in POE2 and press
+hidden with a tray icon (a hooded merchant on a coin). Hover an item in POE2 and press
 **Ctrl+C** to pop the price check; open **Settings** from the tray menu or the
 gear button on the popup. Settings live in `~/.config/kingsmerchant/config.json` and
 hot-reload when you edit them (only a realm change needs a restart).
