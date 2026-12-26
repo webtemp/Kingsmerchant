@@ -1,23 +1,28 @@
 #!/bin/sh
-# Regenerate the tray ARGB32 pixmaps from assets/kingsmerchant.svg (the Chaos-orb
-# nebula, embedded as a base64 PNG). Run after replacing the SVG. Needs
-# rsvg-convert + python3 (Pillow). The .argb files are embedded into the binary
-# via include_bytes! in platform-linux/src/tray.rs.
+# Rebuild the tray pixmaps from assets/kingsmerchant.svg. Needs rsvg-convert, python3 and Pillow.
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-svg="$here/../kingsmerchant.svg"
 
-python3 - "$svg" "$here" <<'PY'
-import subprocess, sys
-from PIL import Image
-svg, outdir = sys.argv[1], sys.argv[2]
-for s in (16, 22, 24, 32, 48, 64):
-    png = f"/tmp/kingsmerchant-tray-{s}.png"
-    subprocess.run(["rsvg-convert", "-w", str(s), "-h", str(s), svg, "-o", png], check=True)
-    im = Image.open(png).convert("RGBA")
-    out = bytearray()
-    for r, g, b, a in im.get_flattened_data():   # ARGB32, network byte order
-        out += bytes((a, r, g, b))
-    open(f"{outdir}/icon{s}.argb", "wb").write(out)
-    print(f"icon{s}.argb  ({len(out)} bytes)")
-PY
+rsvg-convert -w 1024 -h 1024 "$here/../kingsmerchant.svg" | python3 -c '
+import io, sys
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
+
+coin = Image.open(io.BytesIO(sys.stdin.buffer.read())).convert("RGBA")
+# The whole coin turns to mud below 48 px, so small sizes show only the face.
+face = coin.crop((145, 82, 891, 828))
+mask = Image.new("L", (1492, 1492))
+ImageDraw.Draw(mask).ellipse((6, 6, 1485, 1485), fill=255)
+face.putalpha(mask.resize(face.size, Image.LANCZOS))
+
+for size in (16, 22, 24, 32, 48, 64):
+    art = face if size < 48 else coin
+    icon = art.convert("RGBa").resize((size, size), Image.LANCZOS).convert("RGBA")
+    alpha = icon.getchannel("A")
+    icon = ImageEnhance.Contrast(icon.convert("RGB")).enhance(1.2)
+    icon = ImageEnhance.Brightness(icon).enhance(1.3)
+    icon = icon.filter(ImageFilter.UnsharpMask(0.6, 70, 0)).convert("RGBA")
+    icon.putalpha(alpha)
+    r, g, b, a = icon.split()
+    with open(f"{sys.argv[1]}/icon{size}.argb", "wb") as out:
+        out.write(Image.merge("RGBA", (a, r, g, b)).tobytes())
+' "$here"
