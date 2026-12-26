@@ -8,7 +8,7 @@
 Built for KDE Plasma 6 on Wayland — no Electron, no browser, no stolen focus.
 
 [![CI](https://github.com/webtemp/Kingsmerchant/actions/workflows/ci.yml/badge.svg)](https://github.com/webtemp/Kingsmerchant/actions/workflows/ci.yml)
-[![License: MIT OR GPL-3.0](https://img.shields.io/badge/license-MIT%20OR%20GPL--3.0-blue.svg)](#license)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE-MIT)
 ![KDE Plasma 6](https://img.shields.io/badge/KDE-Plasma%206-1d99f3?logo=kde&logoColor=white)
 ![Wayland](https://img.shields.io/badge/Wayland-wlr--layer--shell-44cc11)
 ![Rust 1.96+](https://img.shields.io/badge/Rust-1.96%2B-dea584?logo=rust&logoColor=white)
@@ -116,7 +116,7 @@ run; `RUST_LOG=debug` turns on detailed logging.
   focused POE2 window. Without `xdotool` the Ctrl+C gate never fires.
 - **`xdg-utils`** (`xdg-open`) for the trade-site / Craft of Exile links.
 - Membership in the **`input`** group (see below).
-- The Rust toolchain (**1.96+**), plus **`cmake`** and a C toolchain, to build
+- The Rust toolchain (**1.96+**), plus **`cmake`**, **`clang`**, `git` and a C toolchain, to build
   from source (BoringSSL is built for the Cloudflare-bypass transport). On Arch,
   `./build arch` pulls these in automatically.
 
@@ -275,8 +275,9 @@ trademark of Grinding Gear Games.
 
 ## License
 
-Licensed under either of [MIT](LICENSE-MIT) or
-[GPL-3.0-or-later](LICENSE-GPL) at your option.
+The source code is licensed under [MIT](LICENSE-MIT). Built binaries also contain
+[`wreq-util`](https://crates.io/crates/wreq-util), which is GPL-3.0, so they are
+distributed under the GPL-3.0.
 
 The bundled fonts stay under the SIL Open Font License 1.1; each look's licence
 texts sit next to its fonts in `crates/ui/src/looks`.

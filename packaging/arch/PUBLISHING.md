@@ -6,9 +6,8 @@ first, the AUR second.
 
 ## 0. Repo prerequisites (do these once, before tagging)
 
-- [ ] **License files exist in the repo root** (`LICENSE-MIT` and
-      `LICENSE-GPL`, both present) — `package()` installs both, and `namcap`
-      flags MIT otherwise.
+- [ ] **`LICENSE-MIT` exists in the repo root** — `package()` installs it, and
+      `namcap` flags MIT otherwise.
 - [ ] **`Cargo.lock` is committed** (it is) — required for the offline
       `--frozen` build.
 

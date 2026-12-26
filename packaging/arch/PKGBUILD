@@ -12,7 +12,8 @@ pkgrel=1
 pkgdesc="Native POE2 price-check overlay for KDE Plasma 6 Wayland"
 arch=('x86_64')
 url="https://github.com/${_gh}/${_reponame}"
-license=('MIT OR GPL-3.0-or-later' 'OFL-1.1')
+# GPL: the binary links wreq-util.
+license=('MIT' 'GPL-3.0-only' 'OFL-1.1')
 
 # Disable makepkg's link-time optimization. Its `-flto` reaches the `cc` that
 # compiles the `ring` crate's assembly (the cc crate reads CFLAGS), turning
@@ -45,7 +46,7 @@ depends=(
 )
 # `cmake` (+ the base-devel C toolchain) build BoringSSL, pulled in by the
 # `wreq` Cloudflare-bypass transport.
-makedepends=('cargo' 'cmake')
+makedepends=('cargo' 'cmake' 'clang' 'git')
 install="${pkgname}.install"
 
 # GitHub generates the tag tarball on demand; it extracts to ${_reponame}-${pkgver}/.
@@ -81,13 +82,9 @@ package() {
     install -Dm644 "assets/kingsmerchant.svg" \
         "${pkgdir}/usr/share/icons/hicolor/scalable/apps/kingsmerchant.svg"
 
-    # MIT is not a "common" license on Arch, so its text must ship. Both halves
-    # of the disjunction are installed. (See the LICENSE note in PUBLISHING.md —
-    # these files must exist in the repo root before tagging.)
+    # MIT is not a "common" license on Arch, so its text must ship.
     install -Dm644 "LICENSE-MIT" \
         "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-MIT"
-    install -Dm644 "LICENSE-GPL" \
-        "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-GPL"
 
     local _ofl _look
     for _ofl in crates/ui/src/looks/{*/fonts,*/assets/fonts}/*OFL*.txt; do
