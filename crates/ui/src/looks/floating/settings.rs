@@ -5,7 +5,7 @@ use egui_phosphor::regular as ph;
 use super::Screens;
 use crate::config::{Config, MAX_CACHE_TTL_SECS};
 use crate::looks::common::colors::{parse_hex, presets, to_hex};
-use crate::looks::common::copy_session_id;
+use crate::looks::common::{copy_session_id, session_help, SESSION_REFUSED};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
 use crate::HotkeySlot;
@@ -73,9 +73,7 @@ const COLOURS: &[&str] = &[
     "Border",
 ];
 
-const SESSION_HELP: &str = "Only the hideout teleport needs it. It's a cookie from your browser.";
-const SESSION_MORE: &str = "In your browser: DevTools → Application → Cookies → pathofexile.com. \
-    Sent only to pathofexile.com; treat it like a password.";
+const SESSION_HELP: &str = "Optional, for the hideout teleport. Hover here to see how to get it.";
 const CLEARANCE_HELP: &str = "From the same cookies. Expires in a few hours, then paste a new one.";
 const CLEARANCE_MORE: &str = "It is tied to your IP address and browser.";
 
@@ -431,7 +429,7 @@ impl Screens<'_> {
         }
 
         self.session_row(ui, ctx, rows, edits);
-        rows.prose(ui, SESSION_HELP, SESSION_MORE);
+        rows.prose(ui, SESSION_HELP, &session_help());
 
         let mut bypass = self.app.config.impersonate;
         let help = "Sends requests with a Chrome TLS fingerprint to pass Cloudflare's bot check. \
@@ -831,11 +829,7 @@ fn session_status(ui: &Ui, rect: Rect, status: &SessionCheck, has_session: bool)
                 None => "Works".to_string(),
             },
         ),
-        SessionCheck::Invalid => (
-            ph::X_CIRCLE,
-            theme::BAD,
-            "Invalid or expired. Paste a fresh one.".to_string(),
-        ),
+        SessionCheck::Invalid => (ph::X_CIRCLE, theme::BAD, SESSION_REFUSED.to_string()),
         SessionCheck::Malformed => (
             ph::X_CIRCLE,
             theme::BAD,

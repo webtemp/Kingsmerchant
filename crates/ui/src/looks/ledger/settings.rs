@@ -7,7 +7,7 @@ use egui_phosphor::regular as ph;
 use super::Screens;
 use crate::config::Config;
 use crate::looks::common::colors::{parse_hex, presets, to_hex};
-use crate::looks::common::copy_session_id;
+use crate::looks::common::{copy_session_id, session_help, SESSION_REFUSED};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
 use crate::HotkeySlot;
@@ -301,12 +301,7 @@ impl Screens<'_> {
         }
 
         self.session_line(ui, ctx, edits);
-        help(
-            ui,
-            "Optional: only the Instant Buyout teleport button needs it. Browser DevTools, \
-             Application, Cookies, pathofexile.com, POESESSID. Sent only to pathofexile.com; \
-             treat it like a password.",
-        );
+        help(ui, &session_help());
 
         let bypass = ticked(
             ui,
@@ -773,12 +768,14 @@ fn labelled(ui: &mut Ui, label: &str, note: &str) -> Rect {
     )
 }
 
+const HELP_LINES: usize = 12;
+
 fn help(ui: &mut Ui, text: &str) {
     let width = ui.max_rect().width() - 2.0 * MARGIN - 6.0;
-    let rows = lines_of(ui, text, form(12.0), width, 4);
+    let rows = lines_of(ui, text, form(12.0), width, HELP_LINES);
     let r = line(ui, rows as f32 * 15.0 + 8.0);
     let at = pos2(r.left() + MARGIN, r.top() + 13.0);
-    set_block(ui, at, text, form(12.0), active().soft, width, 4);
+    set_block(ui, at, text, form(12.0), active().soft, width, HELP_LINES);
 }
 
 fn ticked(ui: &mut Ui, label: &str, hint: &str, on: &mut bool) -> bool {
@@ -998,11 +995,7 @@ fn session_mark(ui: &Ui, center: egui::Pos2, status: &SessionCheck, stored: bool
                 .as_ref()
                 .map_or("Valid".to_string(), |name| format!("Valid: {name}")),
         ),
-        SessionCheck::Invalid => (
-            ph::X_CIRCLE,
-            t.red,
-            "Invalid or expired. Paste your POESESSID again.".to_string(),
-        ),
+        SessionCheck::Invalid => (ph::X_CIRCLE, t.red, SESSION_REFUSED.to_string()),
         SessionCheck::Malformed => (
             ph::X_CIRCLE,
             t.red,

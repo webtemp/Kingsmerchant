@@ -8,4 +8,4 @@ pub(crate) mod markup;
 pub(crate) mod potential;
 mod settings;
 
-pub(crate) use settings::copy_session_id;
+pub(crate) use settings::{copy_session_id, session_help, SESSION_REFUSED};

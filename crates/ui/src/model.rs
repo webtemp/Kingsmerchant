@@ -77,7 +77,7 @@ pub(crate) enum Msg {
     Teleport(Result<(), String>),
     SessionChecked(SessionStatus),
     ClipboardRead(Result<Option<String>, String>),
-    SessionPaste(String),
+    SessionPaste(Option<String>),
 }
 
 /// What the Settings panel shows beside the POESESSID field.

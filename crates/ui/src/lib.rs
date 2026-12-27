@@ -801,6 +801,8 @@ impl QuickModeApp {
                         }
                     };
                     if !matches!(self.session_status, SessionCheck::Unknown) {
+                        let refused = matches!(self.session_status, SessionCheck::Invalid);
+                        self.note_refused_session(refused);
                         let anonymous = self.session_anonymity();
                         self.answers.session_judged(anonymous);
                         if self.check_covers_results {
@@ -809,7 +811,9 @@ impl QuickModeApp {
                     }
                 }
                 Msg::ClipboardRead(read) => self.apply_clipboard_read(gen, read, ctx),
-                Msg::SessionPaste(text) => self.apply_session_paste(gen, &text, ctx),
+                Msg::SessionPaste(text) => {
+                    self.apply_session_paste(gen, text.as_deref(), ctx);
+                }
             }
         }
 

@@ -61,6 +61,9 @@ fn wl_paste_text() -> Option<String> {
         .stderr(Stdio::null())
         .process_group(0)
         .spawn()
+        .inspect_err(
+            |e| tracing::warn!(error = %e, "could not run wl-paste (is wl-clipboard installed?)"),
+        )
         .ok()?;
     let (status, stdout) = wait_bounded(child)?;
     if !status.success() || stdout.is_empty() {

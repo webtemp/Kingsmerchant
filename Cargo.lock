@@ -1902,7 +1902,7 @@ dependencies = [
 
 [[package]]
 name = "platform-linux"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "anyhow",
  "evdev",
@@ -2929,7 +2929,7 @@ dependencies = [
 
 [[package]]
 name = "ui"
-version = "0.15.4"
+version = "0.15.5"
 dependencies = [
  "anyhow",
  "egui",

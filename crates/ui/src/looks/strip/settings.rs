@@ -8,7 +8,7 @@ use super::Screens;
 use super::SURFACE_ROUNDING;
 use crate::config::{Config, ThemeConfig, MAX_CACHE_TTL_SECS};
 use crate::looks::common::colors::{parse_hex, presets, to_hex};
-use crate::looks::common::copy_session_id;
+use crate::looks::common::{copy_session_id, session_help, SESSION_REFUSED};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
 use crate::HotkeySlot;
@@ -320,14 +320,7 @@ impl Screens<'_> {
 
         kit::hairline(ui, 6.0, 6.0);
         self.session_row(ui, ctx, edits);
-        paragraph(
-            ui,
-            "Optional, only the hideout teleport needs it. In your browser: DevTools, \
-             Application, Cookies, pathofexile.com, POESESSID. It is sent only to \
-             pathofexile.com. Treat it like a password.",
-            13.5,
-            theme.dim,
-        );
+        paragraph(ui, &session_help(), 13.5, theme.dim);
         kit::hairline(ui, 10.0, 6.0);
 
         let mut impersonate_changed = false;
@@ -796,11 +789,7 @@ fn session_status(ui: &mut Ui, status: &SessionCheck, has_session: bool) {
                 .as_ref()
                 .map_or_else(|| "Valid".to_string(), |name| format!("Valid, {name}")),
         ),
-        SessionCheck::Invalid => (
-            ph::X_CIRCLE,
-            BAD,
-            "Invalid or expired, paste a new one".to_string(),
-        ),
+        SessionCheck::Invalid => (ph::X_CIRCLE, BAD, SESSION_REFUSED.to_string()),
         SessionCheck::Malformed => (
             ph::X_CIRCLE,
             BAD,

@@ -4,7 +4,7 @@ use egui_phosphor::regular as ph;
 use super::Screens;
 use crate::config::{Config, MAX_CACHE_TTL_SECS};
 use crate::looks::common::colors::{parse_hex, presets, to_hex};
-use crate::looks::common::copy_session_id;
+use crate::looks::common::{copy_session_id, session_help, SESSION_REFUSED};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
 use crate::HotkeySlot;
@@ -103,7 +103,7 @@ impl Sheet {
 
     fn note(&mut self, ui: &Ui, text: &str) {
         let x = self.left(self.dial.c.y).max(self.left(self.y));
-        let words = block(ui, text, regular(12.5), ink().dim, (self.right - x, 5));
+        let words = block(ui, text, regular(12.5), ink().dim, (self.right - x, 10));
         let at = pos2(self.left(self.y + 10.0), self.y + 2.0);
         let rect = put(ui.painter(), Align2::LEFT_TOP, at, words);
         self.y = rect.bottom() + 8.0;
@@ -551,12 +551,7 @@ impl Screens<'_> {
         if paste {
             self.app.paste_session_id(ctx);
         }
-        sheet.note(
-            ui,
-            "Only the teleport button needs this. In your browser: DevTools, Application, \
-             Cookies, pathofexile.com, POESESSID. It is sent only to pathofexile.com. Treat it \
-             like a password.",
-        );
+        sheet.note(ui, &session_help().replace("\n\n", "\n"));
         sheet.y += 4.0;
 
         let rect = sheet.label(
@@ -577,8 +572,7 @@ impl Screens<'_> {
             }
             sheet.note(
                 ui,
-                "Found beside POESESSID. It is tied to your IP and browser and expires within \
-                 hours, so it needs pasting again now and then.",
+                "Found beside POESESSID. Paste it again every few hours.",
             );
         }
         if pushed {
@@ -854,11 +848,7 @@ fn session_lamp(ui: &Ui, at: egui::Pos2, status: &SessionCheck, has_session: boo
                 None => "Valid".to_string(),
             },
         ),
-        SessionCheck::Invalid => (
-            ph::X_CIRCLE,
-            BAD,
-            "Invalid or expired. Paste your POESESSID again.".to_string(),
-        ),
+        SessionCheck::Invalid => (ph::X_CIRCLE, BAD, SESSION_REFUSED.to_string()),
         SessionCheck::Malformed => (
             ph::X_CIRCLE,
             BAD,

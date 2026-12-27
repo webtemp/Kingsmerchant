@@ -4,7 +4,7 @@ use egui_phosphor::regular as ph;
 use super::Screens;
 use crate::config::{Config, ThemeConfig};
 use crate::looks::common::colors::{presets, to_hex};
-use crate::looks::common::copy_session_id;
+use crate::looks::common::{copy_session_id, session_help, SESSION_REFUSED};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
 use crate::HotkeySlot;
@@ -283,12 +283,7 @@ impl Screens<'_> {
         heading(ui, "Session");
         self.session_row(ui, ctx, edits);
         ui.add_space(4.0);
-        note(
-            ui,
-            "Optional: only the Instant Buyout teleport needs it. In your browser, open \
-             DevTools, Application, Cookies, pathofexile.com and copy POESESSID. It is sent \
-             only to pathofexile.com; treat it like a password.",
-        );
+        note(ui, &session_help());
 
         ui.add_space(4.0);
         heading(ui, "Cloudflare");
@@ -778,11 +773,7 @@ fn session_status(ui: &mut Ui, status: &SessionCheck, has_session: bool) {
             (ph::CHECK_CIRCLE, online_dot(), format!("Valid: {name}"))
         }
         SessionCheck::Valid(None) => (ph::CHECK_CIRCLE, online_dot(), "Valid".to_string()),
-        SessionCheck::Invalid => (
-            ph::X_CIRCLE,
-            DANGER,
-            "Invalid or expired. Paste your POESESSID again.".to_string(),
-        ),
+        SessionCheck::Invalid => (ph::X_CIRCLE, DANGER, SESSION_REFUSED.to_string()),
         SessionCheck::Malformed => (
             ph::X_CIRCLE,
             DANGER,

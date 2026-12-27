@@ -258,6 +258,8 @@ fn an_expired_session_is_noticed_with_the_results_it_spoiled() {
     let mut site = Site::new().checked(SESSION_FRESH * 2);
     site.price_a_ring();
     assert_eq!(site.app.results_anonymous, Some("expired or invalid"));
+    let note = site.app.settings_note.clone().unwrap();
+    assert!(note.contains("pathofexile2.com"), "{note}");
     let asked = site.asked.lock().unwrap().clone();
     let at = |part: &str| asked.iter().position(|p| p.contains(part)).unwrap();
     assert!(at("/fetch/") < at("/api/profile"), "{asked:?}");
@@ -710,4 +712,22 @@ fn there_are_as_many_pages_as_the_search_gave_listings_for() {
     let mut site = Site::selling(31, 31);
     site.turn_to(3);
     assert_eq!(site.app.pager().unwrap().range(), "31 of 31");
+}
+
+#[test]
+fn a_paste_without_text_says_so_and_keeps_the_session() {
+    let mut site = Site::new();
+    let ctx = site.ctx.clone();
+    let sid = "0123456789abcdef0123456789abcdef";
+    site.app.set_session_id(sid, &ctx);
+    for nothing in [None, Some(" \n")] {
+        site.app.settings_note = None;
+        let gen = site.app.session_gen;
+        site.app.apply_session_paste(gen, nothing, &ctx);
+        assert_eq!(site.app.config.poesessid.as_deref(), Some(sid));
+        assert!(site.app.settings_note.is_some());
+    }
+    site.app.note_refused_session(true);
+    site.app.set_session_id("", &ctx);
+    assert_eq!(site.app.settings_note, None);
 }

@@ -7,7 +7,7 @@ use egui_phosphor::fill as ph;
 use super::Screens;
 use crate::config::Config;
 use crate::looks::common::colors::{presets, to_hex};
-use crate::looks::common::copy_session_id;
+use crate::looks::common::{copy_session_id, session_help, SESSION_REFUSED};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
 use crate::HotkeySlot;
@@ -391,12 +391,7 @@ impl Screens<'_> {
         if paste {
             self.app.paste_session_id(ctx);
         }
-        help(
-            ui,
-            "Optional. Only the Instant Buyout teleport button needs it. Browser DevTools > \
-             Application > Cookies > pathofexile.com > POESESSID. Sent only to \
-             pathofexile.com; treat it like a password.",
-        );
+        help(ui, &session_help());
 
         let r = option_row(
             ui,
@@ -828,11 +823,7 @@ fn session_status(ui: &mut Ui, r: Rect, status: &SessionCheck, has_session: bool
                 .as_ref()
                 .map_or_else(|| "Valid".to_string(), |name| format!("Valid: {name}")),
         ),
-        SessionCheck::Invalid => (
-            ph::X_CIRCLE,
-            BAD,
-            "Invalid or expired. Paste your POESESSID again.".to_string(),
-        ),
+        SessionCheck::Invalid => (ph::X_CIRCLE, BAD, SESSION_REFUSED.to_string()),
         SessionCheck::Malformed => (
             ph::X_CIRCLE,
             BAD,

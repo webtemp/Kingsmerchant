@@ -9,7 +9,7 @@ use super::Screens;
 use super::SURFACE_ROUNDING;
 use crate::config::{Config, ThemeConfig};
 use crate::looks::common::colors::{parse_hex, presets, to_hex};
-use crate::looks::common::copy_session_id;
+use crate::looks::common::{copy_session_id, session_help};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
 use crate::HotkeySlot;
@@ -400,13 +400,7 @@ impl Screens<'_> {
         ui.add_space(4.0);
         self.session_field(ui, ctx, edits);
         ui.add_space(8.0);
-        fine_print(
-            ui,
-            "Optional. Only the teleport button on Instant Buyout listings needs it. In your \
-             browser, open the developer tools on pathofexile.com, go to Application, then \
-             Cookies, and copy the value of POESESSID. It is sent only to pathofexile.com. \
-             Treat it like a password.",
-        );
+        fine_print(ui, &session_help());
         ui.add_space(14.0);
         rule(ui);
         let help = "Passes the trade site's bot check by posing as Chrome";
