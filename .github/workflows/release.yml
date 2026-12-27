@@ -53,6 +53,9 @@ jobs:
         run: |
           pacman -U --noconfirm dist/*.pkg.tar.zst
           ! ldd /usr/bin/kingsmerchant | grep "not found"
+          for tool in xclip wl-paste xdotool xdg-open; do
+            command -v "$tool" || { echo "::error::the package does not install $tool"; exit 1; }
+          done
 
       - uses: actions/upload-artifact@v4
         with:

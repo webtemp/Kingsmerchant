@@ -12,7 +12,7 @@ if [ ! -x "$bin" ]; then
 fi
 
 missing=
-for pair in xclip:xclip xdotool:xdotool xdg-open:xdg-utils; do
+for pair in xclip:xclip wl-paste:wl-clipboard xdotool:xdotool xdg-open:xdg-utils; do
     command -v "${pair%%:*}" >/dev/null 2>&1 || missing="$missing ${pair#*:}"
 done
 if [ -n "$missing" ]; then

@@ -100,7 +100,8 @@ cargo run --release
 ```
 
 To add it to your app menu, run `cargo build --release && ./assets/install.sh`.
-The script also installs `xclip`, `xdotool` and `xdg-utils` if they are missing.
+The script also installs `xclip`, `wl-clipboard`, `xdotool` and `xdg-utils` if
+they are missing.
 
 `cargo run` launches the overlay (the `kingsmerchant` binary is the workspace
 default). Alt-tab into POE2, hover an item, and press **Ctrl+C**.
@@ -114,6 +115,7 @@ run; `RUST_LOG=debug` turns on detailed logging.
 - **`xclip`** + **`xdotool`** and a running **XWayland** (always present while a
   Proton game runs). `xclip` reads POE2's clipboard; `xdotool` detects the
   focused POE2 window. Without `xdotool` the Ctrl+C gate never fires.
+- **`wl-clipboard`** (`wl-paste`) to paste from your browser into Settings.
 - **`xdg-utils`** (`xdg-open`) for the trade-site / Craft of Exile links.
 - Membership in the **`input`** group (see below).
 - The Rust toolchain (**1.96+**), plus **`cmake`**, **`clang`**, `git` and a C toolchain, to build

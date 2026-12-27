@@ -32,6 +32,7 @@ options=(!lto !debug)
 # The overlay is Wayland (wlr-layer-shell), but POE2 runs under Proton as an
 # XWayland client, so we reach its clipboard/window via X11 tooling:
 #   xclip     -> read/write the X11 CLIPBOARD selection POE2 uses
+#   wl-paste  -> paste from Wayland apps into our own fields (wl-clipboard)
 #   xdotool   -> locate the POE2 window for popup placement
 #   xdg-open  -> the "open on trade site" link (xdg-utils)
 depends=(
@@ -40,6 +41,7 @@ depends=(
     'wayland'
     'libglvnd'
     'xclip'
+    'wl-clipboard'
     'xdotool'
     'xdg-utils'
     'hicolor-icon-theme'

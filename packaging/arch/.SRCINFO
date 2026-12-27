@@ -17,6 +17,7 @@ pkgbase = kingsmerchant
 	depends = wayland
 	depends = libglvnd
 	depends = xclip
+	depends = wl-clipboard
 	depends = xdotool
 	depends = xdg-utils
 	depends = hicolor-icon-theme

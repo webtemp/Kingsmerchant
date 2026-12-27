@@ -12,14 +12,14 @@ cargo build --release
 
 ## 2. Install (binary + .desktop + icon)
 
-The helper script does all three. If `xclip`, `xdotool` or `xdg-utils` is
+The helper script does all three. If `xclip`, `wl-clipboard`, `xdotool` or `xdg-utils` is
 missing, it installs them with your package manager (asks for `sudo`):
 
 ```sh
 ./assets/install.sh
 ```
 
-Or do it by hand (install `xclip`, `xdotool` and `xdg-utils` first):
+Or do it by hand (install `xclip`, `wl-clipboard`, `xdotool` and `xdg-utils` first):
 
 ```sh
 # Binary onto your PATH
