@@ -1,4 +1,5 @@
 mod art;
+mod craft;
 mod exchange;
 mod filters;
 mod item_card;
@@ -295,13 +296,16 @@ impl Screens<'_> {
                 }
                 PriceMode::Item => {
                     self.filter_body(ui, ctx);
+                    self.craft_bar(ui, ctx);
                     let apply_now = self.search_row(ui);
                     let due = self.app.filter_changed_at + FILTER_DEBOUNCE;
                     let debounced = self.app.filter_dirty
                         && Instant::now() >= due
                         && !matches!(self.app.phase, Phase::Loading);
-                    if apply_now || debounced {
+                    if apply_now {
                         self.app.rerun_query(ctx);
+                    } else if debounced {
+                        self.app.search_after_delay(ctx);
                     } else if self.app.filter_dirty {
                         self.app.wake_at(ctx, due);
                     }
@@ -524,6 +528,7 @@ impl Screens<'_> {
         items.push((Tab::Filters(FilterTab::Item), "Item".to_string()));
         items.push((Tab::Text, "Text".to_string()));
         if kit::tabs(ui, &mut tab, &items) {
+            self.app.craft.close_picker();
             match tab {
                 Tab::Text => self.app.view = View::Text,
                 Tab::Filters(t) => {

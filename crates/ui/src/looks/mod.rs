@@ -229,17 +229,19 @@ impl QuickModeApp {
         self.settings_requested = true;
     }
 
-    pub(crate) fn pick_look(&mut self, look: Look) {
+    pub(crate) fn pick_look(&mut self, look: Look, ctx: &Context) {
         let changed = look != self.config.look;
         self.config.set_look(look);
         if changed {
-            self.look_changed();
+            self.look_changed(ctx);
         }
         self.save_settings(None);
     }
 
-    pub(crate) fn look_changed(&mut self) {
+    pub(crate) fn look_changed(&mut self, ctx: &Context) {
         self.looks = States::default();
+        // Only the Market look can show and undo them.
+        self.forget_all_imagined(ctx);
         self.view = View::Item;
         tracing::info!(look = self.config.look.id(), "look changed");
     }

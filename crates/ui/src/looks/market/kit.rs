@@ -1391,7 +1391,8 @@ fn tip_at(resp: &Response, text: &str, beside: bool) {
     let ctx = &resp.ctx;
     let key = Id::new("tip");
     let open = ctx.data(|d| d.get_temp::<Id>(key)) == Some(resp.id);
-    if !resp.contains_pointer() || ctx.input(|i| i.pointer.any_down()) {
+    let behind_menu = resp.layer_id.order < egui::Order::Foreground && open_menus_bottom(ctx) > 0.0;
+    if behind_menu || !resp.contains_pointer() || ctx.input(|i| i.pointer.any_down()) {
         if open {
             ctx.data_mut(|d| d.remove::<Id>(key));
         }

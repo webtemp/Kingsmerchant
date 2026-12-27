@@ -8,6 +8,7 @@ pub mod http;
 pub mod icons;
 pub mod impersonate;
 pub mod model;
+pub mod mods;
 pub mod poeprices;
 pub mod price;
 pub mod query;
@@ -29,6 +30,7 @@ pub use impersonate::{ImpersonateSettings, ImpersonateTransport};
 pub use model::{
     Presence, Price, ResultEntry, SearchRequest, SearchResponse, StatGroup, StatValue,
 };
+pub use mods::{Affix, ModDefinitions, ModFamily, ModTier};
 pub use poeprices::PriceEstimate;
 pub use query::{
     build_detailed_query, build_search_query, category_for, is_elemental_resistance, name_and_type,

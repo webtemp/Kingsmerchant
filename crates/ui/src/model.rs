@@ -73,6 +73,7 @@ pub(crate) enum Msg {
     Scout(Box<Result<Option<ScoutPrice>, String>>),
     Rates(String, Option<trade_api::Rates>),
     Icons(trade_api::icons::ItemIcons),
+    Mods(trade_api::ModDefinitions),
     Teleport(Result<(), String>),
     SessionChecked(SessionStatus),
     ClipboardRead(Result<Option<String>, String>),
@@ -282,6 +283,7 @@ impl StatFilterRow {
 }
 
 /// A defence/offence equipment-property filter, built from parsed properties.
+#[derive(Clone)]
 pub(crate) struct EquipmentRow {
     /// Trade filter id (`ev`, `ar`, `es`, …).
     pub(crate) key: String,
@@ -316,7 +318,7 @@ fn equipment_key(property_name: &str) -> Option<&'static str> {
 }
 
 /// First numeric run in a property value (`"1099 (augmented)"` → `1099`).
-fn first_number(s: &str) -> Option<f64> {
+pub(crate) fn first_number(s: &str) -> Option<f64> {
     let start = s.find(|c: char| c.is_ascii_digit())?;
     let rest = &s[start..];
     let end = rest

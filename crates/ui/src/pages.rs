@@ -80,6 +80,11 @@ impl Pages {
         *self = Pages::default();
     }
 
+    pub(crate) fn bring_back(&mut self, pages: HashMap<usize, Vec<ResultEntry>>) {
+        let pages = pages.into_iter();
+        self.further = pages.map(|(page, found)| (page, Ok(found))).collect();
+    }
+
     pub(crate) fn loading(&self) -> bool {
         self.loading
     }
@@ -170,6 +175,9 @@ impl QuickModeApp {
         ctx: &egui::Context,
     ) {
         self.pages.loading = false;
+        if let Ok(listings) = &result {
+            self.answers.keep_page(page, listings);
+        }
         self.pages.further.insert(page, result);
         self.fetch_shown_page(ctx);
     }

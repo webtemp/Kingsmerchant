@@ -130,18 +130,20 @@ pub(super) fn without_roll_ranges(line: &str) -> String {
 }
 
 type Origins = HashMap<String, ModOrigin>;
+type Key = (Option<u64>, u64);
 
 impl Screens<'_> {
     pub(super) fn origins(&self, ctx: &egui::Context) -> Arc<Origins> {
         let id = egui::Id::new("mod-origins");
-        let key = self.app.last_query_hash;
-        if let Some((have, origins)) = ctx.data(|d| d.get_temp::<(Option<u64>, Arc<Origins>)>(id)) {
+        let key = (self.app.last_query_hash, self.app.craft.version());
+        if let Some((have, origins)) = ctx.data(|d| d.get_temp::<(Key, Arc<Origins>)>(id)) {
             if have == key {
                 return origins;
             }
         }
-        let origins = Arc::new(self.app.item.as_ref().map_or_else(Origins::new, |item| {
-            trace_mods(self.app.client.stats(), item)
+        let item = self.app.imagined_item();
+        let origins = Arc::new(item.map_or_else(Origins::new, |item| {
+            trace_mods(self.app.client.stats(), &item)
         }));
         ctx.data_mut(|d| d.insert_temp(id, (key, Arc::clone(&origins))));
         origins

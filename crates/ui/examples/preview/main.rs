@@ -165,7 +165,7 @@ impl Preview {
         ));
         client.set_poesessid(config.poesessid.clone());
         let hotkeys = HotkeyHandle::detached(&config);
-        let app = QuickModeApp::new(
+        let mut app = QuickModeApp::new(
             rt,
             client,
             config,
@@ -175,6 +175,9 @@ impl Preview {
             hotkeys,
             impersonate,
         );
+        if let Some(mods) = mock::saved_mods() {
+            app.offer_mods(mods);
+        }
         Ok(Preview {
             app,
             screens: [(); 3].map(|()| Screen::new(options.icons)),

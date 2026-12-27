@@ -58,6 +58,11 @@ fn definitions(name: &str) -> (u16, String) {
     }
 }
 
+pub(crate) fn saved_mods() -> Option<trade_api::ModDefinitions> {
+    let (_, json) = definitions("mods");
+    trade_api::ModDefinitions::from_json(&json)
+}
+
 fn respond(path: &str, mode: Mode, art: bool) -> (u16, String) {
     if let Some(name) = path.strip_prefix("/api/trade2/data/") {
         return match name {

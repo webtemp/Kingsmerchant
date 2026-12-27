@@ -126,7 +126,7 @@ fn cards(app: &mut QuickModeApp, ui: &mut Ui) {
         }
     }
     if let Some(look) = picked {
-        app.pick_look(look);
+        app.pick_look(look, ui.ctx());
     }
 }
 

@@ -6,8 +6,10 @@ use egui_phosphor::fill as ph;
 use trade_api::{is_elemental_resistance, MiscState, ResistanceMode};
 
 use super::Screens;
+use crate::craft::RowCraft;
 use crate::model::{MinFilter, StatFilterRow, View};
 
+use super::craft::{CRAFT_W, IMAGINED};
 use super::item_card::{self, rank_color, source_color};
 use super::kit::{
     button_at, caps, dim, dropdown, elided, entry, fitted_lines, icon_button, plain, put_galley,
@@ -60,6 +62,7 @@ const MISC_CHOICES: [(MiscState, &str); 3] = [
 const ROW_H: f32 = 28.0;
 const FIELD_W: f32 = 52.0;
 const TEXT_X: f32 = 60.0;
+const TAG_X: f32 = 42.0;
 const FIELD_H: f32 = 24.0;
 const TICK: f32 = 15.0;
 const MODS_MAX_H: f32 = 12.0 * ROW_H;
@@ -142,14 +145,37 @@ impl Screens<'_> {
         }
         let scrolls = self.app.filters.len() as f32 * ROW_H > MODS_MAX_H;
         let origins = self.origins(ui.ctx());
-        let filters = &mut self.app.filters;
+        let gutter = if self.app.craft.ready() { CRAFT_W } else { 0.0 };
+        let (mut act, mut anchor) = (None, None);
+        let unseen = self.app.craft.take_unseen();
+        let mut filters = std::mem::take(&mut self.app.filters);
         let mut list = |ui: &mut Ui| {
             if scrolls {
                 ui.set_max_width(ui.available_width() - 12.0);
             }
+            let mut added = Rect::NOTHING;
             for (i, f) in filters.iter_mut().enumerate() {
                 let origin = origins.get(&f.id).cloned().unwrap_or_else(|| untraced(f));
-                changed |= stat_row(ui, i, f, &origin);
+                let craft = self.app.row_craft(f);
+                let imagined = craft.imagined();
+                let (r, edited) = stat_row(ui, i, f, &origin, gutter, !imagined.is_empty());
+                changed |= edited;
+                if unseen.is_some_and(|at| imagined.contains(&at)) {
+                    added = added.union(r);
+                }
+                let id = Id::new(("stat", i));
+                if let RowCraft::Imagined(at) = craft {
+                    let tag = pos2(r.left() + TAG_X, r.center().y);
+                    let tag = Rect::from_center_size(tag, vec2(27.0, 20.0));
+                    act = act.take().or(self.tier_button(ui, tag, id, at));
+                }
+                act = act.take().or(self.craft_button(ui, r, id, &craft));
+                if self.picks_for(&craft) {
+                    anchor = Some(r);
+                }
+            }
+            if scrolls && added.is_positive() {
+                ui.scroll_to_rect(added.expand(4.0), None);
             }
         };
         if scrolls {
@@ -161,12 +187,14 @@ impl Screens<'_> {
         } else {
             list(ui);
         }
+        self.app.filters = filters;
 
         for (i, line) in self.app.unfilterable_mods.iter().enumerate() {
             let (r, resp) = row(ui, ROW_H - 3.0);
             let p = ui.painter();
+            let craft = self.app.line_craft(line);
             let line = without_roll_ranges(line);
-            let g = elided(p, &line, caps(14.5), SOOT, r.width() - 160.0);
+            let g = elided(p, &line, caps(14.5), SOOT, r.width() - 160.0 - gutter);
             put_galley(
                 p,
                 pos2(r.left() + TEXT_X, r.center().y),
@@ -176,7 +204,7 @@ impl Screens<'_> {
             if i == 0 {
                 write(
                     p,
-                    pos2(r.right() - 8.0, r.center().y),
+                    pos2(r.right() - 8.0 - gutter, r.center().y),
                     Align2::RIGHT_CENTER,
                     "not searchable",
                     plain(13.0),
@@ -189,7 +217,13 @@ impl Screens<'_> {
                     "{line}\nThe trade site has no filter for this, so it can't narrow the search."
                 ),
             );
+            let id = Id::new(("plain", i));
+            act = act.or(self.craft_button(ui, r, id, &craft));
+            if self.picks_for(&craft) {
+                anchor = Some(r);
+            }
         }
+        let anchor = self.add_row(ui).or(anchor);
 
         if self
             .app
@@ -221,7 +255,18 @@ impl Screens<'_> {
                 changed = true;
             }
         }
+        if let Some(anchor) = anchor {
+            act = act.or(self.picker(ui, anchor));
+        }
+        if let Some(act) = act {
+            self.craft_act(act, ui.ctx());
+        }
         changed
+    }
+
+    pub(super) fn picks_for(&self, craft: &RowCraft) -> bool {
+        let open = self.app.craft.picker();
+        *craft != RowCraft::None && open.is_some_and(|open| open.row == *craft)
     }
 
     fn properties_tab(&mut self, ui: &mut Ui) -> bool {
@@ -388,10 +433,21 @@ fn row(ui: &mut Ui, h: f32) -> (Rect, egui::Response) {
     (r, resp)
 }
 
-fn stat_row(ui: &mut Ui, index: usize, f: &mut StatFilterRow, origin: &ModOrigin) -> bool {
-    let color = source_color(origin.source);
+fn stat_row(
+    ui: &mut Ui,
+    index: usize,
+    f: &mut StatFilterRow,
+    origin: &ModOrigin,
+    gutter: f32,
+    imagined: bool,
+) -> (Rect, bool) {
+    let color = if imagined {
+        IMAGINED
+    } else {
+        source_color(origin.source)
+    };
     let color = if f.enabled { color } else { dim(color, 0.5) };
-    let room = ui.available_width() - TEXT_X - 2.0 * FIELD_W - 16.0;
+    let room = ui.available_width() - TEXT_X - 2.0 * FIELD_W - 16.0 - gutter;
     let text = fitted_lines(ui.painter(), &origin.line, 15.5, color, room);
     let (r, resp) = row(
         ui,
@@ -409,16 +465,20 @@ fn stat_row(ui: &mut Ui, index: usize, f: &mut StatFilterRow, origin: &ModOrigin
     let faded = |c: Color32| if on { c } else { dim(c, 0.5) };
 
     let p = ui.painter();
+    if imagined {
+        p.rect_filled(r.with_max_x(r.left() + 3.0), 0.0, IMAGINED);
+    }
     let tag = origin.rank.as_deref().unwrap_or_default();
     let tag = match f.is_implicit {
         true => "Imp",
+        false if imagined => "",
         false if f.id.starts_with("skill.") => "Gem",
         false => tag,
     };
     let tag_color = if f.is_implicit { TAN } else { rank_color(tag) };
     write(
         p,
-        pos2(r.left() + 42.0, mid),
+        pos2(r.left() + TAG_X, mid),
         Align2::CENTER_CENTER,
         tag,
         caps(13.0),
@@ -428,11 +488,13 @@ fn stat_row(ui: &mut Ui, index: usize, f: &mut StatFilterRow, origin: &ModOrigin
     let cut = text.elided;
     put_galley(p, pos2(left, mid), Align2::LEFT_CENTER, text);
 
-    let fields_left = r.right() - 2.0 * FIELD_W - 8.0;
+    let left_of_gutter = r.with_max_x(r.right() - gutter);
+    let fields_left = left_of_gutter.right() - 2.0 * FIELD_W - 8.0;
+    let tagged = if imagined { 0.0 } else { 30.0 };
     let over_text = ui
         .ctx()
         .pointer_hover_pos()
-        .is_some_and(|m| m.x > left - 30.0 && m.x < fields_left);
+        .is_some_and(|m| m.x > left - tagged && m.x < fields_left);
     if over_text {
         let detail = match (&origin.detail, cut) {
             (d, _) if !d.is_empty() => d.clone(),
@@ -441,8 +503,9 @@ fn stat_row(ui: &mut Ui, index: usize, f: &mut StatFilterRow, origin: &ModOrigin
         };
         tip(&resp, &detail);
     }
-    changed |= fields(ui, r, id, on, &mut f.min, Some(&mut f.max));
-    changed
+    let (min, max) = (&mut f.min, &mut f.max);
+    changed |= fields(ui, left_of_gutter, id, on, min, Some(max));
+    (r, changed)
 }
 
 fn fields(

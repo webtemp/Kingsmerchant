@@ -10,10 +10,11 @@ use trade_api::{
     DetailedFilters, EquipmentSelection, LocalContext, MappedStat, MiscSelection, StatDefinitions,
 };
 
+use crate::answers::Answers;
 use crate::model::{
-    build_equipment_rows, capitalised, fmt_amount, item_hash, open_affix_slots, parse_status,
-    scaled_min, waystone_tier, EquipmentRow, ExchangePhase, MinFilter, ModOrigin, Msg, Phase,
-    PriceFilterState, PriceMode, ScoutPhase, SessionCheck, StatFilterRow,
+    capitalised, fmt_amount, item_hash, open_affix_slots, parse_status, scaled_min, waystone_tier,
+    EquipmentRow, ExchangePhase, MinFilter, ModOrigin, Msg, Phase, PriceFilterState, PriceMode,
+    ScoutPhase, SessionCheck, StatFilterRow,
 };
 use crate::{looks, CopyStatus, QuickModeApp, SAMPLE};
 
@@ -83,6 +84,8 @@ impl QuickModeApp {
         self.icon_url = None;
         self.copy_status = None;
         self.looks.next_item();
+        self.craft.next_item();
+        self.answers = Answers::default();
         self.phase = Phase::Idle;
         self.scout_phase = ScoutPhase::Idle;
         let item = match parser::parse_item(&self.item_text) {
@@ -144,10 +147,9 @@ impl QuickModeApp {
     fn price_as_item(&mut self, ctx: &egui::Context, item: Item) {
         self.mode = PriceMode::Item;
 
-        let exceptional = self.is_exceptional_base(&item);
-        self.filters = self.build_filter_rows(&item);
-        self.unfilterable_mods = self.client.stats().unmapped_explicit_lines(&item);
-        self.equipment = build_equipment_rows(&item, self.config.filter_min_percent, exceptional);
+        self.item = Some(item.clone());
+        self.set_up_bench();
+        self.seed_rows();
         // Quality: on when above the normal 20% cap (bonus quality).
         let quality = item.quality.unwrap_or(0).min(MAX_QUALITY as i32);
         self.quality_filter = MinFilter::new(quality > 20, (quality > 0).then_some(quality as u32));
@@ -176,7 +178,6 @@ impl QuickModeApp {
                 trade_api::MiscState::Any
             };
         }
-        self.item = Some(item.clone());
         // poeprices ML estimate is rares-only and filter-independent: fetch once per check.
         self.spawn_estimate_if_rare(ctx);
         self.spawn_query(ctx, item);
@@ -200,6 +201,11 @@ impl QuickModeApp {
     fn supersede_search(&mut self) {
         self.query_gen = self.query_gen.wrapping_add(1);
         self.pages.reset();
+    }
+
+    pub(crate) fn drop_running_search(&mut self) {
+        self.supersede_search();
+        self.item_task.abort();
     }
 
     fn reset_exchange(&mut self) {
@@ -308,6 +314,7 @@ impl QuickModeApp {
         self.last_session_check = Some(Instant::now());
         self.check_covers_results =
             matches!(self.phase, Phase::Loading) && self.search_session_gen == self.session_gen;
+        self.answers.expect_no_verdict();
         let client = Arc::clone(&self.client);
         let tx = self.tx.clone();
         let ctx = ctx.clone();
@@ -424,17 +431,15 @@ impl QuickModeApp {
         if self.mode != PriceMode::Item {
             return;
         }
-        let Some(item) = self.item.clone() else {
+        if self.item.is_none() {
             return;
-        };
-        let exceptional = self.is_exceptional_base(&item);
-        self.filters = self.build_filter_rows(&item);
-        self.equipment = build_equipment_rows(&item, self.config.filter_min_percent, exceptional);
+        }
+        self.seed_rows();
         self.rerun_query(ctx);
     }
 
     /// Whether the item's base carries a tier prefix (Exceptional/Advanced/…) the trade `type` omits.
-    fn is_exceptional_base(&self, item: &Item) -> bool {
+    pub(crate) fn is_exceptional_base(&self, item: &Item) -> bool {
         item.base_type.as_deref().is_some_and(|raw| {
             self.client
                 .items()
@@ -445,10 +450,14 @@ impl QuickModeApp {
 
     /// Snapshot the current panel state into the trade-api filter struct.
     pub(crate) fn detailed_filters(&self) -> DetailedFilters {
+        self.detailed_with(&self.filters, &self.equipment)
+    }
+
+    fn detailed_with(&self, rows: &[StatFilterRow], equipment: &[EquipmentRow]) -> DetailedFilters {
         DetailedFilters {
             status: parse_status(&self.config.trade_status),
-            stats: self.filters.iter().map(StatFilterRow::selection).collect(),
-            equipment: self.equipment.iter().map(EquipmentRow::selection).collect(),
+            stats: rows.iter().map(StatFilterRow::selection).collect(),
+            equipment: equipment.iter().map(EquipmentRow::selection).collect(),
             misc: self
                 .misc
                 .iter()
@@ -527,8 +536,16 @@ impl QuickModeApp {
     }
 
     /// The filters that narrow the search, without those that are off or empty.
-    fn applied_filters(&self) -> DetailedFilters {
-        let mut filters = self.detailed_filters();
+    pub(crate) fn applied_filters(&self) -> DetailedFilters {
+        self.applied_with(&self.filters, &self.equipment)
+    }
+
+    pub(crate) fn applied_with(
+        &self,
+        rows: &[StatFilterRow],
+        equipment: &[EquipmentRow],
+    ) -> DetailedFilters {
+        let mut filters = self.detailed_with(rows, equipment);
         filters.stats.retain(|s| s.enabled);
         let bounded = |e: &EquipmentSelection| e.min.is_some() || e.max.is_some();
         filters.equipment.retain(|e| e.enabled && bounded(e));
@@ -546,6 +563,7 @@ impl QuickModeApp {
             "search"
         );
         self.searched = self.applied_filters();
+        self.answers.asking(self.current_search());
         self.remember_filter_texts();
         self.phase = Phase::Loading;
         self.results_anonymous = self.session_anonymity();
@@ -572,7 +590,11 @@ impl QuickModeApp {
     }
 
     /// Enumerate the item's mapped stats into toggleable filter rows, deduped by stat id.
-    fn build_filter_rows(&self, item: &Item) -> Vec<StatFilterRow> {
+    pub(crate) fn build_filter_rows(
+        &self,
+        item: &Item,
+        imagined: impl Fn(usize) -> bool,
+    ) -> Vec<StatFilterRow> {
         let mut rows = Vec::new();
         let mut seen = HashSet::new();
         let local = LocalContext::for_item(item);
@@ -594,17 +616,32 @@ impl QuickModeApp {
                 .config
                 .filter_off_by_default(&mapped.template, is_implicit);
             let pct = self.config.filter_min_percent;
-            let mods = (0..by_mod.len())
+            let mods: Vec<usize> = (0..by_mod.len())
                 .filter(|i| by_mod[*i].iter().any(|m| same_stat(m, &mapped)))
                 .collect();
+            let (added, own): (Vec<usize>, Vec<usize>) = mods.iter().partition(|i| imagined(**i));
+            let added_stats = added.iter().flat_map(|i| &by_mod[*i]);
+            let sum: f64 = added_stats
+                .filter(|m| same_stat(m, &mapped))
+                .filter_map(MappedStat::filter_value)
+                .sum();
+            let least = rolled.map(|v| {
+                let rolled = if own.is_empty() { 0.0 } else { v - sum };
+                sum + scaled_min(rolled, pct)
+            });
+            let any_imagined = !added.is_empty();
+            // A stronger reduction is a lower number.
+            let (min, max) = match least {
+                Some(v) if v < 0.0 && any_imagined => (String::new(), fmt_amount(v)),
+                Some(v) => (fmt_amount(v), String::new()),
+                None => (String::new(), String::new()),
+            };
             rows.push(StatFilterRow {
                 id: mapped.id,
                 label: mapped.template,
-                enabled: !off,
-                min: rolled
-                    .map(|v| fmt_amount(scaled_min(v, pct)))
-                    .unwrap_or_default(),
-                max: String::new(),
+                enabled: !off || any_imagined,
+                min,
+                max,
                 is_implicit,
                 origin,
                 values: mapped.values,
@@ -706,7 +743,7 @@ impl QuickModeApp {
     }
 }
 
-fn affix_key(id: &str) -> (bool, &str) {
+pub(crate) fn affix_key(id: &str) -> (bool, &str) {
     match id.split_once('.') {
         Some(("explicit" | "crafted" | "fractured" | "desecrated", stat)) => (true, stat),
         _ => (false, id),

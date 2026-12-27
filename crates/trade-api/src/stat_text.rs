@@ -77,7 +77,7 @@ fn swap_increased_reduced(n: &Normalized) -> Option<Normalized> {
 }
 
 /// Strip a trailing `— Unscalable Value` annotation (any dash) POE2 adds.
-fn strip_value_annotation(stat: &str) -> &str {
+pub(crate) fn strip_value_annotation(stat: &str) -> &str {
     for dash in ['—', '–', '-'] {
         if let Some(idx) = stat.rfind(dash) {
             if stat[idx + dash.len_utf8()..]

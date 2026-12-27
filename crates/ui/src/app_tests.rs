@@ -7,6 +7,8 @@ use trade_api::{CurrencyDefinitions, ItemDefinitions, StatDefinitions};
 
 use super::*;
 
+mod craft;
+
 const SID: &str = "0123456789abcdef0123456789abcdef";
 const RING: &str = include_str!("../../parser/tests/items/rare_ring.txt");
 const HELMET: &str = include_str!("../../parser/tests/items/rare_helmet_open_prefixes.txt");
@@ -123,6 +125,10 @@ impl Site {
     }
 
     fn with_fetch_headers(headers: &'static str) -> Self {
+        Self::with(headers, StatDefinitions::default())
+    }
+
+    fn with(headers: &'static str, stats: StatDefinitions) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let asked = Arc::new(Mutex::new(Vec::new()));
@@ -152,7 +158,7 @@ impl Site {
         let client = Arc::new(TradeClient::new(
             transport,
             client_config,
-            StatDefinitions::default(),
+            stats,
             ItemDefinitions::default(),
             CurrencyDefinitions::from_json(VAAL).unwrap(),
         ));

@@ -2,6 +2,8 @@
 
 pub mod config;
 
+mod answers;
+mod craft;
 mod looks;
 mod model;
 mod pages;
@@ -132,6 +134,8 @@ pub struct QuickModeApp {
     rarity_filter: String,
     misc: Vec<MiscToggle>,
     looks: looks::States,
+    craft: craft::Craft,
+    answers: answers::Answers,
     /// The settings surface is showing the look picker.
     picking_look: bool,
     resistance_mode: trade_api::ResistanceMode,
@@ -253,6 +257,8 @@ impl QuickModeApp {
                 })
                 .collect(),
             looks: looks::States::default(),
+            craft: craft::Craft::default(),
+            answers: answers::Answers::default(),
             picking_look: false,
             resistance_mode: trade_api::ResistanceMode::default(),
             filter_dirty: false,
@@ -572,6 +578,20 @@ impl QuickModeApp {
         Ok(())
     }
 
+    fn load_mods(&self) -> anyhow::Result<()> {
+        let transport = ReqwestTransport::new(USER_AGENT)?;
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            let dir = Config::definitions_cache_dir();
+            let site = trade_api::icons::DEFAULT_BASE_URL;
+            let offer = |mods| drop(tx.send((0, Msg::Mods(mods))));
+            if let Err(e) = trade_api::mods::load_mods(&transport, site, &dir, offer).await {
+                tracing::warn!(error = %e, "could not load the modifiers");
+            }
+        });
+        Ok(())
+    }
+
     /// Push the current Cloudflare-bypass config into the shared transport state
     /// so a Settings change (toggle / cf_clearance) takes effect immediately.
     pub(crate) fn push_impersonate_settings(&self) {
@@ -610,6 +630,7 @@ impl QuickModeApp {
                     // Always re-show the popup; only the API call is de-duped.
                     self.pop_requested = true;
                     self.looks.popped();
+                    self.craft.close_picker();
                     let hash = item_hash(&text);
                     if self.last_query_hash == Some(hash) {
                         // Same item → keep cached results; refresh only if stale (TTL 0 = always stale).
@@ -639,7 +660,10 @@ impl QuickModeApp {
                     );
                 }
                 Hotkey::Close => {
-                    self.close_requested = true;
+                    // Alt+Tab leaves the popup for good.
+                    if self.alt_held || !self.craft.takes_close() {
+                        self.close_requested = true;
+                    }
                 }
                 Hotkey::Mods { ctrl, alt } => {
                     self.ctrl_held = ctrl;
@@ -675,24 +699,16 @@ impl QuickModeApp {
                     if result.is_ok() {
                         self.check_session_behind_results(ctx);
                     }
-                    self.phase = match *result {
+                    match *result {
                         Ok(pc) => {
-                            let first = pc.listings.first();
-                            self.offer_icon(ctx, first.and_then(trade_api::ResultEntry::icon));
-                            let keep: Vec<&str> = pc
-                                .listings
-                                .iter()
-                                .filter_map(|e| e.item.get("icon").and_then(|v| v.as_str()))
-                                .chain(self.icon_url.as_deref())
-                                .collect();
-                            looks::retain_icons(ctx, &keep);
-                            Phase::Done(pc)
+                            self.remember_answer(&pc);
+                            self.show_found(pc, ctx);
                         }
                         Err(e) => {
                             looks::retain_icons(ctx, &[]);
-                            Phase::Failed(e)
+                            self.phase = Phase::Failed(e);
                         }
-                    };
+                    }
                     self.refresh_rates(ctx);
                 }
                 Msg::Page(page, result) => {
@@ -761,6 +777,7 @@ impl QuickModeApp {
                     let url = self.item.as_ref().and_then(|item| self.named_icon(item));
                     self.offer_icon(ctx, url);
                 }
+                Msg::Mods(mods) => self.offer_mods(mods),
                 Msg::Teleport(result) => {
                     // The popup was already hidden on click. Surface a failure by
                     // re-opening it with the error; a success stays hidden.
@@ -783,10 +800,12 @@ impl QuickModeApp {
                             SessionCheck::Unknown
                         }
                     };
-                    if self.check_covers_results
-                        && !matches!(self.session_status, SessionCheck::Unknown)
-                    {
-                        self.results_anonymous = self.session_anonymity();
+                    if !matches!(self.session_status, SessionCheck::Unknown) {
+                        let anonymous = self.session_anonymity();
+                        self.answers.session_judged(anonymous);
+                        if self.check_covers_results {
+                            self.results_anonymous = anonymous;
+                        }
                     }
                 }
                 Msg::ClipboardRead(read) => self.apply_clipboard_read(gen, read, ctx),
@@ -796,6 +815,19 @@ impl QuickModeApp {
 
         self.tick_rate_limit(ctx);
         self.update_tray();
+    }
+
+    pub(crate) fn show_found(&mut self, pc: trade_api::PriceCheck, ctx: &egui::Context) {
+        let first = pc.listings.first();
+        self.offer_icon(ctx, first.and_then(trade_api::ResultEntry::icon));
+        let keep: Vec<&str> = pc
+            .listings
+            .iter()
+            .filter_map(|e| e.item.get("icon").and_then(|v| v.as_str()))
+            .chain(self.icon_url.as_deref())
+            .collect();
+        looks::retain_icons(ctx, &keep);
+        self.phase = Phase::Done(pc);
     }
 
     /// Push the current app state to the tray tooltip (idempotent).
@@ -843,7 +875,7 @@ impl QuickModeApp {
         let look_changed = new.look != self.config.look;
         self.config = new;
         if look_changed {
-            self.look_changed();
+            self.look_changed(ctx);
         }
         if session_changed {
             self.session_edited(ctx);
@@ -1056,6 +1088,7 @@ pub fn build_app(
     );
     app.config_file = config_file;
     app.load_icons()?;
+    app.load_mods()?;
     Ok(app)
 }
 
