@@ -7,7 +7,7 @@ _gh=webtemp
 _reponame=Kingsmerchant
 
 pkgname=kingsmerchant
-pkgver=0.12.1
+pkgver=0.13.0
 pkgrel=1
 pkgdesc="Native POE2 price-check overlay for KDE Plasma 6 Wayland"
 arch=('x86_64')
@@ -52,7 +52,7 @@ install="${pkgname}.install"
 # GitHub generates the tag tarball on demand; it extracts to ${_reponame}-${pkgver}/.
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
 # Replace with the real digest after tagging:  updpkgsums
-sha256sums=('f7ee28511389c8f2be0a28957a09ea26d53114e97537185068db55157d86c2e3')
+sha256sums=('SKIP')
 
 prepare() {
     cd "${_reponame}-${pkgver}"
