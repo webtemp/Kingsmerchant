@@ -2,8 +2,8 @@
 #
 # Convenience builder for kingsmerchant.
 #
-#   ./build arch     Build the Arch/pacman package (from the current release tag)
-#                    and install it via makepkg. Works on any Arch-based distro
+#   ./build arch     Build the Arch/pacman package (from this checkout) and
+#                    install it via makepkg. Works on any Arch-based distro
 #                    (Arch, Manjaro, EndeavourOS, CachyOS, Garuda, …).
 #
 # More targets can be added later. Run with no arguments for usage.
@@ -18,8 +18,8 @@ usage: ./build <target>
 
 targets:
   arch    Build and install the Arch (pacman) package via makepkg.
-          Builds the version pinned in packaging/arch/PKGBUILD (the latest
-          release tag), pulls any missing deps, and installs it.
+          Builds the commit you have checked out, pulls any missing deps,
+          and installs it.
 
 Afterwards: kingsmerchant appears in your app launcher (KDE Plasma 6 Wayland).
 EOF
@@ -37,7 +37,14 @@ arch)
         exit 1
     fi
     echo "==> Building the Arch package (the first build compiles BoringSSL — give it a minute)…"
-    (cd "$here/packaging/arch" && makepkg -si)
+    (
+        cd "$here/packaging/arch"
+        source ./PKGBUILD
+        # makepkg uses this archive instead of downloading the release tag.
+        git -C "$here" archive --prefix="$_reponame-$pkgver/" \
+            -o "$PWD/$pkgname-$pkgver.tar.gz" HEAD
+        makepkg -sifC --skipchecksums
+    )
     cat <<'EOF'
 
 ==> Done. kingsmerchant is installed and in your app launcher.
