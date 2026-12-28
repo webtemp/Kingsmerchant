@@ -105,6 +105,7 @@ fn merge_same_stat(stats: impl Iterator<Item = MappedStat>) -> Vec<MappedStat> {
 pub struct StatDefinitions {
     by_type_text: HashMap<(String, String), String>,
     by_text: HashMap<String, String>,
+    ids: HashSet<String>,
     wordings: Wordings,
 }
 
@@ -134,6 +135,7 @@ impl StatDefinitions {
         // Pass 1: index each stat by its exact (canonical) text. First wins.
         for group in &doc.result {
             for stat in &group.entries {
+                defs.ids.insert(stat.id.clone());
                 let key = canonical_ggg(&stat.text);
                 defs.wordings.add(&stat.id, &stat.stat_type, &stat.text);
                 if stat.text.contains("-#") {
@@ -190,6 +192,10 @@ impl StatDefinitions {
 
     pub fn len(&self) -> usize {
         self.by_type_text.len()
+    }
+
+    pub fn lists(&self, id: &str) -> bool {
+        self.ids.contains(id)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -430,13 +436,25 @@ pub fn unrevealed_affix_counts(item: &Item) -> (usize, usize) {
     (prefixes, suffixes)
 }
 
-/// The GGG stat-id prefixes to try for a parsed affix, most-specific first.
+fn source_type(source: ModSource) -> &'static str {
+    match source {
+        ModSource::Fractured => "fractured",
+        ModSource::Crafted => "crafted",
+        ModSource::Desecrated => "desecrated",
+    }
+}
+
+/// The id that finds an explicit stat only on mods of one source.
+pub fn source_only_id(id: &str, source: ModSource) -> Option<String> {
+    let stat = id.strip_prefix("explicit.")?;
+    Some(format!("{}.{stat}", source_type(source)))
+}
+
+/// The GGG stat-id prefixes to try for a parsed affix, the one to search first.
 fn preferred_types(kind: &ModKind, source: Option<&ModSource>) -> Vec<&'static str> {
     match source {
-        Some(ModSource::Fractured) => vec!["fractured", "explicit"],
-        Some(ModSource::Crafted) => vec!["crafted", "explicit"],
-        // `desecrated.*` matches almost nothing on the market; prefer plain explicit.
-        Some(ModSource::Desecrated) => vec!["explicit", "desecrated"],
+        // The site's explicit filter finds these too; their own ids find nothing else.
+        Some(source) => vec!["explicit", source_type(*source)],
         None => match kind {
             ModKind::Implicit => vec!["implicit", "explicit"],
             ModKind::Prefix | ModKind::Suffix | ModKind::Unique | ModKind::Other(_) => {

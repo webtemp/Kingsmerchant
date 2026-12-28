@@ -320,7 +320,7 @@ pub(super) fn stat_color(id: &str) -> Color32 {
     }
 }
 
-fn source_text_color(source: Option<ModSource>) -> Color32 {
+pub(super) fn source_text_color(source: Option<ModSource>) -> Color32 {
     match source {
         Some(ModSource::Fractured) => FRACTURED_TEXT,
         Some(ModSource::Crafted) => CRAFTED_TEXT,

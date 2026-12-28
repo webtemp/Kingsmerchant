@@ -4,6 +4,7 @@ use egui_phosphor::regular as ph;
 use trade_api::{is_elemental_resistance, MiscState, ResistanceMode};
 
 use super::Screens;
+use crate::looks::common::narrow::narrow_menu;
 
 use super::item_card::source_color;
 use super::kit::{self, bold, medium, Field};
@@ -188,7 +189,7 @@ impl Screens<'_> {
         }
         for (i, r) in self.app.filters.iter_mut().enumerate() {
             if let Some(blade) = wings.row(ui, Side::Left, row) {
-                let label = r.origin.line.clone();
+                let label = r.worded(&r.origin.line);
                 let source = r.origin.source;
                 let stat = Bound {
                     id: Id::new("stat").with(i),
@@ -208,6 +209,7 @@ impl Screens<'_> {
                     docks: true,
                 };
                 changed |= bound(ui, wings, &blade, stat);
+                changed |= narrow_menu(ui, blade.rect(), r);
             }
             row += 1;
         }

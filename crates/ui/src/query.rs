@@ -4,17 +4,18 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
 
-use parser::{Item, Modifier, Rarity};
+use parser::{Item, ModSource, Modifier, Rarity};
 use tokio::task::AbortHandle;
 use trade_api::{
-    DetailedFilters, EquipmentSelection, LocalContext, MappedStat, MiscSelection, StatDefinitions,
+    source_only_id, DetailedFilters, EquipmentSelection, LocalContext, MappedStat, MiscSelection,
+    StatDefinitions,
 };
 
 use crate::answers::Answers;
 use crate::model::{
     capitalised, fmt_amount, item_hash, open_affix_slots, parse_status, scaled_min, waystone_tier,
-    EquipmentRow, ExchangePhase, MinFilter, ModOrigin, Msg, Phase, PriceFilterState, PriceMode,
-    ScoutPhase, SessionCheck, StatFilterRow,
+    EquipmentRow, ExchangePhase, MinFilter, ModOrigin, Msg, Narrowing, Phase, PriceFilterState,
+    PriceMode, ScoutPhase, SessionCheck, StatFilterRow,
 };
 use crate::{looks, CopyStatus, QuickModeApp, SAMPLE};
 
@@ -637,9 +638,39 @@ impl QuickModeApp {
                 Some(v) => (fmt_amount(v), String::new()),
                 None => (String::new(), String::new()),
             };
+            let part = |source: ModSource| -> Option<f64> {
+                let from = mods
+                    .iter()
+                    .filter(|i| item.modifiers[**i].source == Some(source));
+                let stats = from.flat_map(|i| &by_mod[*i]);
+                let values = stats.filter(|m| same_stat(m, &mapped));
+                values
+                    .filter_map(MappedStat::filter_value)
+                    .reduce(|a, b| a + b)
+            };
+            let narrowings = [
+                ModSource::Fractured,
+                ModSource::Crafted,
+                ModSource::Desecrated,
+            ]
+            .into_iter()
+            .filter(|source| {
+                source_only_id(&mapped.id, *source).is_some_and(|id| self.client.stats().lists(&id))
+            })
+            .map(|source| Narrowing {
+                source,
+                min: match part(source).filter(|_| !min.is_empty()) {
+                    Some(v) => fmt_amount(scaled_min(v, pct)),
+                    None => min.clone(),
+                },
+            })
+            .collect();
             rows.push(StatFilterRow {
                 id: mapped.id,
                 label: mapped.template,
+                narrowings,
+                whole_min: min.clone(),
+                only: None,
                 enabled: !off || any_imagined,
                 min,
                 max,
@@ -675,7 +706,7 @@ impl QuickModeApp {
                 is_implicit: false,
                 origin: ModOrigin::plain(format!("Grants {}", prop.value)),
                 values: mapped.values,
-                mods: Vec::new(),
+                ..Default::default()
             };
             rows.insert(at, row);
             at += 1;
@@ -689,8 +720,7 @@ impl QuickModeApp {
             max: String::new(),
             is_implicit: false,
             origin: ModOrigin::plain(capitalised(label.trim_start_matches("# "))),
-            values: Vec::new(),
-            mods: Vec::new(),
+            ..Default::default()
         };
 
         // Tablet uses remaining: seed the min with the current count, ticked on (exact count).

@@ -621,3 +621,13 @@ fn stats_can_be_omitted_entirely() {
     let req = build_search_query(&item, &stats(), &items(), opts);
     assert_eq!(req.query.stats.len(), 0);
 }
+
+#[test]
+fn a_resistance_wanted_from_one_source_stays_its_own_filter() {
+    let only = FIRE_RES.replace("explicit.", "fractured.");
+    let req = fungible_query(vec![sel(&only, 30.0)]);
+
+    assert_eq!(req.query.stats.len(), 1);
+    assert_eq!(req.query.stats[0].type_, "and");
+    assert_eq!(req.query.stats[0].filters[0].id, only);
+}

@@ -2,9 +2,10 @@ use egui::{pos2, vec2, Align2, Color32, CursorIcon, Rect, Sense, Ui};
 use trade_api::{is_elemental_resistance, MiscState, ResistanceMode};
 
 use super::Screens;
+use crate::looks::common::narrow::narrow_menu;
 use crate::model::MinFilter;
 
-use super::item_card::stat_color;
+use super::item_card::{source_text_color, stat_color};
 use super::kit::{self, body, line, put, strong, Explain, Tone, RADIUS, ROW};
 use super::theme::{active, mix};
 
@@ -121,16 +122,23 @@ impl Screens<'_> {
                 }
                 for f in &mut self.app.filters {
                     let note = if f.is_implicit { "implicit" } else { "" };
-                    let color = stat_color(&f.id);
+                    let color = match f.origin.source {
+                        None => stat_color(&f.id),
+                        source => source_text_color(source),
+                    };
+                    let text = f.worded(&f.label);
+                    let top = ui.cursor().min;
                     changed |= filter_row(
                         ui,
                         &mut f.enabled,
-                        &f.label,
+                        &text,
                         color,
                         note,
                         &mut f.min,
                         &mut f.max,
                     );
+                    let area = Rect::from_min_size(top, vec2(ui.available_width(), ROW));
+                    changed |= narrow_menu(ui, area, f);
                 }
                 for text in &self.app.unfilterable_mods {
                     unsearchable_row(ui, text);

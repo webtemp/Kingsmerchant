@@ -2,8 +2,8 @@
 
 use parser::{Item, ModKind, ModSource, Modifier, Rarity};
 use trade_api::{
-    EquipmentSelection, ExchangeCheck, ListingStatus, MiscState, PriceCheck, PriceEstimate,
-    PriceFilter, ResultEntry, ScoutPrice, SessionStatus, StatSelection,
+    source_only_id, EquipmentSelection, ExchangeCheck, ListingStatus, MiscState, PriceCheck,
+    PriceEstimate, PriceFilter, ResultEntry, ScoutPrice, SessionStatus, StatSelection,
 };
 
 const MAX_AFFIXES_PER_GROUP: usize = 3;
@@ -138,7 +138,15 @@ pub(crate) enum View {
     Text,
 }
 
+/// A source the site can narrow a mod to, with the minimum that fits it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Narrowing {
+    pub(crate) source: ModSource,
+    pub(crate) min: String,
+}
+
 /// One toggleable stat filter in the detailed panel. `min`/`max` are text buffers.
+#[derive(Default)]
 pub(crate) struct StatFilterRow {
     pub(crate) id: String,
     /// Canonical stat template, e.g. `#% to Fire Resistance`.
@@ -151,6 +159,10 @@ pub(crate) struct StatFilterRow {
     pub(crate) values: Vec<f64>,
     // Indices into the item's modifiers.
     pub(crate) mods: Vec<usize>,
+    /// Searched only on mods of this source; `None` finds them all.
+    pub(crate) only: Option<ModSource>,
+    pub(crate) narrowings: Vec<Narrowing>,
+    pub(crate) whole_min: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -274,11 +286,42 @@ pub(crate) fn plain_line(line: &str) -> String {
 impl StatFilterRow {
     pub(crate) fn selection(&self) -> StatSelection {
         StatSelection {
-            id: self.id.clone(),
+            id: self
+                .only
+                .and_then(|source| source_only_id(&self.id, source))
+                .unwrap_or_else(|| self.id.clone()),
             enabled: self.enabled,
             min: parse_num(&self.min),
             max: parse_num(&self.max),
         }
+    }
+
+    pub(crate) fn narrow(&mut self, only: Option<ModSource>) {
+        if self.min == self.fitting_min(self.only) {
+            self.min = self.fitting_min(only).to_string();
+        }
+        self.only = only;
+        self.enabled = true;
+    }
+
+    fn fitting_min(&self, only: Option<ModSource>) -> &str {
+        let narrowed = self.narrowings.iter().find(|n| Some(n.source) == only);
+        narrowed.map_or(&self.whole_min, |n| &n.min)
+    }
+
+    pub(crate) fn worded(&self, text: &str) -> String {
+        match self.only {
+            Some(source) => format!("{text} ({} only)", source_word(source)),
+            None => text.to_string(),
+        }
+    }
+}
+
+pub(crate) fn source_word(source: ModSource) -> &'static str {
+    match source {
+        ModSource::Fractured => "fractured",
+        ModSource::Crafted => "crafted",
+        ModSource::Desecrated => "desecrated",
     }
 }
 

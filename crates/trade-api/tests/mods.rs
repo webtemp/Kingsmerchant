@@ -43,7 +43,7 @@ const MAGIC_BASES: &str = r#"{"result":[{"id":"any","label":"Any","entries":[
     {"type":"Branched Spear"},{"type":"Disintegrating Maul"},{"type":"Volatile Wand"}]}]}"#;
 
 // Mods whose tier the data numbers differently or no longer lets roll on that base.
-const CHANGED: [(&str, &str); 9] = [
+const CHANGED: [(&str, &str); 10] = [
     ("magic_quiver.txt", "Flaming"),
     ("magic_wand.txt", "Professor's"),
     ("rare_belt.txt", "Ulaman's"),
@@ -51,6 +51,7 @@ const CHANGED: [(&str, &str); 9] = [
     ("rare_jewel.txt", "of Annihilating"),
     ("rare_sceptre.txt", "of the Overseer"),
     ("rare_sceptre_crafted.txt", "of the Slavedriver"),
+    ("rare_sword_crafted_desecrated.txt", ""),
     ("rare_sword_granted_skill.txt", "of Blood"),
     ("rare_sword_granted_skill.txt", "of the Essence"),
 ];
@@ -90,7 +91,7 @@ fn tier_numbers_agree_with_the_game() {
     }
     let differ: Vec<_> = differ.iter().map(|(f, n)| (&**f, &**n)).collect();
     assert_eq!(differ, CHANGED);
-    assert_eq!(agreed, 87);
+    assert_eq!(agreed, 92);
 }
 
 #[test]

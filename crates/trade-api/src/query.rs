@@ -301,13 +301,19 @@ pub fn build_detailed_query(
     }
 }
 
+fn one_source_only(id: &str) -> bool {
+    ["fractured.", "crafted.", "desecrated."]
+        .iter()
+        .any(|kind| id.starts_with(kind))
+}
+
 /// Turn the per-stat selections into trade stat groups, applying the resistance mode.
 fn build_stat_groups(selections: &[StatSelection], mode: ResistanceMode) -> Vec<StatGroup> {
     // Sum fungible resistances by element; everything else stays an `and` filter.
     let mut res = [0f64; 3];
     let mut others: Vec<StatFilter> = Vec::new();
     for s in selections {
-        if mode != ResistanceMode::Specific && s.enabled {
+        if mode != ResistanceMode::Specific && s.enabled && !one_source_only(&s.id) {
             if let (Some(el), Some(min)) = (res_element(&s.id), s.min) {
                 res[el as usize] += min;
                 continue;

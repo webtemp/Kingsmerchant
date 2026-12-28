@@ -7,6 +7,7 @@ use parser::ModSource;
 use trade_api::{is_elemental_resistance, MiscState, ResistanceMode};
 
 use super::Screens;
+use crate::looks::common::narrow::{narrow_menu, with_hint};
 use crate::model::{fmt_amount, EquipmentRow, MinFilter, StatFilterRow};
 
 use super::figures::bound_of;
@@ -367,12 +368,14 @@ fn stat_cell(ui: &mut Ui, rect: Rect, i: usize, row: &mut StatFilterRow, rolled:
     } else {
         format!("{}\n{}", rolled.text, rolled.origin)
     };
-    bound(
+    let about = with_hint(row, &about);
+    let text = row.worded(&rolled.text);
+    let changed = bound(
         ui,
         rect,
         Bound {
             id: Id::new(("stat", i)),
-            text: &rolled.text,
+            text: &text,
             aside: if row.is_implicit { "implicit" } else { "" },
             ink: color,
             enabled: &mut row.enabled,
@@ -382,7 +385,8 @@ fn stat_cell(ui: &mut Ui, rect: Rect, i: usize, row: &mut StatFilterRow, rolled:
             roll: rolled.roll,
             about,
         },
-    )
+    );
+    narrow_menu(ui, rect, row) || changed
 }
 
 fn gear_cell(ui: &mut Ui, rect: Rect, i: usize, row: &mut EquipmentRow, roll: Option<f64>) -> bool {

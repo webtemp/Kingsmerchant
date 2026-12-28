@@ -1,0 +1,176 @@
+---
+source: crates/parser/tests/snapshots.rs
+expression: item
+input_file: crates/parser/tests/items/rare_sword_crafted_desecrated.txt
+---
+Item {
+    item_class: "Two Hand Swords",
+    rarity: Rare,
+    name: Some(
+        "Tempest Needle",
+    ),
+    base_type: Some(
+        "Greatsword",
+    ),
+    item_level: Some(
+        81,
+    ),
+    quality: Some(
+        20,
+    ),
+    requirements: Requirements {
+        level: Some(
+            73,
+        ),
+        strength: Some(
+            178,
+        ),
+        dexterity: Some(
+            62,
+        ),
+        intelligence: None,
+    },
+    sockets: Some(
+        "S S",
+    ),
+    stack_size: None,
+    properties: [
+        Property {
+            name: "Physical Damage",
+            value: "442-955 (augmented)",
+        },
+        Property {
+            name: "Critical Hit Chance",
+            value: "7.50%",
+        },
+        Property {
+            name: "Attacks per Second",
+            value: "1.00",
+        },
+    ],
+    rune_mods: [],
+    modifiers: [
+        Modifier {
+            kind: Implicit,
+            source: None,
+            name: None,
+            tier: None,
+            tags: [
+                "Attack",
+            ],
+            stats: [
+                "25% increased Melee Strike Range with this weapon",
+            ],
+        },
+        Modifier {
+            kind: Prefix,
+            source: None,
+            name: Some(
+                "Tyrannical",
+            ),
+            tier: Some(
+                2,
+            ),
+            tags: [
+                "Damage",
+                "Physical",
+                "Attack",
+            ],
+            stats: [
+                "167(155-169)% increased Physical Damage",
+            ],
+        },
+        Modifier {
+            kind: Prefix,
+            source: Some(
+                Desecrated,
+            ),
+            name: Some(
+                "Conqueror's",
+            ),
+            tier: Some(
+                3,
+            ),
+            tags: [
+                "Damage",
+                "Physical",
+                "Attack",
+            ],
+            stats: [
+                "59(55-64)% increased Physical Damage",
+                "+128(124-149) to Accuracy Rating",
+            ],
+        },
+        Modifier {
+            kind: Prefix,
+            source: Some(
+                Crafted,
+            ),
+            name: Some(
+                "Razor-sharp",
+            ),
+            tier: Some(
+                3,
+            ),
+            tags: [
+                "Damage",
+                "Physical",
+                "Attack",
+            ],
+            stats: [
+                "Adds 32(21-32) to 54(36-54) Physical Damage",
+            ],
+        },
+        Modifier {
+            kind: Suffix,
+            source: None,
+            name: None,
+            tier: Some(
+                1,
+            ),
+            tags: [],
+            stats: [
+                "Bloodmarked by Komaki — Unscalable Value",
+            ],
+        },
+        Modifier {
+            kind: Suffix,
+            source: None,
+            name: Some(
+                "of the Proficient",
+            ),
+            tier: Some(
+                1,
+            ),
+            tags: [],
+            stats: [
+                "35% reduced Attribute Requirements",
+            ],
+        },
+        Modifier {
+            kind: Suffix,
+            source: None,
+            name: Some(
+                "of War",
+            ),
+            tier: Some(
+                1,
+            ),
+            tags: [
+                "Attack",
+            ],
+            stats: [
+                "+5 to Level of all Melee Skills",
+            ],
+        },
+    ],
+    flavour_text: [],
+    description: [],
+    notes: [],
+    corrupted: false,
+    mirrored: false,
+    unidentified: false,
+    fractured: false,
+    flags: [],
+    basic_format: false,
+}

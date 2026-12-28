@@ -115,6 +115,7 @@ struct Fields {
     enabled: bool,
     min: String,
     max: String,
+    only: Option<ModSource>,
 }
 
 impl Fields {
@@ -123,6 +124,7 @@ impl Fields {
             enabled: row.enabled,
             min: row.min.clone(),
             max: row.max.clone(),
+            only: row.only,
         }
     }
 
@@ -130,6 +132,7 @@ impl Fields {
         row.enabled = self.enabled;
         row.min = self.min;
         row.max = self.max;
+        row.only = self.only;
     }
 
     fn of_property(row: &EquipmentRow) -> Self {
@@ -137,6 +140,7 @@ impl Fields {
             enabled: row.enabled,
             min: row.min.clone(),
             max: row.max.clone(),
+            only: None,
         }
     }
 
@@ -169,6 +173,7 @@ impl Known {
             enabled: imagined || self.now.enabled,
             min,
             max,
+            only: self.now.only,
         }
     }
 }
@@ -680,6 +685,7 @@ impl QuickModeApp {
                 enabled: true,
                 min: fmt_amount(scaled_min(value, percent)),
                 max: String::new(),
+                only: None,
             }),
         };
         let seeds: Vec<_> = self.equipment.iter().map(seed).collect();

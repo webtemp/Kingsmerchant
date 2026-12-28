@@ -7,6 +7,7 @@ use parser::Item;
 use trade_api::{is_elemental_resistance, MiscState, ResistanceMode};
 
 use super::Screens;
+use crate::looks::common::narrow::{narrow_menu, with_hint};
 use crate::model::{fmt_amount, MinFilter, StatFilterRow};
 
 use super::item_card::{mod_header, source_text_color, stat_text};
@@ -65,6 +66,7 @@ impl Screens<'_> {
         let item = self.app.item.as_ref();
         for (i, row) in self.app.filters.iter_mut().enumerate() {
             let looks = ModLook::of(row, item);
+            let top = ui.cursor().min;
             changed |= range_row(
                 ui,
                 RangeRow {
@@ -79,6 +81,8 @@ impl Screens<'_> {
                     max: Some(&mut row.max),
                 },
             );
+            let end = pos2(ui.max_rect().right(), ui.min_rect().bottom());
+            changed |= narrow_menu(ui, Rect::from_min_max(top, end), row);
         }
         for text in &self.app.unfilterable_mods {
             read_only_row(ui, text);
@@ -315,10 +319,10 @@ impl ModLook {
             .collect::<Vec<_>>()
             .join("\n\n");
         ModLook {
-            text: stat_text(&row.label, &row.values),
+            text: row.worded(&stat_text(&row.label, &row.values)),
             color: source_text_color(source),
             note,
-            help,
+            help: with_hint(row, &help),
         }
     }
 }

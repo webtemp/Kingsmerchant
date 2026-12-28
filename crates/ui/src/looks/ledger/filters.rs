@@ -5,6 +5,7 @@ use parser::ModSource;
 use trade_api::{is_elemental_resistance, MiscState, ResistanceMode};
 
 use super::Screens;
+use crate::looks::common::narrow::{narrow_menu, with_hint};
 use crate::model::MinFilter;
 
 use super::amount::{row_at, ruled};
@@ -205,13 +206,15 @@ impl Screens<'_> {
         let rows = self.app.filters.iter_mut().zip(&printed.origins);
         for (i, ((f, origin), seed)) in rows.zip(&printed.mods).enumerate() {
             let tag = mod_tag(origin.tier, f.is_implicit);
-            let row = row_at(r, y, row_height(ui, &origin.line, label_width(&tag)));
+            let text = f.worded(&origin.line);
+            let hint = with_hint(f, &origin.detail);
+            let row = row_at(r, y, row_height(ui, &text, label_width(&tag)));
             let line = Line {
-                text: &origin.line,
+                text: &text,
                 color: t.mods,
                 source: origin.source,
                 tag,
-                hint: &origin.detail,
+                hint: &hint,
             };
             let mut bounds = Bounds {
                 on: &mut f.enabled,
@@ -220,6 +223,7 @@ impl Screens<'_> {
                 seed,
             };
             changed |= bound_row(ui, row, Id::new(("mod", i)), &line, &mut bounds);
+            changed |= narrow_menu(ui, row, f);
             y = row.bottom();
         }
         if !self.app.equipment.is_empty() {

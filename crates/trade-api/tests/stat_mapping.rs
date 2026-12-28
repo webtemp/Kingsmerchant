@@ -151,18 +151,24 @@ fn plural_count_mod_falls_back_to_singular_presence_filter() {
 }
 
 #[test]
-fn fractured_source_prefers_fractured_id() {
+fn every_source_is_searched_as_a_normal_mod() {
     let defs = stats();
-    let m = defs
-        .map_stat_line(
-            &ModKind::Prefix,
-            Some(&ModSource::Fractured),
-            "+45(40-50)% increased maximum Life",
-            false,
-        )
-        .unwrap();
-    assert_eq!(m.id, "fractured.stat_983749596");
-    assert_eq!(m.stat_type, "fractured");
+    let sources = [
+        (ModSource::Fractured, "fractured"),
+        (ModSource::Crafted, "crafted"),
+        (ModSource::Desecrated, "desecrated"),
+    ];
+    for (source, word) in sources {
+        let line = "+45(40-50)% increased maximum Life";
+        let m = defs.map_stat_line(&ModKind::Prefix, Some(&source), line, false);
+        let m = m.unwrap();
+        assert_eq!(m.id, "explicit.stat_983749596");
+        assert_eq!(m.stat_type, "explicit");
+        let only = trade_api::source_only_id(&m.id, source);
+        assert_eq!(only, Some(format!("{word}.stat_983749596")));
+    }
+    let implicit = trade_api::source_only_id("implicit.stat_983749596", ModSource::Fractured);
+    assert_eq!(implicit, None);
 }
 
 #[test]

@@ -22,7 +22,8 @@ pub use client::{
     League, PriceCheck, SessionIdFormat, SessionStatus, TradeClient, FETCH_BATCH,
 };
 pub use definitions::{
-    unrevealed_affix_counts, ItemDefinitions, LocalContext, MappedLine, MappedStat, StatDefinitions,
+    source_only_id, unrevealed_affix_counts, ItemDefinitions, LocalContext, MappedLine, MappedStat,
+    StatDefinitions,
 };
 pub use error::Error;
 pub use exchange::{CurrencyDefinitions, CurrencyEntry, ExchangeCheck, ExchangeOffer};

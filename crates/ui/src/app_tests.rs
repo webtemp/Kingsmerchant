@@ -3,6 +3,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use parser::ModSource;
 use trade_api::{CurrencyDefinitions, ItemDefinitions, StatDefinitions};
 
 use super::*;
@@ -505,14 +506,7 @@ fn bounds_stay_within_what_the_game_has() {
         .into();
     app.filters.push(crate::model::StatFilterRow {
         id: "explicit.stat_1".to_string(),
-        label: String::new(),
-        enabled: false,
-        min: String::new(),
-        max: String::new(),
-        is_implicit: false,
-        origin: crate::model::ModOrigin::default(),
-        values: Vec::new(),
-        mods: Vec::new(),
+        ..Default::default()
     });
     app.remember_filter_texts();
     let mut kept = |typed: &str| {
@@ -730,4 +724,68 @@ fn a_paste_without_text_says_so_and_keeps_the_session() {
     site.app.note_refused_session(true);
     site.app.set_session_id("", &ctx);
     assert_eq!(site.app.settings_note, None);
+}
+
+const SWORD: &str = include_str!("../../parser/tests/items/rare_sword_crafted_desecrated.txt");
+
+fn sword_stats() -> StatDefinitions {
+    let physical = "#% increased Physical Damage";
+    let accuracy = "# to Accuracy Rating";
+    let adds = "Adds # to # Physical Damage";
+    let list = [
+        ("explicit", physical, 1),
+        ("desecrated", physical, 1),
+        ("fractured", physical, 1),
+        ("explicit", accuracy, 2),
+        ("desecrated", accuracy, 2),
+        ("explicit", adds, 3),
+        ("crafted", adds, 3),
+    ];
+    let entries = list.map(|(kind, text, n)| {
+        serde_json::json!({"id": format!("{kind}.stat_{n}"), "text": text, "type": kind})
+    });
+    let doc = serde_json::json!({"result": [{"id": "all", "label": "All", "entries": entries}]});
+    StatDefinitions::from_json(&doc.to_string()).unwrap()
+}
+
+#[test]
+fn mods_are_searched_from_any_source_until_one_is_picked() {
+    let mut site = Site::with("", sword_stats());
+    site.app.item_text = SWORD.to_string();
+    site.app.start_price_check(&site.ctx);
+    let searched = |site: &Site| -> Vec<(String, Option<f64>)> {
+        let rows = site.app.filters.iter().filter(|r| r.id.contains("stat_"));
+        let picked = rows.map(crate::model::StatFilterRow::selection);
+        picked.map(|s| (s.id, s.min)).collect()
+    };
+    let normal = [
+        ("explicit.stat_1".to_string(), Some(226.0)),
+        ("explicit.stat_2".to_string(), Some(128.0)),
+        ("explicit.stat_3".to_string(), Some(32.0)),
+    ];
+    assert_eq!(searched(&site), normal);
+
+    let physical = &mut site.app.filters[0];
+    let sources = |row: &crate::model::StatFilterRow| {
+        let sources = row.narrowings.iter().map(|n| n.source);
+        sources.collect::<Vec<_>>()
+    };
+    assert_eq!(
+        sources(physical),
+        [ModSource::Fractured, ModSource::Desecrated]
+    );
+    physical.narrow(Some(ModSource::Desecrated));
+    assert_eq!(physical.worded("Damage"), "Damage (desecrated only)");
+    let desecrated = ("desecrated.stat_1".to_string(), Some(59.0));
+    assert_eq!(searched(&site)[0], desecrated);
+
+    let physical = &mut site.app.filters[0];
+    physical.narrow(None);
+    assert_eq!(searched(&site), normal);
+
+    let physical = &mut site.app.filters[0];
+    physical.min = "200".to_string();
+    physical.narrow(Some(ModSource::Fractured));
+    let typed = ("fractured.stat_1".to_string(), Some(200.0));
+    assert_eq!(searched(&site)[0], typed);
 }

@@ -4,6 +4,7 @@ use parser::ModSource;
 use trade_api::{is_elemental_resistance, MiscState, ResistanceMode};
 
 use super::Screens;
+use crate::looks::common::narrow::{narrow_menu, with_hint};
 use crate::model::{plain_line, MinFilter, StatFilterRow};
 
 use super::kit::{
@@ -199,18 +200,22 @@ impl Screens<'_> {
             if at > 0 && at == implicits {
                 hairline(ui, 7.0);
             }
+            let words = row.worded(&row.origin.line);
             let line = Line {
-                text: &row.origin.line,
+                text: &words,
                 color: source_color(row.origin.source),
                 mark: if row.is_implicit {
                     Some("implicit".to_string())
                 } else {
                     row.origin.tier.map(|t| format!("T{t}"))
                 },
-                hint: stat_hint(row),
+                hint: with_hint(row, &stat_hint(row)),
             };
             let key = Id::new(("stat", i));
+            let top = ui.cursor().min;
             line.show(ui, key, &mut row.enabled, &mut row.min, &mut row.max, edits);
+            let area = Rect::from_min_size(top, vec2(ui.available_width(), ROW));
+            edits.changed |= narrow_menu(ui, area, row);
         }
         for line in &self.app.unfilterable_mods {
             unsearchable(ui, line);

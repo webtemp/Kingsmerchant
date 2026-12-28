@@ -7,6 +7,7 @@ use trade_api::{is_elemental_resistance, MiscState, ResistanceMode};
 
 use super::Screens;
 use crate::craft::RowCraft;
+use crate::looks::common::narrow::{narrow_menu, with_hint};
 use crate::model::{MinFilter, StatFilterRow, View};
 
 use super::craft::{CRAFT_W, IMAGINED};
@@ -448,7 +449,8 @@ fn stat_row(
     };
     let color = if f.enabled { color } else { dim(color, 0.5) };
     let room = ui.available_width() - TEXT_X - 2.0 * FIELD_W - 16.0 - gutter;
-    let text = fitted_lines(ui.painter(), &origin.line, 15.5, color, room);
+    let line = f.worded(&origin.line);
+    let text = fitted_lines(ui.painter(), &line, 15.5, color, room);
     let (r, resp) = row(
         ui,
         if text.rows.len() > 1 {
@@ -498,13 +500,14 @@ fn stat_row(
     if over_text {
         let detail = match (&origin.detail, cut) {
             (d, _) if !d.is_empty() => d.clone(),
-            (_, true) => origin.line.clone(),
+            (_, true) => line,
             _ => String::new(),
         };
-        tip(&resp, &detail);
+        tip(&resp, &with_hint(f, &detail));
     }
     let (min, max) = (&mut f.min, &mut f.max);
     changed |= fields(ui, left_of_gutter, id, on, min, Some(max));
+    changed |= narrow_menu(ui, r.with_max_x(fields_left), f);
     (r, changed)
 }
 
