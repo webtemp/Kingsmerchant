@@ -38,6 +38,7 @@ use crate::surface::{Placement, Shared, WinSurface, POPUP_INIT_WIDTH};
 
 mod handlers;
 mod input_map;
+mod single;
 mod surface;
 
 /// Minimum spacing between egui-driven repaints (~30fps). egui animations
@@ -78,6 +79,18 @@ pub fn run() -> Result<()> {
                 .unwrap_or_else(|_| log_filter.into()),
         )
         .init();
+
+    let _lock = match single::acquire() {
+        Ok(Some(lock)) => Some(lock),
+        Ok(None) => {
+            eprintln!("Kingsmerchant is already running (see the tray icon).");
+            return Ok(());
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "could not check whether another copy is running");
+            None
+        }
+    };
 
     // One egui context per surface (independent layout + GL).
     let popup_ctx = egui::Context::default();
