@@ -15,13 +15,14 @@ pub mod query;
 pub mod rate_limit;
 pub mod scout;
 pub mod stat_text;
+mod wording;
 
 pub use client::{
     fetch_definitions, fetch_definitions_cached, fetch_leagues, poesessid_format, ClientConfig,
     League, PriceCheck, SessionIdFormat, SessionStatus, TradeClient, FETCH_BATCH,
 };
 pub use definitions::{
-    unrevealed_affix_counts, ItemDefinitions, LocalContext, MappedStat, StatDefinitions,
+    unrevealed_affix_counts, ItemDefinitions, LocalContext, MappedLine, MappedStat, StatDefinitions,
 };
 pub use error::Error;
 pub use exchange::{CurrencyDefinitions, CurrencyEntry, ExchangeCheck, ExchangeOffer};

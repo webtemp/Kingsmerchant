@@ -68,7 +68,7 @@ fn origins(stats: &StatDefinitions, item: &Item, rows: &[StatFilterRow]) -> Vec<
             let from: Vec<(&Modifier, &str)> = sources
                 .iter()
                 .filter(|(id, ..)| affix_key(id) == affix_key(&row.id))
-                .map(|(_, m, line)| (*m, *line))
+                .map(|(_, m, line)| (*m, line.as_str()))
                 .collect();
             if let Some(m) = mapped.iter().find(|m| m.id == row.id) {
                 return ModOrigin::of(&m.template, &m.values, &from);
@@ -86,22 +86,12 @@ fn affix_key(id: &str) -> (bool, &str) {
     }
 }
 
-fn mod_sources<'a>(
-    stats: &StatDefinitions,
-    item: &'a Item,
-) -> Vec<(String, &'a Modifier, &'a str)> {
+fn mod_sources<'a>(stats: &StatDefinitions, item: &'a Item) -> Vec<(String, &'a Modifier, String)> {
     let local = LocalContext::for_item(item);
     item.modifiers
         .iter()
-        .flat_map(|m| m.stats.iter().map(move |line| (m, line)))
-        .filter_map(|(m, line)| {
-            let single = Modifier {
-                stats: vec![line.clone()],
-                ..m.clone()
-            };
-            let mapped = stats.map_modifier(&single, local).pop()?;
-            Some((mapped.id, m, line.as_str()))
-        })
+        .flat_map(|m| stats.map_lines(m, local).into_iter().map(move |l| (m, l)))
+        .filter_map(|(m, line)| Some((line.stat?.id, m, line.text)))
         .collect()
 }
 

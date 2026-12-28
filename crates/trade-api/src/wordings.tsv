@@ -1,0 +1,154 @@
+#% Surpassing Chance for Fissures to Branch an additional time	Fissures Branch an additional time	
+#% chance for Attack Hits to apply Incision	Attack Hits apply Incision	
+#% chance to Avoid being Knocked Back	Cannot be Knocked Back	
+#% chance to Blind Chilled enemies on Hit	Blind Chilled enemies on Hit	
+#% chance to Daze on Hit	Dazes on Hit	
+#% chance to Purify on Killing Blow	Purifies on Killing Blow	
+#% chance to grant Volatility on Critical Hit	Gain Volatility on Critical Hit	
+#% increased Charges per use. -1% to this value when used	#% increased Charges per use	+
+#% increased Spirit Reservation Efficiency	#% increased Spirit Reservation Efficiency of Skills	+
+#% less Immobilisation buildup		x
+#% more Immobilisation buildup		x
+#% of damage Blocked is Recouped as Mana	Damage Blocked is Recouped as Mana	
+#% of your current Energy Shield is added to your Armour for determining your Physical Damage Reduction from Armour	Your current Energy Shield is added to your Armour for determining your Physical Damage Reduction from Armour	
+#% reduced Attack Damage against Rare or Unique	#% increased Attack Damage against Rare or Unique Enemies	-
+#% reduced Attack Speed while a Rare or Unique is in your Presence	#% increased Attack Speed while a Rare or Unique Enemy is in your Presence	-
+#% reduced Charges per use. -1% to this value when used	#% increased Charges per use	-
+#% reduced Damage if you have used a skill from Ready Stance Recently		x
+#% reduced Magnitude of Imaples inflicted with Spells	#% increased Magnitude of Impales inflicted with Spells	-
+#% to Block chance per 10% of maximum Mana you have		x
+#% to Fire Resistance while on Low Life		x
+#% to amount of Damage Prevented by Deflection	Prevent #% of Damage from Deflected Hits	-
+#% to amount of Damage Prevented by Deflection if you haven't Deflected a Hit Recently	Prevent #% of Damage from Deflected Hits if you've Deflected no Hits Recently	-
++1% to Maximum Cold Resistance per # Blue Support Gems Socketed	+1% to Maximum Cold Resistance per Blue Support Gem Socketed	
++1% to Maximum Fire Resistance per # Red Support Gems Socketed	+1% to Maximum Fire Resistance per Red Support Gem Socketed	
++1% to Maximum Lightning Resistance per # Green Support Gems Socketed	+1% to Maximum Lightning Resistance per Green Support Gem Socketed	
+Abyss Cracks spawn all Monsters as at least Magic	Abyss Cracks have #% chance to spawn all Monsters as at least Magic	100
+Abyss Pits in Area always have Rewards		x
+Abyss Pits in Area are #% less likely to have no Rewards		x
+Abyss Pits spawn all Monsters as at least Magic	Abyss Pits have #% chance to spawn all Monsters as at least Magic	100
+Adapt # times to the highest Elemental Damage Type of each Hit you take	Adapt to the highest Elemental Damage Type of each Hit you take	
+Alternating every 5 seconds: Take #% less Damage from Hits Take #% less Damage over time	Alternating every 5 seconds: Take #% more Damage from Hits Take #% more Damage over time	-
+Ambushing Hits inflict Corrupted Blood equal to #% of Damage	Ambushing Hits are Corrupting	
+Ambushing Hits with this Weapon inflict Corrupted Blood on Hit equal to #% of Damage dealt	Ambushing Hits with this Weapon are Corrupting	
+Ambushing Hits with this weapon inflict Bleeding	Ambushing Hits with this weapon have +#% chance to inflict Bleeding	100
+Area contains four additional Abysses	Area has #% chance to contain four additional Abysses	100
+Areas which contain Breaches contain an additional Breach	Areas which contain Breaches have #% chance to contain an additional Breach	100
+Areas which contain Breaches contain three additional Breaches	Areas which contain Breaches have #% chance to contain three additional Breaches	100
+Attacks always Maim on Hit	Attacks have #% chance to Maim on Hit	100
+Attacks cannot inflict Bleeding		x
+Attacks inflict Bleeding	Attacks have #% chance to inflict Bleeding	100
+Attacks with this Weapon inflict Exposure	Attacks with this Weapon have #% chance to inflict Exposure	100
+Bathed in the blood of # sacrificed in the name of Ahuana Passives in radius are Conquered by the Vaal		x
+Bathed in the blood of # sacrificed in the name of Doryani Passives in radius are Conquered by the Vaal		x
+Bathed in the blood of # sacrificed in the name of Xibaqua Passives in radius are Conquered by the Vaal		x
+Bathed in the blood of # sacrificed in the name of Zerphi Passives in radius are Conquered by the Vaal		x
+Benefits from consuming Frenzy Charges for your Skills are doubled	Benefits from consuming Frenzy Charges for your Skills have #% chance to be doubled	100
+Blind Enemies on Hit	#% Global chance to Blind Enemies on Hit	100
+Can have a second Instilled Modifier	Can have # additional Instilled Modifiers	1
+Carved to glorify # new faithful converted by High Templar Avarius Passives in radius are Conquered by the Templars		x
+Carved to glorify # new faithful converted by High Templar Dominus Passives in radius are Conquered by the Templars		x
+Carved to glorify # new faithful converted by High Templar Maxarius Passives in radius are Conquered by the Templars		x
+Carved to glorify # new faithful converted by High Templar Venarius Passives in radius are Conquered by the Templars		x
+Chance to Block Attack Damage is Unlucky		x
+Commanded leadership over # warriors under Akoya Passives in radius are Conquered by the Karui		x
+Commanded leadership over # warriors under Kaom Passives in radius are Conquered by the Karui		x
+Commanded leadership over # warriors under Kiloava Passives in radius are Conquered by the Karui		x
+Commanded leadership over # warriors under Rakiata Passives in radius are Conquered by the Karui		x
+Commissioned # coins to commemorate Cadiro Passives in radius are Conquered by the Eternal Empire		x
+Commissioned # coins to commemorate Caspiro Passives in radius are Conquered by the Eternal Empire		x
+Commissioned # coins to commemorate Chitus Passives in radius are Conquered by the Eternal Empire		x
+Commissioned # coins to commemorate Victario Passives in radius are Conquered by the Eternal Empire		x
+Critical Hit chance is Unlucky against Parried enemies		x
+Critical Hits Impale # times	Critical Hits Impale	
+Critical Hits with this weapon inflicts Corrupted Blood on Hit equal to #% of Damage Dealt	Critical Hits with this weapon are Corrupting	
+Current Energy Shield also grants Elemental Damage reduction	#% of Current Energy Shield also grants Elemental Damage reduction	100
+Cursed Enemies killed by Allies in your Presence have a #% chance to explode, dealing a quarter of their maximum Life as Chaos damage	Cursed Enemies you kill have a #% chance to explode, dealing a quarter of their maximum Life as Chaos damage	+
+Cursed Enemies killed by you, or by Allies in your Presence, have a #% chance to explode, dealing a quarter of their maximum Life as Chaos damage	Cursed Enemies you kill have a #% chance to explode, dealing a quarter of their maximum Life as Chaos damage	+
+Damage of Enemies Hitting you is Lucky while you are on Low Life		x
+Denoted service of # dekhara in the akhara of Asenath Passives in radius are Conquered by the Maraketh		x
+Denoted service of # dekhara in the akhara of Balbala Passives in radius are Conquered by the Maraketh		x
+Denoted service of # dekhara in the akhara of Deshret Passives in radius are Conquered by the Maraketh		x
+Denoted service of # dekhara in the akhara of Nasima Passives in radius are Conquered by the Maraketh		x
+Eat a Soul when you Hit a Unique Enemy, no more than once every # seconds	Eat a Soul when you Hit a Unique Enemy, no more than once every second	
+Empowered Spells inflict Corrupted Blood on Hit equal to #% of Damage Dealt	Empowered Spells are Corrupting	
+Enemies Hindered by you take #% reduced Elemental	Enemies Hindered by you take #% increased Elemental Damage	-
+Evasion Rating also grants Chaos Damage reduction	#% of Evasion Rating also grants Chaos Damage reduction	100
+Evasion Rating also grants Elemental Damage reduction	#% of Evasion Rating also grants Elemental Damage reduction	100
+Every # seconds, gain a Verisium Infusion	Every second, gain a Verisium Infusion	
+Extracts up to # additional Impales on Hit	Extracts an additional Impale on Hit	
+Gain Guard equal to #% of Current Runic Ward for # seconds when Effect ends	Gain Guard equal to Current Runic Ward for # seconds when Effect ends	+
+Gain an additional Charge when you gain a Charge	#% chance when you gain a Charge to gain an additional Charge	100
+Gain an additional Endurance Charge when you gain an Endurance Charge	#% chance when you gain an Endurance Charge to gain an additional Endurance Charge	100
+Gain an additional Frenzy Charge when you gain a Frenzy Charge	#% chance when you gain a Frenzy Charge to gain an additional Frenzy Charge	100
+Gain an additional Power Charge when you gain a Power Charge	#% chance when you gain a Power Charge to gain an additional Power Charge	100
+Grants # additional Skill Slots	Grants 1 additional Skill Slot	
+Grenades activate a second time	Grenades have #% chance to activate a second time	100
+Has # Sockets	Has 1 Socket	
+Has # to # Fire damage, # to # per Boss's Face Broken		x
+Hits ignore Enemy Monster Physical Damage Reduction	Hits have #% chance to ignore Enemy Monster Physical Damage Reduction	100
+Hits treat Enemy Monster Elemental Resistance values as inverted	Hits have #% chance to treat Enemy Monster Elemental Resistance values as inverted	100
+Hits with Empowered Attacks Impale # times	Hits with Empowered Attacks Impale	
+Hits with this Weapon Impale # times	Hits with this Weapon Impale	
+Hits with this Weapon Impale Frozen Enemies # times	Hits with this Weapon Impale Frozen Enemies	
+Inactive Ammunition Skills Overload a bolt every # seconds	Inactive Ammunition Skills Overload a bolt every second	
+Inflict Cold Exposure on Hit, lowering Total Cold Resistance by #%	Inflict Cold Exposure on Hit	
+Inflict Elemental Exposure on Hit, lowering Total Elemental Resistances by #%	Inflict Elemental Exposure on Hit	
+Inherent Rage loss starts # seconds later	Inherent Rage loss starts 1 second later	
+Intimidate enemies for # seconds when they Hit you	Intimidate enemies when they Hit you	
+Lightning Damage of Enemies Hitting you is Unlucky	Lightning Damage of Enemies Hitting you is Lucky	
+Lightning Damage of Enemies Hitting you is Unlucky during effect	Lightning Damage of Enemies Hitting you is Lucky during effect	
+Lose # Life when you Block	# Life gained when you Block	-
+Lose # Mana when you Block	# Mana gained when you Block	-
+Magnitudes of Curses you inflict are zero	#% more Curse Magnitudes	-100
+Map contains # Bloodbound Feeders	Map contains a Bloodbound Feeder	
+Monsters from Verisium Remnants drop #% increased Verisium		x
+Monsters steal Power, Frenzy and Endurance charges on Hit	Monsters have #% chance to steal Power, Frenzy and Endurance charges on Hit	100
+No Physical Damage	#% increased Physical Damage	-100
+No Strength Requirement	#% increased Strength Requirement	-100
+Physical Damage of Enemies Hitting you is Unlucky	Physical Damage of Enemies Hitting you is Lucky	
+Players and Monsters fire # additional Projectiles		x
+Players fire # additional Projectiles		x
+Projectile Attacks Chain an additional time	Projectile Attacks have #% chance to Chain	100
+Projectile Attacks fire two additional Projectiles while moving	Projectile Attacks have a #% chance to fire two additional Projectiles while moving	100
+Projectiles Fork	Projectiles have #% chance to Fork	100
+Projectiles Fork if you've dealt a Melee Hit in the past eight seconds	Projectiles have #% chance to Fork if you've dealt a Melee Hit in the past eight seconds	100
+Recover #% of damage Extracted from Impales as Life over 4 seconds	Extracting Impales causes you to recover #% of Extracted damage as life over 4 seconds	+
+Removes # of your Life per Enemy Hit	Grants # Life per Enemy Hit	-
+Shocking Enemies creates Shocked Ground	#% chance on Shocking Enemies to created Shocked Ground	100
+Skill Mana Costs Converted to Life Costs	#% of Skill Mana Costs Converted to Life Costs	100
+Skills from Corrupted Gems have Mana Costs Converted to Life Costs	Skills from Corrupted Gems have #% of Mana Costs Converted to Life Costs	100
+Skills to retain 40% of Glory on use	#% chance for Skills to retain 40% of Glory on use	100
+Slaying Rare Monsters in Area pauses the Delirium Mirror Timer for # seconds	Slaying Rare Monsters in Area pauses the Delirium Mirror Timer for 1 second	
+Spells inflict Withered for 4 seconds on Hit	Spells have a #% chance to inflict Withered for 4 seconds on Hit	100
+Trigger skills refund half of Energy spent	#% chance for Trigger skills to refund half of Energy Spent	100
+When collecting an Elemental Infusion, gain an additional Elemental Infusion of the same type	#% chance when collecting an Elemental Infusion to gain an additional Elemental Infusion of the same type	100
+When collecting an Elemental Infusion, gain another different Elemental Infusion	#% chance when collecting an Elemental Infusion to gain another different Elemental Infusion	100
+Wind Skills which can be boosted by Elemental Ground Surfaces count as being boosted by Ignited Ground	Wind Skills which can be boosted by Elemental Ground Surfaces count as being boosted by Chilled Ground	
+Wind Skills which can be boosted by Elemental Ground Surfaces count as being boosted by Ignited and Chilled Ground		x
+Wind Skills which can be boosted by Elemental Ground Surfaces count as being boosted by Ignited and Shocked Ground		x
+Wind Skills which can be boosted by Elemental Ground Surfaces count as being boosted by Ignited, Shocked, and Chilled Ground		x
+Wind Skills which can be boosted by Elemental Ground Surfaces count as being boosted by Shocked Ground	Wind Skills which can be boosted by Elemental Ground Surfaces count as being boosted by Chilled Ground	
+Wind Skills which can be boosted by Elemental Ground Surfaces count as being boosted by Shocked and Chilled Ground		x
+Wind Skills which can be boosted by Elemental Ground Surfaces have #% chance to count as being boosted by Chilled Ground		x
+Wind Skills which can be boosted by Elemental Ground Surfaces have #% chance to count as being boosted by Shocked Ground		x
+Wind Skills which can be boosted by Elemental Ground Surfaces have: #% chance to count as being boosted by Ignited Ground, #% chance to count as being boosted by Chilled Ground		x
+Wind Skills which can be boosted by Elemental Ground Surfaces have: #% chance to count as being boosted by Ignited Ground, #% chance to count as being boosted by Shocked Ground		x
+Wind Skills which can be boosted by Elemental Ground Surfaces have: #% chance to count as being boosted by Ignited Ground, #% chance to count as being boosted by Shocked Ground, #% chance to count as being boosted by Chilled Ground	Wind Skills which can be boosted by Elemental Ground Surfaces have #% chance to count as being boosted by Ignited Ground	average	Wind Skills which can be boosted by Elemental Ground Surfaces have #% average chance to count as being boosted by Ignited, Shocked and Chilled Ground
+Wind Skills which can be boosted by Elemental Ground Surfaces have: #% chance to count as being boosted by Shocked Ground, #% chance to count as being boosted by Chilled Ground		x
+You can apply one fewer Curse	You can apply # additional Curses	-1
+You can only Socket # Emerald Jewel in this item		x
+You can only Socket # Emerald Jewels in this item		x
+You can only Socket # Emerald and # Sapphire Jewel in this item		x
+You can only Socket # Emerald and # Sapphire Jewels in this item		x
+You can only Socket # Ruby and # Emerald Jewel in this item		x
+You can only Socket # Ruby and # Emerald Jewels in this item		x
+You can only Socket # Ruby and # Sapphire Jewel in this item		x
+You can only Socket # Ruby and # Sapphire Jewels in this item		x
+You can only Socket # Ruby, # Emerald, and # Sapphire Jewel in this item		x
+You can only Socket # Ruby, # Emerald, and # Sapphire Jewels in this item		x
+You can only Socket # Sapphire Jewel in this item		x
+You can only Socket # Sapphire Jewels in this item		x
+Your Hits treat Cold Resistance as #% higher than actual value	Damage Penetrates #% Cold Resistance	-
+Your Hits treat Fire Resistance as #% higher than actual value	Damage Penetrates #% Fire Resistance	-
+Your Hits treat Lightning Resistance as #% higher than actual value	Damage Penetrates #% Lightning Resistance	-

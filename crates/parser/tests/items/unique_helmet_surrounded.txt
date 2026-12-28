@@ -1,0 +1,27 @@
+Item Class: Helmets
+Rarity: Unique
+Constricting Command
+Viper Cap
+--------
+Quality: +20% (augmented)
+Evasion Rating: 215 (augmented)
+--------
+Requires: Level 38, 54 Dex
+--------
+Sockets: S 
+--------
+Item Level: 79
+--------
+{ Unique Modifier — Life }
++81(80-120) to maximum Life
+{ Unique Modifier — Attribute }
++13(10-15) to all Attributes
+{ Unique Modifier — Life }
+12(8-12) Life Regeneration per second
+{ Unique Modifier }
+Require 3(4-2) fewer enemies to be Surrounded
+--------
+"Be vigilant, Nezahul! When the serpent is cornered, does it give up?
+No... It waits. Then it bites the first hand it finds. 
+The danger of numbers is all in your mind!"
+- Viper Napuatzi, instructing Royal Commander Nezahul

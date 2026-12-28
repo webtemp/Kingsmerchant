@@ -50,7 +50,7 @@ pub fn candidates(stat: &str) -> Vec<Normalized> {
     // "reduced …" mod would otherwise map to nothing. Offer the swapped, negated
     // form as a lower-priority fallback — the literal text is still tried first.
     for c in out.clone() {
-        if let Some(swapped) = swap_increased_reduced(&c) {
+        if let Some(swapped) = swap_direction(&c) {
             if !out.iter().any(|e| e.template == swapped.template) {
                 out.push(swapped);
             }
@@ -60,19 +60,23 @@ pub fn candidates(stat: &str) -> Vec<Normalized> {
     out
 }
 
-/// Swap `increased`⇄`reduced` in a template and negate its rolls, or `None` when
-/// the template carries neither word.
-fn swap_increased_reduced(n: &Normalized) -> Option<Normalized> {
-    let template = if n.template.contains("increased") {
+/// Swap `increased`⇄`reduced` or `fewer`→`additional` in a template and negate its
+/// rolls, or `None` when the template carries none of them.
+fn swap_direction(n: &Normalized) -> Option<Normalized> {
+    let up = n.template.contains("increased");
+    let template = if up {
         n.template.replace("increased", "reduced")
     } else if n.template.contains("reduced") {
         n.template.replace("reduced", "increased")
+    } else if n.template.contains("# fewer ") {
+        n.template.replace("# fewer ", "# additional ")
     } else {
         return None;
     };
+    let values = n.values.iter().map(|v| if up { -v } else { -v.abs() });
     Some(Normalized {
         template,
-        values: n.values.iter().map(|v| -v).collect(),
+        values: values.collect(),
     })
 }
 
@@ -198,6 +202,20 @@ mod tests {
             .find(|c| c.template == "#% reduced Reservation Efficiency")
             .expect("swapped reduced fallback is offered");
         assert_eq!(fallback.values, [-15.0]);
+    }
+
+    #[test]
+    fn fewer_offers_additional_negated_fallback() {
+        let cands = candidates("Require 3(4-2) fewer enemies to be Surrounded");
+        assert_eq!(
+            cands[0].template,
+            "Require # fewer enemies to be Surrounded"
+        );
+        let fallback = cands
+            .iter()
+            .find(|c| c.template == "Require # additional enemies to be Surrounded")
+            .expect("additional fallback is offered");
+        assert_eq!(fallback.values, [-3.0]);
     }
 
     #[test]

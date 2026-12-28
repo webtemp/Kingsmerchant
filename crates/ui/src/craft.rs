@@ -447,11 +447,13 @@ impl QuickModeApp {
         for family in known.rollable(&base) {
             let tier = |(at, tier): (usize, &trade_api::ModTier)| {
                 let modifier = family.lowest(at)?;
-                let mapped = self.client.stats().map_modifier(&modifier, local);
-                let numbers = modifier.stats.iter().zip(&mapped).all(|(line, stat)| {
-                    !stat.values.is_empty() || !line.contains(|c: char| c.is_ascii_digit())
+                let lines = self.client.stats().map_lines(&modifier, local);
+                let searchable = lines.iter().all(|line| {
+                    let digits = line.text.contains(|c: char| c.is_ascii_digit());
+                    let stat = line.stat.as_ref();
+                    stat.is_some_and(|stat| !stat.values.is_empty() || !digits)
                 });
-                (mapped.len() == modifier.stats.len() && numbers).then(|| Tier {
+                searchable.then(|| Tier {
                     level: tier.level,
                     reachable: item.item_level.is_none_or(|has| tier.level <= has),
                     text: tier.text.clone(),

@@ -1,0 +1,101 @@
+---
+source: crates/parser/tests/snapshots.rs
+expression: item
+input_file: crates/parser/tests/items/unique_helmet_surrounded.txt
+---
+Item {
+    item_class: "Helmets",
+    rarity: Unique,
+    name: Some(
+        "Constricting Command",
+    ),
+    base_type: Some(
+        "Viper Cap",
+    ),
+    item_level: Some(
+        79,
+    ),
+    quality: Some(
+        20,
+    ),
+    requirements: Requirements {
+        level: Some(
+            38,
+        ),
+        strength: None,
+        dexterity: Some(
+            54,
+        ),
+        intelligence: None,
+    },
+    sockets: Some(
+        "S",
+    ),
+    stack_size: None,
+    properties: [
+        Property {
+            name: "Evasion Rating",
+            value: "215 (augmented)",
+        },
+    ],
+    rune_mods: [],
+    modifiers: [
+        Modifier {
+            kind: Unique,
+            source: None,
+            name: None,
+            tier: None,
+            tags: [
+                "Life",
+            ],
+            stats: [
+                "+81(80-120) to maximum Life",
+            ],
+        },
+        Modifier {
+            kind: Unique,
+            source: None,
+            name: None,
+            tier: None,
+            tags: [
+                "Attribute",
+            ],
+            stats: [
+                "+13(10-15) to all Attributes",
+            ],
+        },
+        Modifier {
+            kind: Unique,
+            source: None,
+            name: None,
+            tier: None,
+            tags: [
+                "Life",
+            ],
+            stats: [
+                "12(8-12) Life Regeneration per second",
+            ],
+        },
+        Modifier {
+            kind: Unique,
+            source: None,
+            name: None,
+            tier: None,
+            tags: [],
+            stats: [
+                "Require 3(4-2) fewer enemies to be Surrounded",
+            ],
+        },
+    ],
+    flavour_text: [
+        "Be vigilant, Nezahul! When the serpent is cornered, does it give up?\nNo... It waits. Then it bites the first hand it finds. \nThe danger of numbers is all in your mind!\"\n- Viper Napuatzi, instructing Royal Commander Nezahul",
+    ],
+    description: [],
+    notes: [],
+    corrupted: false,
+    mirrored: false,
+    unidentified: false,
+    fractured: false,
+    flags: [],
+    basic_format: false,
+}

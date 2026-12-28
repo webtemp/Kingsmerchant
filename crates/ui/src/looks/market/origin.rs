@@ -176,23 +176,19 @@ fn trace_mods(stats: &StatDefinitions, item: &Item) -> Origins {
 struct ModLine<'a> {
     id: String,
     modifier: &'a Modifier,
-    text: &'a str,
+    text: String,
 }
 
 fn mod_sources<'a>(stats: &StatDefinitions, item: &'a Item) -> Vec<ModLine<'a>> {
     let ctx = LocalContext::for_item(item);
     let mut out = Vec::new();
     for modifier in &item.modifiers {
-        for text in &modifier.stats {
-            let alone = Modifier {
-                stats: vec![text.clone()],
-                ..modifier.clone()
-            };
-            if let Some(mapped) = stats.map_modifier(&alone, ctx).pop() {
+        for line in stats.map_lines(modifier, ctx) {
+            if let Some(mapped) = line.stat {
                 out.push(ModLine {
                     id: mapped.id,
                     modifier,
-                    text,
+                    text: line.text,
                 });
             }
         }
@@ -211,7 +207,7 @@ fn origin_of(mapped: &MappedStat, sources: &[ModLine]) -> ModOrigin {
     let from: Vec<(&Modifier, &str)> = sources
         .iter()
         .filter(|s| s.id == mapped.id || (wanted.is_some() && affix_stat(&s.id) == wanted))
-        .map(|s| (s.modifier, s.text))
+        .map(|s| (s.modifier, s.text.as_str()))
         .collect();
     ModOrigin::of(&mapped.template, &mapped.values, &from)
 }

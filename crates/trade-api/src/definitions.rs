@@ -7,6 +7,7 @@ use serde::Deserialize;
 
 use crate::error::Error;
 use crate::stat_text::{self, canonical_ggg};
+use crate::wording::{Found, Wordings};
 
 #[derive(Debug, Deserialize)]
 struct RawDoc<E> {
@@ -47,6 +48,9 @@ impl MappedStat {
         self.values.first().copied()
     }
 }
+
+/// The most lines the trade site has in one stat.
+const MAX_WRAP: usize = 4;
 
 /// Stat-id type prefixes whose mods are interchangeable affixes (prefix/suffix
 /// rolls), so two of them with the same numeric stat are merged. `implicit`,
@@ -101,6 +105,25 @@ fn merge_same_stat(stats: impl Iterator<Item = MappedStat>) -> Vec<MappedStat> {
 pub struct StatDefinitions {
     by_type_text: HashMap<(String, String), String>,
     by_text: HashMap<String, String>,
+    wordings: Wordings,
+}
+
+/// A mod's printed line, or the few it wraps over, with the stat they map to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MappedLine {
+    pub text: String,
+    pub stat: Option<MappedStat>,
+}
+
+impl From<Found> for MappedStat {
+    fn from(found: Found) -> Self {
+        MappedStat {
+            id: found.id,
+            stat_type: found.stat_type,
+            values: found.values,
+            template: found.template,
+        }
+    }
 }
 
 impl StatDefinitions {
@@ -112,6 +135,10 @@ impl StatDefinitions {
         for group in &doc.result {
             for stat in &group.entries {
                 let key = canonical_ggg(&stat.text);
+                defs.wordings.add(&stat.id, &stat.stat_type, &stat.text);
+                if stat.text.contains("-#") {
+                    continue;
+                }
                 defs.by_type_text
                     .entry((stat.stat_type.clone(), key.clone()))
                     .or_insert_with(|| stat.id.clone());
@@ -143,6 +170,9 @@ impl StatDefinitions {
         }
         for (key, ids) in tt_alias {
             if ids.len() == 1 {
+                for id in &ids {
+                    defs.wordings.add(id, &key.0, &key.1);
+                }
                 defs.by_type_text
                     .entry(key)
                     .or_insert_with(|| ids.into_iter().next().expect("len == 1"));
@@ -183,14 +213,41 @@ impl StatDefinitions {
 
     /// Resolve one [`Modifier`]'s stat lines to GGG stat filters; unmappable lines skipped.
     pub fn map_modifier(&self, modifier: &Modifier, ctx: LocalContext) -> Vec<MappedStat> {
-        modifier
-            .stats
-            .iter()
-            .filter_map(|line| {
-                let prefer_local = ctx.prefer_local(line);
-                self.map_stat_line(&modifier.kind, modifier.source.as_ref(), line, prefer_local)
-            })
+        self.map_lines(modifier, ctx)
+            .into_iter()
+            .filter_map(|line| line.stat)
             .collect()
+    }
+
+    /// Each printed line of a [`Modifier`] with its stat, joining lines the trade site lists as one.
+    pub fn map_lines(&self, modifier: &Modifier, ctx: LocalContext) -> Vec<MappedLine> {
+        let types = preferred_types(&modifier.kind, modifier.source.as_ref());
+        let mut out = Vec::new();
+        let mut rest = modifier.stats.as_slice();
+        while let [line, ..] = rest {
+            let wrapped = (2..=rest.len().min(MAX_WRAP)).rev().find_map(|n| {
+                let found = self.wordings.find_wrapped(&types, &rest[..n])?;
+                Some((n, MappedStat::from(found)))
+            });
+            let (taken, stat) = if let Some((n, stat)) = wrapped {
+                (n, Some(stat))
+            } else {
+                let qualified = ctx
+                    .qualifier
+                    .and_then(|q| self.wordings.find(&types, &format!("{line} ({q})")));
+                let plain = || {
+                    let local = ctx.prefer_local(line);
+                    self.map_stat_line(&modifier.kind, modifier.source.as_ref(), line, local)
+                };
+                (1, qualified.map(MappedStat::from).or_else(plain))
+            };
+            out.push(MappedLine {
+                text: rest[..taken].join(" "),
+                stat,
+            });
+            rest = &rest[taken..];
+        }
+        out
     }
 
     /// Resolve a single stat line; when `prefer_local`, the `(Local)` variant is tried first.
@@ -213,13 +270,15 @@ impl StatDefinitions {
                 return Some(mapped);
             }
             // Some count mods only expose a singular "an additional X" presence filter.
-            if let Some(singular) = singular_additional_variant(&cand.template) {
+            let fewer = cand.values.iter().any(|v| *v < 0.0);
+            let singular = singular_additional_variant(&cand.template).filter(|_| !fewer);
+            if let Some(singular) = singular {
                 if let Some(mapped) = self.lookup(&types, &singular, &[]) {
                     return Some(mapped);
                 }
             }
         }
-        None
+        self.wordings.find(&types, line).map(MappedStat::from)
     }
 
     /// Explicit (prefix/suffix) stat lines on `item` that matched no trade filter, de-duplicated.
@@ -232,15 +291,10 @@ impl StatDefinitions {
             .iter()
             .filter(|m| m.kind != ModKind::Implicit)
         {
-            for line in &m.stats {
-                if is_unrevealed_placeholder(line) {
-                    continue;
-                }
-                let unmapped = self
-                    .map_stat_line(&m.kind, m.source.as_ref(), line, ctx.prefer_local(line))
-                    .is_none();
-                if unmapped && seen.insert(line.clone()) {
-                    out.push(line.clone());
+            for line in self.map_lines(m, ctx) {
+                let unmapped = line.stat.is_none() && !is_unrevealed_placeholder(&line.text);
+                if unmapped && seen.insert(line.text.clone()) {
+                    out.push(line.text);
                 }
             }
         }
@@ -297,16 +351,27 @@ impl StatDefinitions {
 pub struct LocalContext {
     is_weapon: bool,
     is_armour_piece: bool,
+    /// What the site puts in brackets after stats of this kind of item.
+    qualifier: Option<&'static str>,
 }
 
 impl LocalContext {
     pub fn for_item(item: &Item) -> Self {
+        let qualifier = match item.item_class.as_str() {
+            "Charms" => Some("Charm"),
+            "Life Flasks" | "Mana Flasks" => Some("Flask"),
+            _ => None,
+        };
         match crate::query::category_for(&item.item_class) {
             Some(c) => LocalContext {
+                qualifier,
                 is_weapon: c.starts_with("weapon."),
                 is_armour_piece: c.starts_with("armour.") && c != "armour.quiver",
             },
-            None => LocalContext::default(),
+            None => LocalContext {
+                qualifier,
+                ..LocalContext::default()
+            },
         }
     }
 

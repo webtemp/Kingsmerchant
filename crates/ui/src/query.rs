@@ -631,8 +631,9 @@ impl QuickModeApp {
             });
             let any_imagined = !added.is_empty();
             // A stronger reduction is a lower number.
+            let falls = any_imagined || mapped.template.contains("# additional ");
             let (min, max) = match least {
-                Some(v) if v < 0.0 && any_imagined => (String::new(), fmt_amount(v)),
+                Some(v) if v < 0.0 && falls => (String::new(), fmt_amount(v)),
                 Some(v) => (fmt_amount(v), String::new()),
                 None => (String::new(), String::new()),
             };
@@ -750,30 +751,20 @@ pub(crate) fn affix_key(id: &str) -> (bool, &str) {
     }
 }
 
-fn mod_sources<'a>(
-    stats: &StatDefinitions,
-    item: &'a Item,
-) -> Vec<(String, &'a Modifier, &'a str)> {
+fn mod_sources<'a>(stats: &StatDefinitions, item: &'a Item) -> Vec<(String, &'a Modifier, String)> {
     let ctx = LocalContext::for_item(item);
     item.modifiers
         .iter()
-        .flat_map(|m| m.stats.iter().map(move |line| (m, line)))
-        .filter_map(|(m, line)| {
-            let single = Modifier {
-                stats: vec![line.clone()],
-                ..m.clone()
-            };
-            let mapped = stats.map_modifier(&single, ctx).pop()?;
-            Some((mapped.id, m, line.as_str()))
-        })
+        .flat_map(|m| stats.map_lines(m, ctx).into_iter().map(move |l| (m, l)))
+        .filter_map(|(m, line)| Some((line.stat?.id, m, line.text)))
         .collect()
 }
 
-fn origin_of(mapped: &MappedStat, sources: &[(String, &Modifier, &str)]) -> ModOrigin {
+fn origin_of(mapped: &MappedStat, sources: &[(String, &Modifier, String)]) -> ModOrigin {
     let from: Vec<(&Modifier, &str)> = sources
         .iter()
         .filter(|(id, ..)| affix_key(id) == affix_key(&mapped.id))
-        .map(|(_, m, line)| (*m, *line))
+        .map(|(_, m, line)| (*m, line.as_str()))
         .collect();
     ModOrigin::of(&mapped.template, &mapped.values, &from)
 }

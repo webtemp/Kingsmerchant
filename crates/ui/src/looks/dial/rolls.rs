@@ -71,20 +71,14 @@ fn sentence(text: &str) -> String {
     }
 }
 
-struct ItemLines<'a>(Vec<(&'a Modifier, &'a str, MappedStat)>);
+struct ItemLines<'a>(Vec<(&'a Modifier, String, MappedStat)>);
 
 impl<'a> ItemLines<'a> {
     fn new(item: &'a Item, stats: &StatDefinitions) -> Self {
         let local = LocalContext::for_item(item);
         let lines = item.modifiers.iter().flat_map(|m| {
-            m.stats.iter().filter_map(move |line| {
-                let single = Modifier {
-                    stats: vec![line.clone()],
-                    ..m.clone()
-                };
-                let stat = stats.map_modifier(&single, local).pop()?;
-                Some((m, line.as_str(), stat))
-            })
+            let lines = stats.map_lines(m, local).into_iter();
+            lines.filter_map(move |line| Some((m, line.text, line.stat?)))
         });
         ItemLines(lines.collect())
     }
