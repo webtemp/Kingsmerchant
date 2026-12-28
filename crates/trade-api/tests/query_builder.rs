@@ -649,7 +649,7 @@ fn a_mod_the_site_lists_twice_is_found_under_either_id() {
     let (first, second) = ("explicit.stat_3984865854", "explicit.stat_1416406066");
     assert_eq!(stats.twins(first), [second]);
     assert_eq!(stats.twins(second), [first]);
-    assert!(stats.twins("fractured.stat_1416406066").is_empty());
+    assert_eq!(stats.twins("fractured.stat_1416406066"), [""; 0]);
 
     let spirit = |enabled| StatSelection {
         twins: stats.twins(first).to_vec(),

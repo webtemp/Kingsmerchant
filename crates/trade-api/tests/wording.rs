@@ -167,7 +167,7 @@ fn unlucky_is_found_under_lucky_and_keeps_its_wording() {
         assert_eq!(found.len(), 1, "{line}");
         assert_eq!(found[0].id, format!("explicit.{id}"));
         assert_eq!(found[0].template, line);
-        assert!(found[0].values.is_empty());
+        assert_eq!(found[0].values, [0.0; 0]);
     }
 }
 
