@@ -448,10 +448,7 @@ impl MinFilter {
     pub(crate) fn new(enabled: bool, min: Option<u32>) -> Self {
         MinFilter {
             enabled,
-            min: min
-                .filter(|v| *v > 0)
-                .map(|v| v.to_string())
-                .unwrap_or_default(),
+            min: min.filter(|v| *v > 0).map_or_default(|v| v.to_string()),
         }
     }
 

@@ -148,7 +148,7 @@ impl Screens<'_> {
             })
             .collect();
         let shown = pay_label(&self.app.pay_currency);
-        let id = Id::new("pay-currency");
+        let id = Id::unique("pay-currency");
         if let Some(pay) = dropdown(ui, well, id, &self.app.pay_currency, shown, &choices) {
             self.app.pay_currency = pay;
             self.app.spawn_exchange_query(ctx);
@@ -273,8 +273,7 @@ fn exchange_rows(offers: &[ExchangeOffer], pay: &str) -> Vec<RowData> {
             seller: o.account.clone(),
             note: o
                 .stock
-                .map(|s| format!("stock {}", fmt_amount(s)))
-                .unwrap_or_default(),
+                .map_or_default(|s| format!("stock {}", fmt_amount(s))),
             age: String::new(),
             whisper: o.whisper.clone(),
             character: o.character.clone(),

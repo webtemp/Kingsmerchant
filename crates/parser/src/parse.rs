@@ -342,16 +342,13 @@ fn parse_descriptor(line: &str) -> Option<Modifier> {
         return None;
     }
     let (kind, source) = classify_label(label);
-    let tags = caps
-        .get(4)
-        .map(|m| {
-            m.as_str()
-                .split(',')
-                .map(|t| t.trim().to_string())
-                .filter(|t| !t.is_empty())
-                .collect()
-        })
-        .unwrap_or_default();
+    let tags = caps.get(4).map_or_default(|m| {
+        m.as_str()
+            .split(',')
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .collect()
+    });
     Some(Modifier {
         kind,
         source,

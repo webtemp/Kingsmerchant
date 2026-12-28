@@ -3,7 +3,7 @@ use std::time::Instant;
 use super::Screens;
 use crate::model::{ExchangePhase, Phase, PriceMode, ScoutPhase, View};
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Page {
     Filters,
     More,
@@ -18,7 +18,7 @@ pub(super) enum FilterTab {
     Misc,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash)]
 pub(super) enum SettingsPage {
     #[default]
     Trade,

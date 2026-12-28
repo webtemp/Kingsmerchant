@@ -11,9 +11,11 @@ mod verdict;
 
 use std::time::Instant;
 
-use egui::{vec2, Align, Context, Rect, RichText, Sense, TextEdit, Ui};
+use egui::{vec2, Align, Context, Rect, Sense, TextEdit, Ui};
 use egui_phosphor::regular as ph;
 
+use crate::looks::common::dropdown::NO_DRAG;
+use crate::looks::common::field;
 use crate::looks::{surface_area, Design, SurfaceFrame, LOOK_TIP};
 use crate::model::{Phase, PriceMode, View};
 use crate::{CopyStatus, QuickModeApp, Surface, FILTER_DEBOUNCE, SHOWN};
@@ -68,11 +70,11 @@ fn show(app: &mut QuickModeApp, ctx: &Context, surface: Surface, width: f32) -> 
     let mut screens = Screens { app, theme };
     let area = surface_area().fade_in(false).show(ctx, |ui| {
         ui.set_max_width(width);
-        egui::Frame::none()
+        egui::Frame::NONE
             .inner_margin(egui::Margin {
-                top: SURFACE_PADDING,
-                bottom: SURFACE_PADDING - 4.0,
-                ..egui::Margin::same(SURFACE_PADDING)
+                top: SURFACE_PADDING as i8,
+                bottom: SURFACE_PADDING as i8 - 4,
+                ..egui::Margin::same(SURFACE_PADDING as i8)
             })
             .show(ui, |ui| {
                 ui.set_width(width - 2.0 * SURFACE_PADDING);
@@ -228,12 +230,12 @@ impl Screens<'_> {
     fn text_page(&mut self, ui: &mut Ui, ctx: &egui::Context) {
         ui.add_space(10.0);
         let dark = egui::Color32::from_black_alpha(140);
-        egui::Frame::none()
+        egui::Frame::NONE
             .fill(dark)
             .inner_margin(10.0)
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
-                    .drag_to_scroll(false)
+                    .scroll_source(NO_DRAG)
                     .max_height(380.0)
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
@@ -241,10 +243,14 @@ impl Screens<'_> {
                             TextEdit::multiline(&mut self.app.item_text)
                                 .desired_rows(12)
                                 .desired_width(f32::INFINITY)
-                                .frame(false)
-                                .hint_text(
-                                    RichText::new("Paste an item's text here").color(faint()),
+                                .frame(
+                                    egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 2)),
                                 )
+                                .hint_text(field::hint(
+                                    "Paste an item's text here",
+                                    egui::FontId::monospace(13.0),
+                                    faint(),
+                                ))
                                 .font(egui::TextStyle::Monospace),
                         );
                     });

@@ -91,7 +91,7 @@ impl Screens<'_> {
         let save = button_at(
             ui,
             r,
-            Id::new("overwrite"),
+            Id::unique("overwrite"),
             "Overwrite config.json",
             Glow::Red,
         );
@@ -142,14 +142,14 @@ impl Screens<'_> {
         }
 
         let mut e = Edits::default();
-        egui::Frame::none()
-            .inner_margin(egui::Margin::symmetric(PAD, 0.0))
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(PAD as i8, 0))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.add_space(6.0);
                 self.config_invalid_notice(ui);
 
-                let page_id = Id::new("settings-page");
+                let page_id = Id::unique("settings-page");
                 let mut page = ui.data(|d| d.get_temp::<Page>(page_id).unwrap_or_default());
                 let names = PAGES.map(|(p, name)| (p, name.to_string()));
                 if kit::tabs(ui, &mut page, &names) {
@@ -167,7 +167,7 @@ impl Screens<'_> {
                     Page::Advanced => self.advanced_page(ui, &mut e),
                 }
                 let used = ui.cursor().top() - start;
-                let tall_id = Id::new("settings-tallest");
+                let tall_id = Id::unique("settings-tallest");
                 let tall = ui
                     .data(|d| d.get_temp::<f32>(tall_id).unwrap_or(MIN_PAGE_H))
                     .max(used);
@@ -176,7 +176,7 @@ impl Screens<'_> {
                 self.look_button(ui);
 
                 // A picker drag changes the colour every frame; save once on release.
-                let pending_id = Id::new("settings-colour-save-pending");
+                let pending_id = Id::unique("settings-colour-save-pending");
                 let pending = ui.data(|d| d.get_temp::<bool>(pending_id).unwrap_or(false));
                 let held = ui.input(|i| i.pointer.any_down());
                 e.changed |= pending && !held;
@@ -210,7 +210,7 @@ impl Screens<'_> {
         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::hover());
         let r = Rect::from_center_size(row.center(), vec2(240.0, 33.0));
         let label = self.app.config.look.label();
-        let button = button_at(ui, r, Id::new("look"), &label, Glow::Amber);
+        let button = button_at(ui, r, Id::unique("look"), &label, Glow::Amber);
         tip(&button, LOOK_TIP);
         if button.clicked() {
             self.app.open_look_picker();
@@ -240,7 +240,7 @@ impl Screens<'_> {
                 })
                 .collect();
             let current = &self.app.config.league;
-            let id = Id::new("settings-league");
+            let id = Id::unique("settings-league");
             if let Some(chosen) = dropdown(ui, control(r), id, current, current, &choices) {
                 self.app.config.league = chosen;
                 // An explicit pick pins the league (stops auto-resolve).
@@ -306,7 +306,7 @@ impl Screens<'_> {
     fn session_page(&mut self, ui: &mut Ui, ctx: &egui::Context, e: &mut Edits) {
         let r = option_row(ui, "POESESSID", "", "");
         let mut sid = self.app.config.poesessid.clone().unwrap_or_default();
-        let show_id = Id::new("show-poesessid");
+        let show_id = Id::unique("show-poesessid");
         let mut show = ui.data(|d| d.get_temp::<bool>(show_id).unwrap_or(false));
         let mut edited = false;
         let mut paste = false;
@@ -333,7 +333,7 @@ impl Screens<'_> {
                 quiet: false,
                 help,
             };
-            if icon_button(ui, slot(n), Id::new(("session", n as u8)), &b).clicked() {
+            if icon_button(ui, slot(n), Id::unique(("session", n as u8)), &b).clicked() {
                 match n as u8 {
                     0 => paste = true,
                     1 => copy_session_id(&sid),
@@ -359,7 +359,7 @@ impl Screens<'_> {
             field,
             &mut sid,
             &Entry {
-                id: Id::new("poesessid"),
+                id: Id::unique("poesessid"),
                 hint: "session cookie",
                 center: false,
                 password: !show,
@@ -371,17 +371,17 @@ impl Screens<'_> {
         resp.context_menu(|ui| {
             if ui.button("Copy").clicked() {
                 copy_session_id(&sid);
-                ui.close_menu();
+                ui.close();
             }
             if ui.button("Cut").clicked() {
                 copy_session_id(&sid);
                 sid.clear();
                 edited = true;
-                ui.close_menu();
+                ui.close();
             }
             if ui.button("Paste").clicked() {
                 paste = true;
-                ui.close_menu();
+                ui.close();
             }
         });
         if edited {
@@ -413,7 +413,7 @@ impl Screens<'_> {
                 field,
                 &mut cf,
                 &Entry {
-                    id: Id::new("cf-clearance"),
+                    id: Id::unique("cf-clearance"),
                     hint: "cookie value",
                     center: false,
                     password: true,
@@ -482,7 +482,7 @@ impl Screens<'_> {
                 vec2(132.0, 26.0),
             );
             let resp = ui
-                .interact(well, Id::new(("hotkey", label)), Sense::click())
+                .interact(well, Id::unique(("hotkey", label)), Sense::click())
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             let p = ui.painter();
             well_at(p, well, resp.hovered() || recording);
@@ -547,7 +547,7 @@ impl Screens<'_> {
                     pos2(r.right() - 74.0 - n * 79.0, r.center().y - 12.0),
                     vec2(74.0, 24.0),
                 );
-                e.changed |= kit::place(ui, well, Id::new(("fixed", n as u8)), |ui| {
+                e.changed |= kit::place(ui, well, Id::unique(("fixed", n as u8)), |ui| {
                     ui.add_sized(well.size(), egui::DragValue::new(v).speed(2))
                         .changed()
                 });
@@ -581,7 +581,7 @@ impl Screens<'_> {
                 pos2(r.left() + i as f32 * (w + gap), r.top()),
                 vec2(w, 31.0),
             );
-            if button_at(ui, at, Id::new(("preset", i)), preset.name, Glow::Amber).clicked() {
+            if button_at(ui, at, Id::unique(("preset", i)), preset.name, Glow::Amber).clicked() {
                 self.app.config.theme = preset.theme;
                 e.changed = true;
             }
@@ -603,7 +603,7 @@ impl Screens<'_> {
             let at = vec2((i % 2) as f32 * (w + 6.0), (i / 2) as f32 * 32.0);
             let r = Rect::from_min_size(area.min + at, vec2(w, 30.0));
             if color_cell(ui, r, label, hex) {
-                ui.data_mut(|d| d.insert_temp(Id::new("settings-colour-save-pending"), true));
+                ui.data_mut(|d| d.insert_temp(Id::unique("settings-colour-save-pending"), true));
             }
         }
     }
@@ -712,7 +712,7 @@ fn pick(ui: &mut Ui, r: Rect, id: &str, value: &mut String, choices: &[(&str, &s
             help: "",
         })
         .collect();
-    let Some(chosen) = dropdown(ui, control(r), Id::new(id), value, shown, &choices) else {
+    let Some(chosen) = dropdown(ui, control(r), Id::unique(id), value, shown, &choices) else {
         return false;
     };
     *value = chosen;
@@ -724,7 +724,7 @@ fn toggle(ui: &mut Ui, r: Rect, on: &mut bool) -> bool {
     kit::place(
         ui,
         at,
-        Id::new(("ring", at.min.y as i32, at.min.x as i32)),
+        Id::unique(("ring", at.min.y as i32, at.min.x as i32)),
         |ui| ring(ui, on).changed(),
     )
 }
@@ -749,7 +749,7 @@ fn slide(
         pos2(r.right() - 50.0 - w, r.center().y - 11.0),
         vec2(w, 22.0),
     );
-    kit::place(ui, at, Id::new(("slider", at.min.y as i32)), |ui| {
+    kit::place(ui, at, Id::unique(("slider", at.min.y as i32)), |ui| {
         slider(ui, w, value, range)
     })
 }
@@ -761,8 +761,8 @@ fn settled(resp: &egui::Response) -> bool {
 
 fn help(ui: &mut Ui, text: &str) {
     ui.add_space(6.0);
-    egui::Frame::none()
-        .inner_margin(egui::Margin::symmetric(12.0, 0.0))
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(12, 0))
         .show(ui, |ui| prose(ui, text, ASH, 13.5, Align::Min));
     ui.add_space(9.0);
 }
@@ -785,7 +785,7 @@ fn macro_command(
             field,
             cmd,
             &Entry {
-                id: Id::new(("macro", label)),
+                id: Id::unique(("macro", label)),
                 hint: "command",
                 center: false,
                 password: false,
@@ -845,7 +845,7 @@ fn session_status(ui: &mut Ui, r: Rect, status: &SessionCheck, has_session: bool
         plain(18.0),
         color,
     );
-    let resp = ui.interact(r, Id::new("session-status"), Sense::hover());
+    let resp = ui.interact(r, Id::unique("session-status"), Sense::hover());
     tip(&resp, &text);
 }
 
@@ -867,7 +867,7 @@ fn color_cell(ui: &mut Ui, r: Rect, label: &str, hex: &mut String) -> bool {
     let shown = super::theme::effective(hex).unwrap_or(Color32::GRAY);
     let mut rgb = [shown.r(), shown.g(), shown.b()];
     let at = Rect::from_min_size(pos2(r.right() - 48.0, r.center().y - 9.0), vec2(40.0, 18.0));
-    let changed = kit::place(ui, at, Id::new(("swatch", label)), |ui| {
+    let changed = kit::place(ui, at, Id::unique(("swatch", label)), |ui| {
         ui.spacing_mut().interact_size = at.size();
         ui.color_edit_button_srgb(&mut rgb).changed()
     });

@@ -1,7 +1,7 @@
 //! The settings surface. Edits persist on change; startup-only fields say so.
 
 use egui::ecolor::Hsva;
-use egui::{pos2, vec2, Align, Align2, Color32, CursorIcon, Rect, Rounding, Sense, Stroke, Ui};
+use egui::{pos2, vec2, Align, Align2, Color32, CornerRadius, CursorIcon, Rect, Sense, Stroke, Ui};
 use egui_phosphor::regular as ph;
 
 use super::Screens;
@@ -120,8 +120,8 @@ impl Screens<'_> {
         }
         let mut edits = Edits::default();
         self.settings_tabs(ui);
-        egui::Frame::none()
-            .inner_margin(egui::Margin::symmetric(PAD, 12.0))
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(PAD as i8, 12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 self.config_invalid_notice(ui);
@@ -155,10 +155,10 @@ impl Screens<'_> {
         kit::row(ui, TAB_H, |ui, rect| {
             ui.painter().rect_filled(
                 rect,
-                Rounding {
+                CornerRadius {
                     nw: SURFACE_ROUNDING,
                     ne: SURFACE_ROUNDING,
-                    ..Rounding::ZERO
+                    ..CornerRadius::ZERO
                 },
                 theme.ground,
             );
@@ -172,15 +172,15 @@ impl Screens<'_> {
                 let cell = Rect::from_min_size(pos2(x, rect.top()), vec2(width, TAB_H));
                 x = cell.right();
                 let response = ui
-                    .interact(cell, ui.id().with(name), Sense::click())
+                    .interact(cell, ui.scope_id().with(name), Sense::click())
                     .on_hover_cursor(CursorIcon::PointingHand);
                 if picked {
-                    let nw = if i == 0 { SURFACE_ROUNDING } else { 0.0 };
+                    let nw = if i == 0 { SURFACE_ROUNDING } else { 0 };
                     ui.painter().rect_filled(
                         cell,
-                        Rounding {
+                        CornerRadius {
                             nw,
-                            ..Rounding::ZERO
+                            ..CornerRadius::ZERO
                         },
                         theme.overlay_fill.to_opaque(),
                     );
@@ -239,7 +239,7 @@ impl Screens<'_> {
             let elided = galley.elided;
             let shown = put(ui, rect.left_center(), Align2::LEFT_CENTER, galley);
             if elided {
-                ui.interact(shown, ui.id().with("note"), Sense::hover())
+                ui.interact(shown, ui.scope_id().with("note"), Sense::hover())
                     .tip(text);
             }
         });
@@ -363,7 +363,7 @@ impl Screens<'_> {
         let theme = active();
         setting(ui, "POESESSID", |ui| {
             let mut sid = self.app.config.poesessid.clone().unwrap_or_default();
-            let show_id = egui::Id::new("show-poesessid");
+            let show_id = egui::Id::unique("show-poesessid");
             let mut show = ui.data_mut(|d| d.get_temp::<bool>(show_id).unwrap_or(false));
             let field = secret("trade site session cookie", !show).show(ui, &mut sid);
             let mut edited = field.changed();
@@ -397,17 +397,17 @@ impl Screens<'_> {
             field.context_menu(|ui| {
                 if ui.button("Copy").clicked() {
                     copy_session_id(&sid);
-                    ui.close_menu();
+                    ui.close();
                 }
                 if ui.button("Cut").clicked() {
                     copy_session_id(&sid);
                     sid.clear();
                     edited = true;
-                    ui.close_menu();
+                    ui.close();
                 }
                 if ui.button("Paste").clicked() {
                     paste = true;
-                    ui.close_menu();
+                    ui.close();
                 }
             });
             if edited {
@@ -628,7 +628,7 @@ impl Screens<'_> {
                     vec2(146.0, 26.0),
                 );
                 let response = ui
-                    .interact(cell, ui.id().with(("colour", i)), Sense::click())
+                    .interact(cell, ui.scope_id().with(("colour", i)), Sense::click())
                     .on_hover_cursor(CursorIcon::PointingHand);
                 if i == selected || response.hovered() {
                     ui.painter()
@@ -643,6 +643,7 @@ impl Screens<'_> {
                     3.0,
                     parse_hex(slots[i]).unwrap_or(Color32::GRAY),
                     Stroke::new(1.0_f32, theme.faint),
+                    egui::StrokeKind::Middle,
                 );
                 let font = if i == selected {
                     strong(14.0)
@@ -711,7 +712,7 @@ impl Screens<'_> {
             self.app.looks.strip.swatch = Some((picked, [c.h, c.s, c.v]));
         }
         // A drag changes the colour every frame; save once on release.
-        let pending_id = egui::Id::new("settings-colour-save-pending");
+        let pending_id = egui::Id::unique("settings-colour-save-pending");
         let pending = touched || ui.data(|d| d.get_temp::<bool>(pending_id).unwrap_or(false));
         let held = ui.input(|i| i.pointer.any_down());
         edits.save |= pending && !held;
@@ -870,16 +871,16 @@ fn preset_card(
     let theme = active();
     let colours = Theme::from_config(preset);
     let response = ui
-        .interact(cell, ui.id().with(name), Sense::click())
+        .interact(cell, ui.scope_id().with(name), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     ui.painter().rect_filled(cell, RADIUS, colours.header_bg);
     let slab = cell.with_max_x(cell.left() + 34.0);
     ui.painter().rect_filled(
         slab,
-        Rounding {
+        CornerRadius {
             nw: RADIUS,
             sw: RADIUS,
-            ..Rounding::ZERO
+            ..CornerRadius::ZERO
         },
         colours.accent_gold,
     );
@@ -916,6 +917,7 @@ fn preset_card(
         cell,
         RADIUS,
         Stroke::new(if same { 2.0 } else { 1.0_f32 }, edge),
+        egui::StrokeKind::Middle,
     );
     response.clicked()
 }
@@ -928,14 +930,15 @@ fn sample(ui: &mut Ui) {
             RADIUS,
             theme.ground,
             Stroke::new(1.0_f32, theme.overlay_stroke),
+            egui::StrokeKind::Middle,
         );
         let slab = rect.with_max_x(rect.left() + 118.0);
         ui.painter().rect_filled(
             slab,
-            Rounding {
+            CornerRadius {
                 nw: RADIUS,
                 sw: RADIUS,
-                ..Rounding::ZERO
+                ..CornerRadius::ZERO
             },
             theme.accent_gold,
         );
@@ -1006,5 +1009,6 @@ fn gradient(ui: &Ui, track: Rect, color: impl Fn(f32) -> Color32) {
         track.expand(0.5),
         2.0,
         Stroke::new(1.0_f32, mix(theme.header_bg, theme.ink, 0.2)),
+        egui::StrokeKind::Middle,
     );
 }

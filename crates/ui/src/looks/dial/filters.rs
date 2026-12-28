@@ -127,7 +127,7 @@ impl Screens<'_> {
                 Row::Note(i) => Some(&self.app.unfilterable_mods[i]),
                 _ => None,
             };
-            let room = plan.left_span(from, plan.row_h).width() - 24.0;
+            let room = plan.left_span(from, plan.row_h).width() - 22.0;
             let long = text.is_some_and(|t| {
                 line(ui, t.as_str(), regular(13.5), Color32::PLACEHOLDER)
                     .size()
@@ -250,7 +250,7 @@ impl Screens<'_> {
             ("max", &mut self.app.price_filter.max),
         ] {
             let slot = Rect::from_min_size(pos2(x, y - 10.0), vec2(52.0, 20.0));
-            changed |= field(ui, slot, Id::new(("price", name)), value, name)
+            changed |= field(ui, slot, Id::unique(("price", name)), value, name)
                 .response
                 .changed();
             x += 60.0;
@@ -304,7 +304,7 @@ fn note(ui: &Ui, rect: Rect, text: &str) {
     let words = words_for(ui, &text, ink.dim, rect.width() - 20.0, rect.height());
     let at = at + vec2(18.0, 0.0);
     put(ui.painter(), Align2::LEFT_CENTER, at, words);
-    let resp = ui.interact(rect, Id::new(("note", &text)), Sense::hover());
+    let resp = ui.interact(rect, Id::unique(("note", &text)), Sense::hover());
     tip(
         ui,
         &resp,
@@ -374,7 +374,7 @@ fn stat_cell(ui: &mut Ui, rect: Rect, i: usize, row: &mut StatFilterRow, rolled:
         ui,
         rect,
         Bound {
-            id: Id::new(("stat", i)),
+            id: Id::unique(("stat", i)),
             text: &text,
             aside: if row.is_implicit { "implicit" } else { "" },
             ink: color,
@@ -395,7 +395,7 @@ fn gear_cell(ui: &mut Ui, rect: Rect, i: usize, row: &mut EquipmentRow, roll: Op
         ui,
         rect,
         Bound {
-            id: Id::new(("gear", i)),
+            id: Id::unique(("gear", i)),
             text: row.label.trim_end_matches(" Rating"),
             aside: "",
             ink: ink().mark,
@@ -421,7 +421,7 @@ fn min_cell(
         ui,
         rect,
         Bound {
-            id: Id::new(("min", label)),
+            id: Id::unique(("min", label)),
             text: label,
             aside: "",
             ink: ink().mark,
@@ -471,7 +471,7 @@ fn step_for(roll: f64) -> f64 {
 fn bound(ui: &mut Ui, rect: Rect, b: Bound<'_>) -> bool {
     let ink = ink();
     let mut changed = false;
-    let editing_key = Id::new("editing");
+    let editing_key = Id::unique("editing");
     let editing = ui.data(|d| d.get_temp::<Id>(editing_key)) == Some(b.id);
     let text_y = rect.center().y - 3.5;
     let gauge_y = rect.bottom() - 3.0;
@@ -705,7 +705,7 @@ fn state_switch(ui: &Ui, rect: Rect, label: &str, state: &mut MiscState) -> bool
             vec2(STOP, slot.height()),
         );
         let resp = ui
-            .interact(stop, Id::new(("switch", label, i)), Sense::click())
+            .interact(stop, Id::unique(("switch", label, i)), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand);
         if resp.clicked() {
             *state = value;

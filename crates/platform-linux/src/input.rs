@@ -6,7 +6,7 @@
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::io;
-use std::os::unix::io::AsRawFd;
+use std::os::fd::AsFd;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, SendError, Sender};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
@@ -14,8 +14,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use evdev::raw_stream::RawDevice;
-use evdev::{AttributeSetRef, InputEvent, InputEventKind, Key, Synchronization};
-use nix::poll::{poll, PollFd, PollFlags};
+use evdev::{AttributeSetRef, EventSummary, InputEvent, KeyCode, SynchronizationCode};
+use nix::poll::{poll, PollFd, PollFlags, PollTimeout};
 use tracing::{debug, warn};
 
 const BY_ID_DIR: &str = "/dev/input/by-id";
@@ -39,13 +39,13 @@ const R_SHIFT: u8 = 1 << 5;
 const CTRL: u8 = L_CTRL | R_CTRL;
 const ALT: u8 = L_ALT | R_ALT;
 const SHIFT: u8 = L_SHIFT | R_SHIFT;
-const MODIFIER_KEYS: [(Key, u8); 6] = [
-    (Key::KEY_LEFTCTRL, L_CTRL),
-    (Key::KEY_RIGHTCTRL, R_CTRL),
-    (Key::KEY_LEFTALT, L_ALT),
-    (Key::KEY_RIGHTALT, R_ALT),
-    (Key::KEY_LEFTSHIFT, L_SHIFT),
-    (Key::KEY_RIGHTSHIFT, R_SHIFT),
+const MODIFIER_KEYS: [(KeyCode, u8); 6] = [
+    (KeyCode::KEY_LEFTCTRL, L_CTRL),
+    (KeyCode::KEY_RIGHTCTRL, R_CTRL),
+    (KeyCode::KEY_LEFTALT, L_ALT),
+    (KeyCode::KEY_RIGHTALT, R_ALT),
+    (KeyCode::KEY_LEFTSHIFT, L_SHIFT),
+    (KeyCode::KEY_RIGHTSHIFT, R_SHIFT),
 ];
 
 /// A recognized global hotkey press.
@@ -68,7 +68,7 @@ pub enum HotkeyEvent {
 /// A key plus an exact modifier combination, e.g. `"Ctrl+Alt+C"` / `"F5"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Binding {
-    key: Key,
+    key: KeyCode,
     ctrl: bool,
     alt: bool,
     shift: bool,
@@ -103,13 +103,13 @@ impl Binding {
         })
     }
 
-    fn matches(self, key: Key, ctrl: bool, alt: bool, shift: bool) -> bool {
+    fn matches(self, key: KeyCode, ctrl: bool, alt: bool, shift: bool) -> bool {
         self.key == key && self.ctrl == ctrl && self.alt == alt && self.shift == shift
     }
 
     /// Whether this is exactly POE2's own copy combo (Ctrl+C).
     fn is_native_copy(self) -> bool {
-        self.key == Key::KEY_C && self.ctrl && !self.alt && !self.shift
+        self.key == KeyCode::KEY_C && self.ctrl && !self.alt && !self.shift
     }
 }
 
@@ -126,31 +126,31 @@ impl Default for HotkeyBindings {
     fn default() -> Self {
         HotkeyBindings {
             quick: Binding {
-                key: Key::KEY_C,
+                key: KeyCode::KEY_C,
                 ctrl: true,
                 alt: false,
                 shift: false,
             },
             close: Binding {
-                key: Key::KEY_ESC,
+                key: KeyCode::KEY_ESC,
                 ctrl: false,
                 alt: false,
                 shift: false,
             },
             macro_: Binding {
-                key: Key::KEY_F5,
+                key: KeyCode::KEY_F5,
                 ctrl: false,
                 alt: false,
                 shift: false,
             },
             macro2: Binding {
-                key: Key::KEY_F2,
+                key: KeyCode::KEY_F2,
                 ctrl: false,
                 alt: false,
                 shift: false,
             },
             settings: Binding {
-                key: Key::KEY_S,
+                key: KeyCode::KEY_S,
                 ctrl: true,
                 alt: true,
                 shift: false,
@@ -190,7 +190,7 @@ impl HotkeyBindings {
     }
 
     /// Which action a key-press maps to, given the exact modifier state.
-    fn event_for(&self, key: Key, ctrl: bool, alt: bool, shift: bool) -> Option<HotkeyEvent> {
+    fn event_for(&self, key: KeyCode, ctrl: bool, alt: bool, shift: bool) -> Option<HotkeyEvent> {
         if self.quick.matches(key, ctrl, alt, shift) {
             Some(HotkeyEvent::QuickCopy)
         } else if self.close.matches(key, ctrl, alt, shift) {
@@ -207,8 +207,8 @@ impl HotkeyBindings {
     }
 }
 
-/// Map a key name (`"c"`, `"f5"`, `"escape"`, `"space"`, …) to an evdev [`Key`].
-fn key_from_name(name: &str) -> Option<Key> {
+/// Map a key name (`"c"`, `"f5"`, `"escape"`, `"space"`, …) to an evdev [`KeyCode`].
+fn key_from_name(name: &str) -> Option<KeyCode> {
     let n = name.to_ascii_lowercase();
     if let Some(c) = n.chars().next() {
         if n.len() == 1 && c.is_ascii_alphanumeric() {
@@ -216,64 +216,64 @@ fn key_from_name(name: &str) -> Option<Key> {
         }
     }
     Some(match n.as_str() {
-        "escape" | "esc" => Key::KEY_ESC,
-        "enter" | "return" => Key::KEY_ENTER,
-        "space" => Key::KEY_SPACE,
-        "tab" => Key::KEY_TAB,
-        "f1" => Key::KEY_F1,
-        "f2" => Key::KEY_F2,
-        "f3" => Key::KEY_F3,
-        "f4" => Key::KEY_F4,
-        "f5" => Key::KEY_F5,
-        "f6" => Key::KEY_F6,
-        "f7" => Key::KEY_F7,
-        "f8" => Key::KEY_F8,
-        "f9" => Key::KEY_F9,
-        "f10" => Key::KEY_F10,
-        "f11" => Key::KEY_F11,
-        "f12" => Key::KEY_F12,
+        "escape" | "esc" => KeyCode::KEY_ESC,
+        "enter" | "return" => KeyCode::KEY_ENTER,
+        "space" => KeyCode::KEY_SPACE,
+        "tab" => KeyCode::KEY_TAB,
+        "f1" => KeyCode::KEY_F1,
+        "f2" => KeyCode::KEY_F2,
+        "f3" => KeyCode::KEY_F3,
+        "f4" => KeyCode::KEY_F4,
+        "f5" => KeyCode::KEY_F5,
+        "f6" => KeyCode::KEY_F6,
+        "f7" => KeyCode::KEY_F7,
+        "f8" => KeyCode::KEY_F8,
+        "f9" => KeyCode::KEY_F9,
+        "f10" => KeyCode::KEY_F10,
+        "f11" => KeyCode::KEY_F11,
+        "f12" => KeyCode::KEY_F12,
         _ => return None,
     })
 }
 
-fn ascii_key(c: char) -> Option<Key> {
+fn ascii_key(c: char) -> Option<KeyCode> {
     Some(match c {
-        'a' => Key::KEY_A,
-        'b' => Key::KEY_B,
-        'c' => Key::KEY_C,
-        'd' => Key::KEY_D,
-        'e' => Key::KEY_E,
-        'f' => Key::KEY_F,
-        'g' => Key::KEY_G,
-        'h' => Key::KEY_H,
-        'i' => Key::KEY_I,
-        'j' => Key::KEY_J,
-        'k' => Key::KEY_K,
-        'l' => Key::KEY_L,
-        'm' => Key::KEY_M,
-        'n' => Key::KEY_N,
-        'o' => Key::KEY_O,
-        'p' => Key::KEY_P,
-        'q' => Key::KEY_Q,
-        'r' => Key::KEY_R,
-        's' => Key::KEY_S,
-        't' => Key::KEY_T,
-        'u' => Key::KEY_U,
-        'v' => Key::KEY_V,
-        'w' => Key::KEY_W,
-        'x' => Key::KEY_X,
-        'y' => Key::KEY_Y,
-        'z' => Key::KEY_Z,
-        '0' => Key::KEY_0,
-        '1' => Key::KEY_1,
-        '2' => Key::KEY_2,
-        '3' => Key::KEY_3,
-        '4' => Key::KEY_4,
-        '5' => Key::KEY_5,
-        '6' => Key::KEY_6,
-        '7' => Key::KEY_7,
-        '8' => Key::KEY_8,
-        '9' => Key::KEY_9,
+        'a' => KeyCode::KEY_A,
+        'b' => KeyCode::KEY_B,
+        'c' => KeyCode::KEY_C,
+        'd' => KeyCode::KEY_D,
+        'e' => KeyCode::KEY_E,
+        'f' => KeyCode::KEY_F,
+        'g' => KeyCode::KEY_G,
+        'h' => KeyCode::KEY_H,
+        'i' => KeyCode::KEY_I,
+        'j' => KeyCode::KEY_J,
+        'k' => KeyCode::KEY_K,
+        'l' => KeyCode::KEY_L,
+        'm' => KeyCode::KEY_M,
+        'n' => KeyCode::KEY_N,
+        'o' => KeyCode::KEY_O,
+        'p' => KeyCode::KEY_P,
+        'q' => KeyCode::KEY_Q,
+        'r' => KeyCode::KEY_R,
+        's' => KeyCode::KEY_S,
+        't' => KeyCode::KEY_T,
+        'u' => KeyCode::KEY_U,
+        'v' => KeyCode::KEY_V,
+        'w' => KeyCode::KEY_W,
+        'x' => KeyCode::KEY_X,
+        'y' => KeyCode::KEY_Y,
+        'z' => KeyCode::KEY_Z,
+        '0' => KeyCode::KEY_0,
+        '1' => KeyCode::KEY_1,
+        '2' => KeyCode::KEY_2,
+        '3' => KeyCode::KEY_3,
+        '4' => KeyCode::KEY_4,
+        '5' => KeyCode::KEY_5,
+        '6' => KeyCode::KEY_6,
+        '7' => KeyCode::KEY_7,
+        '8' => KeyCode::KEY_8,
+        '9' => KeyCode::KEY_9,
         _ => return None,
     })
 }
@@ -601,13 +601,13 @@ fn caps_are_keyboard(caps: &str) -> bool {
         .rev()
         .map(|word| usize::from_str_radix(word, 16).unwrap_or(0))
         .collect();
-    let has = |key: Key| {
+    let has = |key: KeyCode| {
         let bit = usize::from(key.code());
         words
             .get(bit / bits)
             .is_some_and(|word| word >> (bit % bits) & 1 == 1)
     };
-    has(Key::KEY_LEFTCTRL) && ('a'..='z').filter_map(ascii_key).all(has)
+    has(KeyCode::KEY_LEFTCTRL) && ('a'..='z').filter_map(ascii_key).all(has)
 }
 
 fn is_own_device(path: &Path) -> bool {
@@ -619,14 +619,14 @@ fn is_own_device(path: &Path) -> bool {
         .is_some_and(|name| name.trim() == OWN_VIRTUAL_KBD)
 }
 
-fn modifier_bit(key: Key) -> u8 {
+fn modifier_bit(key: KeyCode) -> u8 {
     MODIFIER_KEYS
         .iter()
         .find(|(k, _)| *k == key)
         .map_or(0, |(_, bit)| *bit)
 }
 
-fn modifier_mask(keys: &AttributeSetRef<Key>) -> u8 {
+fn modifier_mask(keys: &AttributeSetRef<KeyCode>) -> u8 {
     MODIFIER_KEYS
         .iter()
         .filter(|(k, _)| keys.contains(*k))
@@ -638,9 +638,9 @@ fn key_mask(device: &RawDevice) -> Option<u8> {
 }
 
 fn readable(device: &RawDevice, timeout: Duration) -> bool {
-    let ms = i32::try_from(timeout.as_millis()).unwrap_or(i32::MAX);
-    let mut fds = [PollFd::new(device.as_raw_fd(), PollFlags::POLLIN)];
-    poll(&mut fds, ms) != Ok(0)
+    let timeout = PollTimeout::try_from(timeout).unwrap_or(PollTimeout::MAX);
+    let mut fds = [PollFd::new(device.as_fd(), PollFlags::POLLIN)];
+    poll(&mut fds, timeout) != Ok(0)
 }
 
 enum Stop {
@@ -695,8 +695,8 @@ impl Reader {
     ) -> Result<(), Stop> {
         let mut stale = false;
         for event in events {
-            match event.kind() {
-                InputEventKind::Synchronization(Synchronization::SYN_DROPPED) => {
+            match event.destructure() {
+                EventSummary::Synchronization(_, SynchronizationCode::SYN_DROPPED, _) => {
                     // EVIOCGKEY flushes queued key events, so the rest of this batch predates it.
                     self.dropping = true;
                     stale = true;
@@ -704,18 +704,20 @@ impl Reader {
                         self.set_mask(mask)?;
                     }
                 }
-                InputEventKind::Synchronization(Synchronization::SYN_REPORT) if self.dropping => {
+                EventSummary::Synchronization(_, SynchronizationCode::SYN_REPORT, _)
+                    if self.dropping =>
+                {
                     self.dropping = false;
                 }
                 _ if self.dropping || stale => {}
-                InputEventKind::Key(key) => self.key(key, event.value())?,
+                EventSummary::Key(_, key, value) => self.key(key, value)?,
                 _ => {}
             }
         }
         Ok(())
     }
 
-    fn key(&mut self, key: Key, value: i32) -> Result<(), Stop> {
+    fn key(&mut self, key: KeyCode, value: i32) -> Result<(), Stop> {
         let bit = modifier_bit(key);
         if bit != 0 {
             self.set_mask(if value == 0 {
@@ -730,7 +732,7 @@ impl Reader {
         }
         let merged = lock(&self.mods).merged();
         let (ctrl, alt, shift) = (merged & CTRL != 0, merged & ALT != 0, merged & SHIFT != 0);
-        if alt && key == Key::KEY_TAB {
+        if alt && key == KeyCode::KEY_TAB {
             self.tx.send(HotkeyEvent::Close)?;
         }
         let matched = self
@@ -769,10 +771,10 @@ mod tests {
     #[test]
     fn parses_modifiers_and_key() {
         let b = Binding::parse("Ctrl+Alt+C").unwrap();
-        assert!(b.ctrl && b.alt && !b.shift && b.key == Key::KEY_C);
+        assert!(b.ctrl && b.alt && !b.shift && b.key == KeyCode::KEY_C);
         let f5 = Binding::parse("F5").unwrap();
-        assert!(!f5.ctrl && !f5.alt && f5.key == Key::KEY_F5);
-        assert_eq!(Binding::parse("escape").unwrap().key, Key::KEY_ESC);
+        assert!(!f5.ctrl && !f5.alt && f5.key == KeyCode::KEY_F5);
+        assert_eq!(Binding::parse("escape").unwrap().key, KeyCode::KEY_ESC);
         assert!(Binding::parse("Ctrl+Nonsense").is_err());
     }
 
@@ -781,13 +783,13 @@ mod tests {
         let spaced = Binding::parse("CONTROL + alt + c").unwrap();
         let tight = Binding::parse("ctrl+ALT+C").unwrap();
         assert_eq!(spaced, tight);
-        assert!(spaced.ctrl && spaced.alt && !spaced.shift && spaced.key == Key::KEY_C);
+        assert!(spaced.ctrl && spaced.alt && !spaced.shift && spaced.key == KeyCode::KEY_C);
     }
 
     #[test]
     fn parse_handles_shift_and_control_alias() {
         let b = Binding::parse("Shift+Control+A").unwrap();
-        assert!(b.ctrl && b.shift && !b.alt && b.key == Key::KEY_A);
+        assert!(b.ctrl && b.shift && !b.alt && b.key == KeyCode::KEY_A);
     }
 
     #[test]
@@ -800,23 +802,23 @@ mod tests {
 
     #[test]
     fn parse_last_key_segment_wins() {
-        assert_eq!(Binding::parse("a+b").unwrap().key, Key::KEY_B);
+        assert_eq!(Binding::parse("a+b").unwrap().key, KeyCode::KEY_B);
     }
 
     #[test]
     fn key_from_name_covers_letters_digits_and_named_keys() {
-        assert_eq!(key_from_name("c"), Some(Key::KEY_C));
-        assert_eq!(key_from_name("Z"), Some(Key::KEY_Z));
-        assert_eq!(key_from_name("0"), Some(Key::KEY_0));
-        assert_eq!(key_from_name("9"), Some(Key::KEY_9));
-        assert_eq!(key_from_name("esc"), Some(Key::KEY_ESC));
-        assert_eq!(key_from_name("Escape"), Some(Key::KEY_ESC));
-        assert_eq!(key_from_name("return"), Some(Key::KEY_ENTER));
-        assert_eq!(key_from_name("enter"), Some(Key::KEY_ENTER));
-        assert_eq!(key_from_name("space"), Some(Key::KEY_SPACE));
-        assert_eq!(key_from_name("tab"), Some(Key::KEY_TAB));
-        assert_eq!(key_from_name("f1"), Some(Key::KEY_F1));
-        assert_eq!(key_from_name("F12"), Some(Key::KEY_F12));
+        assert_eq!(key_from_name("c"), Some(KeyCode::KEY_C));
+        assert_eq!(key_from_name("Z"), Some(KeyCode::KEY_Z));
+        assert_eq!(key_from_name("0"), Some(KeyCode::KEY_0));
+        assert_eq!(key_from_name("9"), Some(KeyCode::KEY_9));
+        assert_eq!(key_from_name("esc"), Some(KeyCode::KEY_ESC));
+        assert_eq!(key_from_name("Escape"), Some(KeyCode::KEY_ESC));
+        assert_eq!(key_from_name("return"), Some(KeyCode::KEY_ENTER));
+        assert_eq!(key_from_name("enter"), Some(KeyCode::KEY_ENTER));
+        assert_eq!(key_from_name("space"), Some(KeyCode::KEY_SPACE));
+        assert_eq!(key_from_name("tab"), Some(KeyCode::KEY_TAB));
+        assert_eq!(key_from_name("f1"), Some(KeyCode::KEY_F1));
+        assert_eq!(key_from_name("F12"), Some(KeyCode::KEY_F12));
     }
 
     #[test]
@@ -831,21 +833,21 @@ mod tests {
     fn exact_match_maps_quick_and_others() {
         let b = HotkeyBindings::default();
         assert_eq!(
-            b.event_for(Key::KEY_C, true, false, false),
+            b.event_for(KeyCode::KEY_C, true, false, false),
             Some(HotkeyEvent::QuickCopy)
         );
-        assert_eq!(b.event_for(Key::KEY_C, true, true, false), None);
-        assert_eq!(b.event_for(Key::KEY_C, false, false, false), None);
+        assert_eq!(b.event_for(KeyCode::KEY_C, true, true, false), None);
+        assert_eq!(b.event_for(KeyCode::KEY_C, false, false, false), None);
         assert_eq!(
-            b.event_for(Key::KEY_F5, false, false, false),
+            b.event_for(KeyCode::KEY_F5, false, false, false),
             Some(HotkeyEvent::Macro)
         );
         assert_eq!(
-            b.event_for(Key::KEY_F2, false, false, false),
+            b.event_for(KeyCode::KEY_F2, false, false, false),
             Some(HotkeyEvent::Macro2)
         );
         assert_eq!(
-            b.event_for(Key::KEY_ESC, false, false, false),
+            b.event_for(KeyCode::KEY_ESC, false, false, false),
             Some(HotkeyEvent::Close)
         );
     }
@@ -853,9 +855,9 @@ mod tests {
     #[test]
     fn event_for_requires_exact_modifiers() {
         let b = HotkeyBindings::default();
-        assert_eq!(b.event_for(Key::KEY_C, true, false, true), None);
-        assert_eq!(b.event_for(Key::KEY_F5, true, false, false), None);
-        assert_eq!(b.event_for(Key::KEY_X, false, false, false), None);
+        assert_eq!(b.event_for(KeyCode::KEY_C, true, false, true), None);
+        assert_eq!(b.event_for(KeyCode::KEY_F5, true, false, false), None);
+        assert_eq!(b.event_for(KeyCode::KEY_X, false, false, false), None);
     }
 
     #[test]
@@ -863,7 +865,7 @@ mod tests {
         let b = HotkeyBindings::from_strings("not-a-key", "F5", "F2", "Escape", "Ctrl+Alt+S");
         assert_eq!(b.quick, HotkeyBindings::default().quick);
         assert_eq!(
-            b.event_for(Key::KEY_C, true, false, false),
+            b.event_for(KeyCode::KEY_C, true, false, false),
             Some(HotkeyEvent::QuickCopy)
         );
     }
@@ -872,19 +874,19 @@ mod tests {
     fn from_strings_rebinds_to_custom_keys() {
         let b = HotkeyBindings::from_strings("Ctrl+D", "F8", "F9", "Q", "Ctrl+Alt+P");
         assert_eq!(
-            b.event_for(Key::KEY_D, true, false, false),
+            b.event_for(KeyCode::KEY_D, true, false, false),
             Some(HotkeyEvent::QuickCopy)
         );
         assert_eq!(
-            b.event_for(Key::KEY_F8, false, false, false),
+            b.event_for(KeyCode::KEY_F8, false, false, false),
             Some(HotkeyEvent::Macro)
         );
         assert_eq!(
-            b.event_for(Key::KEY_Q, false, false, false),
+            b.event_for(KeyCode::KEY_Q, false, false, false),
             Some(HotkeyEvent::Close)
         );
         assert_eq!(
-            b.event_for(Key::KEY_P, true, true, false),
+            b.event_for(KeyCode::KEY_P, true, true, false),
             Some(HotkeyEvent::OpenSettings)
         );
     }
@@ -944,12 +946,12 @@ mod tests {
         )
     }
 
-    fn key(key: Key, value: i32) -> InputEvent {
-        InputEvent::new(evdev::EventType::KEY, key.code(), value)
+    fn key(key: KeyCode, value: i32) -> InputEvent {
+        *evdev::KeyEvent::new(key, value)
     }
 
-    fn syn(code: Synchronization) -> InputEvent {
-        InputEvent::new(evdev::EventType::SYNCHRONIZATION, code.0, 0)
+    fn syn(code: SynchronizationCode) -> InputEvent {
+        *evdev::SynchronizationEvent::new(code, 0)
     }
 
     fn mods(ctrl: bool, alt: bool) -> HotkeyEvent {
@@ -983,11 +985,11 @@ mod tests {
         let (mut sup, rx) = supervisor();
         let mut r = reader(&mut sup);
         let events = [
-            key(Key::KEY_LEFTCTRL, 1),
-            key(Key::KEY_RIGHTCTRL, 1),
-            key(Key::KEY_RIGHTCTRL, 0),
-            key(Key::KEY_C, 1),
-            key(Key::KEY_LEFTCTRL, 0),
+            key(KeyCode::KEY_LEFTCTRL, 1),
+            key(KeyCode::KEY_RIGHTCTRL, 1),
+            key(KeyCode::KEY_RIGHTCTRL, 0),
+            key(KeyCode::KEY_C, 1),
+            key(KeyCode::KEY_LEFTCTRL, 0),
         ];
         assert!(r.handle_batch(&events, || None).is_ok());
         assert_eq!(
@@ -998,8 +1000,8 @@ mod tests {
                 mods(false, false)
             ]
         );
-        assert_eq!(modifier_bit(Key::KEY_RIGHTALT), R_ALT);
-        assert_eq!(modifier_bit(Key::KEY_C), 0);
+        assert_eq!(modifier_bit(KeyCode::KEY_RIGHTALT), R_ALT);
+        assert_eq!(modifier_bit(KeyCode::KEY_C), 0);
     }
 
     #[test]
@@ -1007,8 +1009,10 @@ mod tests {
         let (mut sup, rx) = supervisor();
         let mut a = reader(&mut sup);
         let mut b = reader(&mut sup);
-        assert!(a.handle_batch(&[key(Key::KEY_LEFTALT, 1)], || None).is_ok());
-        assert!(b.handle_batch(&[key(Key::KEY_TAB, 1)], || None).is_ok());
+        assert!(a
+            .handle_batch(&[key(KeyCode::KEY_LEFTALT, 1)], || None)
+            .is_ok());
+        assert!(b.handle_batch(&[key(KeyCode::KEY_TAB, 1)], || None).is_ok());
         assert_eq!(
             rx.try_iter().collect::<Vec<_>>(),
             vec![mods(false, true), HotkeyEvent::Close]
@@ -1021,30 +1025,36 @@ mod tests {
         let mut r = reader(&mut sup);
         let ok = |res: Result<(), Stop>| assert!(res.is_ok());
         ok(r.handle_batch(
-            &[key(Key::KEY_LEFTCTRL, 1), syn(Synchronization::SYN_REPORT)],
+            &[
+                key(KeyCode::KEY_LEFTCTRL, 1),
+                syn(SynchronizationCode::SYN_REPORT),
+            ],
             || None,
         ));
         ok(r.handle_batch(
-            &[syn(Synchronization::SYN_DROPPED), key(Key::KEY_C, 1)],
+            &[
+                syn(SynchronizationCode::SYN_DROPPED),
+                key(KeyCode::KEY_C, 1),
+            ],
             || Some(0),
         ));
         ok(r.handle_batch(
             &[
-                key(Key::KEY_ESC, 1),
-                syn(Synchronization::SYN_REPORT),
-                key(Key::KEY_F5, 1),
+                key(KeyCode::KEY_ESC, 1),
+                syn(SynchronizationCode::SYN_REPORT),
+                key(KeyCode::KEY_F5, 1),
             ],
             || None,
         ));
         ok(r.handle_batch(
             &[
-                syn(Synchronization::SYN_DROPPED),
-                syn(Synchronization::SYN_REPORT),
-                key(Key::KEY_F2, 1),
+                syn(SynchronizationCode::SYN_DROPPED),
+                syn(SynchronizationCode::SYN_REPORT),
+                key(KeyCode::KEY_F2, 1),
             ],
             || Some(R_CTRL),
         ));
-        ok(r.handle_batch(&[key(Key::KEY_F2, 1)], || None));
+        ok(r.handle_batch(&[key(KeyCode::KEY_F2, 1)], || None));
         assert_eq!(
             rx.try_iter().collect::<Vec<_>>(),
             vec![
@@ -1063,14 +1073,14 @@ mod tests {
         let mut a = reader(&mut sup);
         let mut b = reader(&mut sup);
         assert!(a
-            .handle_batch(&[key(Key::KEY_LEFTCTRL, 1)], || None)
+            .handle_batch(&[key(KeyCode::KEY_LEFTCTRL, 1)], || None)
             .is_ok());
         assert!(b
-            .handle_batch(&[syn(Synchronization::SYN_DROPPED)], || Some(0))
+            .handle_batch(&[syn(SynchronizationCode::SYN_DROPPED)], || Some(0))
             .is_ok());
         assert!(b
             .handle_batch(
-                &[syn(Synchronization::SYN_REPORT), key(Key::KEY_C, 1)],
+                &[syn(SynchronizationCode::SYN_REPORT), key(KeyCode::KEY_C, 1)],
                 || None
             )
             .is_ok());

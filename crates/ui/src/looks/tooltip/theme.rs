@@ -118,12 +118,12 @@ pub(super) const DANGER: Color32 = Color32::from_rgb(0xe8, 0x6a, 0x55);
 
 pub(super) fn install(ctx: &egui::Context, theme: Theme) {
     set_active(theme);
-    let id = egui::Id::new("installed-theme");
+    let id = egui::Id::unique("installed-theme");
     if ctx.data(|d| d.get_temp::<Theme>(id)) == Some(theme) {
         return;
     }
     ctx.data_mut(|d| d.insert_temp(id, theme));
-    ctx.style_mut(style);
+    ctx.global_style_mut(style);
     ctx.request_repaint();
 }
 
@@ -150,7 +150,7 @@ fn style(style: &mut egui::Style) {
         w.weak_bg_fill = header_bg();
         w.bg_stroke = egui::Stroke::new(1.0_f32, stroke.gamma_multiply(0.6));
         w.fg_stroke = egui::Stroke::new(1.0_f32, stroke);
-        w.rounding = 0.0.into();
+        w.corner_radius = 0.0.into();
         w.expansion = 0.0;
     }
 }

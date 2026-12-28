@@ -121,7 +121,7 @@ fn row_of(e: &ResultEntry, now: i64) -> RowData {
     let price = l.price.as_ref();
     RowData {
         amount: price.map_or_else(|| "\u{2014}".to_string(), |p| fmt_amount(p.amount)),
-        currency: price.map(|p| p.currency.clone()).unwrap_or_default(),
+        currency: price.map_or_default(|p| p.currency.clone()),
         presence: l.account.presence(),
         seller: l.account.name.clone(),
         note: String::new(),
@@ -204,7 +204,7 @@ pub(super) fn show_page(
         Page::Failed(text) => {
             let words = notice(ui, &text, BAD);
             let r = Rect::from_center_size(words + vec2(0.0, 28.0), vec2(140.0, 33.0));
-            let retry = button_at(ui, r, Id::new("retry-page"), "Try Again", Glow::Amber);
+            let retry = button_at(ui, r, Id::unique("retry-page"), "Try Again", Glow::Amber);
             if retry.clicked() {
                 asked = Some(pager.page);
             }
@@ -218,7 +218,7 @@ fn notice(ui: &mut Ui, text: &str, color: Color32) -> egui::Pos2 {
     let (area, _) = ui.allocate_exact_size(size, Sense::hover());
     let words = area.shrink2(vec2(20.0, 0.0));
     let words = words.with_min_y(area.top() + area.height() * 0.36);
-    place(ui, words, Id::new("page-notice"), |ui| {
+    place(ui, words, Id::unique("page-notice"), |ui| {
         prose(ui, text, color, 14.5, egui::Align::Center);
         ui.min_rect().center_bottom()
     })
@@ -296,7 +296,7 @@ fn listing(ui: &Ui, r: Rect, index: usize, row: &RowData) {
     let name = put_galley(p, pos2(r.left() + 87.0, mid), Align2::LEFT_CENTER, name);
     if cut {
         let cell = Rect::from_x_y_ranges(name.x_range(), r.y_range());
-        let resp = ui.interact(cell, Id::new(("currency", index)), Sense::hover());
+        let resp = ui.interact(cell, Id::unique(("currency", index)), Sense::hover());
         // Above the row it would land on the item preview.
         if cell.bottom() + 40.0 > surface(ui.ctx()).bottom() {
             tip_beside(&resp, &currency);
@@ -401,7 +401,7 @@ fn action_buttons(
             vec2(23.0, 23.0),
         )
     };
-    let id = |n: usize| Id::new(("listing", index, n));
+    let id = |n: usize| Id::unique(("listing", index, n));
     let chat = |enabled: bool, icon: &'static str, help: &'static str| IconButton {
         icon,
         glow: Glow::Amber,

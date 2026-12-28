@@ -50,10 +50,10 @@ pub(super) fn listing_offers(listings: &[&ResultEntry]) -> Vec<Offer> {
             let indexed = listing.indexed.as_deref().and_then(epoch_secs);
             Offer {
                 amount: price.map_or_else(|| "—".to_string(), |p| fmt_amount(p.amount)),
-                unit: price.map(|p| p.currency.clone()).unwrap_or_default(),
+                unit: price.map_or_default(|p| p.currency.clone()),
                 presence: listing.account.presence(),
                 seller: listing.account.name.clone(),
-                aside: indexed.map(|at| fmt_age(now - at)).unwrap_or_default(),
+                aside: indexed.map_or_default(|at| fmt_age(now - at)),
                 whisper: listing.whisper.clone(),
                 character: listing.account.last_character_name.clone(),
                 hideout_token: listing.hideout_token.clone(),
@@ -78,8 +78,7 @@ pub(super) fn exchange_offers(offers: &[trade_api::ExchangeOffer], pay: &str) ->
             seller: o.account.clone(),
             aside: o
                 .stock
-                .map(|s| format!("stock {}", fmt_amount(s)))
-                .unwrap_or_default(),
+                .map_or_default(|s| format!("stock {}", fmt_amount(s))),
             whisper: o.whisper.clone(),
             character: o.character.clone(),
             hideout_token: None,
@@ -89,7 +88,7 @@ pub(super) fn exchange_offers(offers: &[trade_api::ExchangeOffer], pay: &str) ->
 }
 
 fn open_id() -> Id {
-    Id::new("open-offer")
+    Id::unique("open-offer")
 }
 
 pub(super) fn show_offers(
@@ -171,7 +170,7 @@ impl Row<'_> {
         let shown = kit::left(ui.painter(), spot, unit);
         if cut {
             let cell = Rect::from_x_y_ranges(shown.x_range(), blade.rect().y_range());
-            let id = Id::new("offer-unit").with(index);
+            let id = Id::unique("offer-unit").with(index);
             kit::tip(ui, &ui.interact(cell, id, Sense::hover()), &offer.unit);
         }
 
@@ -225,7 +224,7 @@ impl Row<'_> {
     fn actions(&self, ui: &Ui, blade: &Blade, rect: Rect, index: usize, deal: &mut Deal) -> f32 {
         let offer = self.offer;
         let mut x = rect.max.x + 6.0;
-        let id = Id::new("offer-action").with(index);
+        let id = Id::unique("offer-action").with(index);
         let mut spot = || {
             x -= ACTION;
             Rect::from_min_size(

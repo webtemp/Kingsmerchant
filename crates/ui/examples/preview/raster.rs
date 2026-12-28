@@ -15,21 +15,22 @@ pub(crate) struct Painter {
 }
 
 impl Painter {
-    pub(crate) fn update_textures(&mut self, delta: &TexturesDelta) {
-        for (id, image) in &delta.set {
-            self.set(*id, image);
+    pub(crate) fn update_textures(&mut self, delta: &mut TexturesDelta) {
+        for (id, images) in &delta.set {
+            for image in images {
+                self.set(*id, image);
+            }
         }
         for id in &delta.free {
             self.textures.remove(id);
         }
+        delta.clear();
     }
 
     fn set(&mut self, id: TextureId, delta: &ImageDelta) {
-        let pixels: Vec<Color32> = match &delta.image {
-            ImageData::Color(image) => image.pixels.clone(),
-            ImageData::Font(image) => image.srgba_pixels(None).collect(),
-        };
-        let size = delta.image.size();
+        let ImageData::Color(image) = &delta.image;
+        let pixels = image.pixels().to_vec();
+        let size = image.resolution();
         let Some([x, y]) = delta.pos else {
             let nearest = delta.options.magnification == egui::TextureFilter::Nearest;
             let texture = Texture {

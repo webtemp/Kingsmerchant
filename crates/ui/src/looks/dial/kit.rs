@@ -1,4 +1,3 @@
-use std::hash::Hash;
 use std::sync::Arc;
 
 use egui::epaint::RectShape;
@@ -10,6 +9,7 @@ use egui::{
 use egui_phosphor::regular as ph;
 
 use super::theme::ink;
+use crate::looks::common::{dropdown, field, icons};
 use crate::pages::Pager;
 
 pub(super) const FRAME: f32 = 6.0;
@@ -18,15 +18,16 @@ const TIP_DELAY: f64 = 0.35;
 
 fn fonts() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
-    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+    icons::add_font(&mut fonts, egui_phosphor::Variant::Regular, 0.08);
     let regular = include_bytes!("fonts/B612-Regular.ttf");
     let heavy = include_bytes!("fonts/B612-Bold.ttf");
     fonts
         .font_data
-        .insert("b612".into(), egui::FontData::from_static(regular));
-    fonts
-        .font_data
-        .insert("b612-bold".into(), egui::FontData::from_static(heavy));
+        .insert("b612".into(), egui::FontData::from_static(regular).into());
+    fonts.font_data.insert(
+        "b612-bold".into(),
+        egui::FontData::from_static(heavy).into(),
+    );
     let body = fonts.families.entry(FontFamily::Proportional).or_default();
     let mut bold = body.clone();
     body.insert(0, "b612".into());
@@ -37,7 +38,7 @@ fn fonts() -> egui::FontDefinitions {
 
 pub(crate) fn configure_style(ctx: &egui::Context) {
     ctx.set_fonts(fonts());
-    let mut style = (*ctx.style()).clone();
+    let mut style = (*ctx.global_style()).clone();
     style.interaction.selectable_labels = false;
     style.spacing.button_padding = vec2(10.0, 5.0);
     for (text, size) in [
@@ -47,7 +48,7 @@ pub(crate) fn configure_style(ctx: &egui::Context) {
     ] {
         style.text_styles.insert(text, regular(size));
     }
-    ctx.set_style(style);
+    ctx.set_global_style(style);
 }
 
 fn bold_family() -> FontFamily {
@@ -81,7 +82,7 @@ fn readable(color: Color32) -> Color32 {
 }
 
 pub(super) fn line(ui: &Ui, text: impl Into<String>, font: FontId, color: Color32) -> Arc<Galley> {
-    ui.fonts(|f| f.layout_no_wrap(text.into(), font, readable(color)))
+    ui.fonts_mut(|f| f.layout_no_wrap(text.into(), font, readable(color)))
 }
 
 pub(super) fn fit(
@@ -133,7 +134,7 @@ pub(super) fn block(
         break_anywhere: rows == 1,
         ..Default::default()
     };
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 pub(super) fn put(p: &Painter, anchor: Align2, at: Pos2, galley: Arc<Galley>) -> Rect {
@@ -145,12 +146,12 @@ pub(super) fn put(p: &Painter, anchor: Align2, at: Pos2, galley: Arc<Galley>) ->
 }
 
 pub(super) fn bounds(ctx: &egui::Context) -> Rect {
-    ctx.data(|d| d.get_temp(Id::new("surface-rect")))
-        .unwrap_or_else(|| ctx.screen_rect())
+    ctx.data(|d| d.get_temp(Id::unique("surface-rect")))
+        .unwrap_or_else(|| ctx.content_rect())
 }
 
 pub(super) fn set_overhang(ui: &Ui, by: f32, left: f32) {
-    ui.data_mut(|d| d.insert_temp(Id::new("surface-overhang"), vec2(left, by)));
+    ui.data_mut(|d| d.insert_temp(Id::unique("surface-overhang"), vec2(left, by)));
 }
 
 pub(crate) fn surface(
@@ -166,9 +167,9 @@ pub(crate) fn surface(
     render(ui);
     let whole = ui.min_rect();
     let overhang = ui
-        .data(|d| d.get_temp::<Vec2>(Id::new("surface-overhang")))
+        .data(|d| d.get_temp::<Vec2>(Id::unique("surface-overhang")))
         .unwrap_or(Vec2::ZERO);
-    ui.data_mut(|d| d.insert_temp(Id::new("surface-rect"), whole));
+    ui.data_mut(|d| d.insert_temp(Id::unique("surface-rect"), whole));
     let mut body = whole.shrink2(vec2(0.0, overhang.y));
     body.min.x += overhang.x;
     let shapes = vec![
@@ -181,6 +182,7 @@ pub(crate) fn surface(
             body.shrink(FRAME / 2.0),
             CORNER - FRAME / 2.0,
             Stroke::new(FRAME, frame),
+            egui::StrokeKind::Middle,
         )),
     ];
     ui.painter().set(backing, Shape::Vec(shapes));
@@ -190,7 +192,7 @@ pub(super) fn tip(ui: &Ui, resp: &Response, text: impl Into<String>) {
     if !resp.hovered() || resp.dragged() || resp.is_pointer_button_down_on() {
         return;
     }
-    let key = Id::new("tip-since");
+    let key = Id::unique("tip-since");
     let now = ui.input(|i| i.time);
     let since = ui
         .data(|d| d.get_temp::<(Id, f64)>(key))
@@ -218,15 +220,27 @@ pub(super) fn tip(ui: &Ui, resp: &Response, text: impl Into<String>) {
     let rect = Rect::from_min_size(pos2(x.round(), y.round()), size);
     let p = ui
         .ctx()
-        .layer_painter(LayerId::new(Order::Tooltip, Id::new("tip")));
-    p.rect(rect, 6.0, ink.mark, Stroke::new(1.0_f32, ink.dial));
+        .layer_painter(LayerId::new(Order::Tooltip, Id::unique("tip")));
+    p.rect(
+        rect,
+        6.0,
+        ink.mark,
+        Stroke::new(1.0_f32, ink.dial),
+        egui::StrokeKind::Middle,
+    );
     p.galley(rect.min + vec2(9.0, 6.0), galley, ink.dial);
 }
 
-pub(super) fn icon_key(ui: &Ui, at: Pos2, icon: &str, id: impl Hash, on: bool) -> Response {
+pub(super) fn icon_key(
+    ui: &Ui,
+    at: Pos2,
+    icon: &str,
+    id: impl egui::AsIdSalt,
+    on: bool,
+) -> Response {
     let rect = Rect::from_center_size(at, vec2(26.0, 24.0));
     let resp = ui
-        .interact(rect, ui.id().with(id), Sense::click())
+        .interact(rect, ui.scope_id().with(id), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     let ink = ink();
     if resp.hovered() {
@@ -266,7 +280,7 @@ pub(super) fn pager(ui: &Ui, left: Pos2, pager: &Pager, asked: &mut Option<usize
             let icon = line(ui, icon, regular(17.0), mix(ink.face, ink.mark, 0.25));
             put(ui.painter(), Align2::CENTER_CENTER, at, icon);
             let dead = Rect::from_center_size(at, vec2(26.0, 24.0));
-            ui.interact(dead, ui.id().with(help), Sense::hover())
+            ui.interact(dead, ui.scope_id().with(help), Sense::hover())
         };
         tip(ui, &resp, help);
         if resp.clicked() {
@@ -281,7 +295,7 @@ pub(super) fn word_key(
     anchor: Align2,
     at: Pos2,
     word: impl Into<String>,
-    id: impl Hash,
+    id: impl egui::AsIdSalt,
     on: bool,
 ) -> Response {
     let ink = ink();
@@ -289,7 +303,7 @@ pub(super) fn word_key(
     let probe = line(ui, word, font, Color32::PLACEHOLDER);
     let rect = anchor.anchor_size(at, vec2(probe.size().x + 14.0, 24.0));
     let resp = ui
-        .interact(rect, ui.id().with(id), Sense::click())
+        .interact(rect, ui.scope_id().with(id), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     if resp.hovered() {
         ui.painter().rect_filled(rect, 6.0, ink.faint);
@@ -318,13 +332,13 @@ pub(super) fn plate_key(
     anchor: Align2,
     at: Pos2,
     word: impl Into<String>,
-    id: impl Hash,
+    id: impl egui::AsIdSalt,
 ) -> Response {
     let ink = ink();
     let word = line(ui, word, bold(13.0), ink.dial);
     let rect = anchor.anchor_size(at, vec2(word.size().x + 24.0, 27.0));
     let resp = ui
-        .interact(rect, ui.id().with(id), Sense::click())
+        .interact(rect, ui.scope_id().with(id), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     let fill = if resp.hovered() { ink.accent } else { ink.mark };
     ui.painter().rect_filled(rect, 6.0, fill);
@@ -361,18 +375,21 @@ pub(super) fn field(
     child.set_clip_rect(rect.intersect(ui.clip_rect()));
     let edit = egui::TextEdit::singleline(text)
         .id(id)
-        .frame(false)
-        .margin(egui::Margin::ZERO)
-        .vertical_align(egui::Align::Center)
+        .frame(egui::Frame::NONE)
         .min_size(vec2(0.0, rect.height()))
         .font(regular(13.0))
         .text_color(ink.mark)
-        .hint_text(egui::RichText::new(hint).color(ink.dim).size(13.0))
+        .align(egui::Align2::LEFT_CENTER)
+        .hint_text(field::hint(hint, regular(13.0), ink.dim))
         .desired_width(rect.width() - 10.0);
     let out = edit.show(&mut child);
     if out.response.has_focus() {
-        ui.painter()
-            .rect_stroke(rect.shrink(0.5), 4.0, Stroke::new(1.0_f32, ink.accent));
+        ui.painter().rect_stroke(
+            rect.shrink(0.5),
+            4.0,
+            Stroke::new(1.0_f32, ink.accent),
+            egui::StrokeKind::Middle,
+        );
     }
     out
 }
@@ -392,9 +409,10 @@ pub(super) fn picker(
 ) -> Option<usize> {
     let popup = resp.id.with("list");
     if resp.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(popup));
+        egui::Popup::toggle_id(ui.ctx(), popup);
     }
-    if !ui.memory(|m| m.is_popup_open(popup)) {
+    dropdown::keep_open(ui.ctx(), popup);
+    if !egui::Popup::is_id_open(ui.ctx(), popup) {
         return None;
     }
     let ink = ink();
@@ -426,12 +444,17 @@ pub(super) fn picker(
         .fixed_pos(rect.min)
         .show(ui.ctx(), |ui| {
             ui.allocate_rect(rect, Sense::click());
-            ui.painter()
-                .rect(rect, 8.0, ink.dial, Stroke::new(1.5_f32, ink.enamel));
+            ui.painter().rect(
+                rect,
+                8.0,
+                ink.dial,
+                Stroke::new(1.5_f32, ink.enamel),
+                egui::StrokeKind::Middle,
+            );
             let inner = rect.shrink(5.0);
             let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(inner));
             egui::ScrollArea::vertical()
-                .drag_to_scroll(false)
+                .scroll_source(dropdown::NO_DRAG)
                 .max_height(inner.height())
                 .show(&mut inside, |ui| {
                     ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -469,7 +492,7 @@ pub(super) fn picker(
     let away = resp.clicked_elsewhere() && list.response.clicked_elsewhere();
     let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
     if picked.is_some() || away || escape {
-        ui.memory_mut(egui::Memory::close_popup);
+        egui::Popup::close_all(ui.ctx());
     }
     picked
 }
@@ -479,14 +502,14 @@ pub(super) fn picker_key(
     anchor: Align2,
     at: Pos2,
     value: &str,
-    id: impl Hash,
+    id: impl egui::AsIdSalt,
     max_w: f32,
 ) -> Response {
     let ink = ink();
     let text = fit(ui, value, regular(13.0), ink.mark, max_w - 28.0);
     let rect = anchor.anchor_size(at, vec2(text.size().x + 30.0, 24.0));
     let resp = ui
-        .interact(rect, ui.id().with(id), Sense::click())
+        .interact(rect, ui.scope_id().with(id), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     if resp.hovered() {
         ui.painter().rect_filled(rect, 6.0, ink.faint);
@@ -514,5 +537,6 @@ pub(super) fn cap(p: &Painter, at: Pos2, hot: bool) {
         1.5,
         ink.accent,
         Stroke::new(1.0_f32, ink.face),
+        egui::StrokeKind::Middle,
     );
 }

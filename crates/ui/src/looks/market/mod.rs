@@ -15,6 +15,7 @@ use std::time::Instant;
 use egui::{pos2, vec2, Align2, Context, Id, Rect, Sense, Ui};
 use egui_phosphor::fill as ph;
 
+use crate::looks::common::dropdown;
 use crate::looks::{surface_area, Design, SurfaceFrame, LOOK_TIP};
 use crate::model::{
     fmt_amount, fmt_figure, median_words, offer_median_words, ExchangePhase, Phase, PriceMode,
@@ -181,8 +182,8 @@ impl Screens<'_> {
             self.app.open_look_picker();
         }
 
-        egui::Frame::none()
-            .inner_margin(egui::Margin::symmetric(PAD, 0.0))
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(PAD as i8, 0))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 self.body(ui, &ctx, &headline);
@@ -484,9 +485,8 @@ impl Screens<'_> {
         kit::put_galley(p, pos2(r.right(), mid), Align2::RIGHT_CENTER, g);
         let sure = est
             .confidence
-            .map(|c| format!(", {c:.0}% confidence"))
-            .unwrap_or_default();
-        let resp = ui.interact(r, Id::new("estimate"), Sense::hover());
+            .map_or_default(|c| format!(", {c:.0}% confidence"));
+        let resp = ui.interact(r, Id::unique("estimate"), Sense::hover());
         kit::tip(
             &resp,
             &format!("poeprices.info machine-learning estimate{sure}"),
@@ -553,14 +553,14 @@ impl Screens<'_> {
     fn text_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 176.0), Sense::hover());
         kit::well_at(ui.painter(), r, false);
-        kit::place(ui, r.shrink(3.0), Id::new("item-text"), |ui| {
+        kit::place(ui, r.shrink(3.0), Id::unique("item-text"), |ui| {
             egui::ScrollArea::vertical()
-                .drag_to_scroll(false)
+                .scroll_source(dropdown::NO_DRAG)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.add(
                         egui::TextEdit::multiline(&mut self.app.item_text)
-                            .frame(false)
+                            .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 2)))
                             .desired_rows(10)
                             .desired_width(f32::INFINITY)
                             .text_color(VALUE)
@@ -577,7 +577,7 @@ impl Screens<'_> {
         let size = vec2(230.0, 34.0);
         let shift = vec2(size.x * 0.5 + 5.0, 0.0);
         let price = Rect::from_center_size(row.center() - shift, size);
-        let id = Id::new("price-text");
+        let id = Id::unique("price-text");
         if button_at(ui, price, id, "Price This Text", Glow::Amber).clicked()
             && !self.app.item_text.trim().is_empty()
         {
@@ -598,7 +598,7 @@ impl Screens<'_> {
         if button_at(
             ui,
             r,
-            Id::new("read-clipboard"),
+            Id::unique("read-clipboard"),
             "Read Clipboard",
             Glow::Amber,
         )
@@ -658,7 +658,7 @@ impl Screens<'_> {
             quiet: false,
             help: "Open this exact search on the trade site",
         };
-        if icon_button(ui, r, Id::new("trade-site"), &globe).clicked() {
+        if icon_button(ui, r, Id::unique("trade-site"), &globe).clicked() {
             // Built only on click — encoding the full query is costly.
             let url = self.app.trade_url();
             self.open_and_close(&url);

@@ -231,7 +231,7 @@ fn detail_line(ui: &mut Ui, text: &str, origin: &str, color: Color32) {
     let width = ui.available_width();
     let mut job = number_job(text, &regular(13.0), &semibold(13.0), color);
     job.wrap.max_width = width;
-    let body = ui.fonts(|f| f.layout_job(job));
+    let body = ui.fonts_mut(|f| f.layout_job(job));
     let below = if origin.is_empty() { 0.0 } else { 15.0 };
     let size = vec2(width, body.size().y + below + 6.0);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
@@ -599,7 +599,7 @@ impl ModLine {
         job.wrap.max_width = (width - taken).max(80.0);
         job.wrap.max_rows = 2;
         ModLine {
-            body: ui.fonts(|f| f.layout_job(job)),
+            body: ui.fonts_mut(|f| f.layout_job(job)),
             pill,
             pill_w,
             yours,
@@ -663,10 +663,11 @@ mod tests {
         (super::super::DESIGN.style)(&ctx);
         let mut texts: Vec<String> = Vec::new();
         for _ in 0..2 {
-            let out = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
                     ui.set_max_width(450.0);
-                    egui::Area::new("t".into()).show(ui.ctx(), |ui| item_details(ui, &item));
+                    egui::Area::new(egui::Id::unique("t"))
+                        .show(ui.ctx(), |ui| item_details(ui, &item));
                 });
             });
             texts.clear();
@@ -675,6 +676,7 @@ mod tests {
                     texts.push(t.galley.text().to_string());
                 }
             }
+            out.drop_without_applying_deltas();
         }
         let joined = texts.join(" | ");
         assert!(

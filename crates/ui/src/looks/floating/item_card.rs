@@ -99,7 +99,7 @@ impl Sheet {
             };
             blade.paint(ui.painter(), theme::ink(), theme::rim());
             wings.content(ui);
-            draw_line(ui, &blade, line, Id::new("sheet-line").with((from, i)));
+            draw_line(ui, &blade, line, Id::unique("sheet-line").with((from, i)));
         }
         ui.set_opacity(1.0);
     }
@@ -308,12 +308,8 @@ fn modifier_lines(modifier: &Modifier) -> impl Iterator<Item = Line> + '_ {
         ModKind::Unique => "unique",
         ModKind::Other(other) => other.as_str(),
     };
-    let tier = modifier.tier.map(|t| format!(" T{t}")).unwrap_or_default();
-    let mut more = modifier
-        .source
-        .map(source_word)
-        .unwrap_or_default()
-        .to_string();
+    let tier = modifier.tier.map_or_default(|t| format!(" T{t}"));
+    let mut more = modifier.source.map_or_default(source_word).to_string();
     more.push_str(kind);
     if let Some(name) = &modifier.name {
         more.extend([" \u{201c}", name, "\u{201d}"]);
@@ -371,7 +367,7 @@ fn show_icon(ui: &mut Ui, uri: &str, rect: Rect) {
         rect,
         egui::Image::new(uri)
             .fit_to_exact_size(rect.size())
-            .rounding(3.0),
+            .corner_radius(3.0),
     );
     let ctx = ui.ctx();
     icons::track(ctx, uri);
@@ -560,11 +556,12 @@ mod tests {
         let item = parser::parse_item(text).expect("parse");
         let ctx = egui::Context::default();
         let mut seen = String::new();
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
                 seen = sheet_text(&item_sheet(ui, &item, None, 300.0));
             });
         });
+        out.drop_without_applying_deltas();
         for want in [
             "Horror Touch",
             "Runeforged War Wraps",

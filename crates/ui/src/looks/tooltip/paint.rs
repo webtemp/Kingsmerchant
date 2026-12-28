@@ -9,6 +9,7 @@ use egui::{
 
 use super::theme::{accent_gold, bronze, faint, ground, ink, mix, DANGER};
 use crate::looks::common::coins;
+use crate::looks::common::icons;
 
 pub(crate) const DISPLAY: &str = "display";
 pub(crate) const CAPS: &str = "caps";
@@ -76,7 +77,11 @@ fn baseline(galley: &Galley) -> f32 {
         .rows
         .first()
         .and_then(|r| r.glyphs.last())
-        .map_or(galley.size().y * 0.75, |g| g.pos.y)
+        .map_or(galley.size().y * 0.75, |g| {
+            // An icon stands on its own font's line, not on the text's.
+            g.pos.y + g.font_face_ascent - g.font_ascent
+                + 0.5 * (g.font_height - g.font_face_height)
+        })
 }
 
 pub(super) fn put(painter: &Painter, at: Pos2, align: Align, galley: Arc<Galley>) -> Rect {
@@ -328,7 +333,7 @@ pub(crate) const CREST: f32 = 6.0;
 
 pub(super) fn configure_style(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
-    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+    icons::add_font(&mut fonts, egui_phosphor::Variant::Regular, 0.238);
     let fallback = fonts.families[&FontFamily::Proportional].clone();
     let faces: [(&str, &'static [u8], FontFamily); 3] = [
         (
@@ -349,14 +354,14 @@ pub(super) fn configure_style(ctx: &egui::Context) {
     ];
     for (name, bytes, family) in faces {
         let data = egui::FontData::from_static(bytes);
-        fonts.font_data.insert(name.to_owned(), data);
+        fonts.font_data.insert(name.to_owned(), data.into());
         let mut chain = vec![name.to_owned()];
         chain.extend(fallback.iter().cloned());
         fonts.families.insert(family, chain);
     }
     ctx.set_fonts(fonts);
 
-    let mut style = (*ctx.style()).clone();
+    let mut style = (*ctx.global_style()).clone();
     style.spacing.item_spacing = vec2(8.0, 0.0);
     style.spacing.scroll = egui::style::ScrollStyle::thin();
     style.animation_time = 0.06;
@@ -371,7 +376,7 @@ pub(super) fn configure_style(ctx: &egui::Context) {
             font.size = size;
         }
     }
-    ctx.set_style(style);
+    ctx.set_global_style(style);
 }
 
 pub(crate) fn surface_frame(painter: &Painter, rect: Rect, fill: Color32, stroke: Color32) {

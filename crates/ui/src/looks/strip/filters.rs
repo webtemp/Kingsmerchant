@@ -2,6 +2,7 @@ use egui::{pos2, vec2, Align2, Color32, CursorIcon, Rect, Sense, Ui};
 use trade_api::{is_elemental_resistance, MiscState, ResistanceMode};
 
 use super::Screens;
+use crate::looks::common::dropdown;
 use crate::looks::common::narrow::narrow_menu;
 use crate::model::MinFilter;
 
@@ -103,7 +104,7 @@ impl Screens<'_> {
         let rows =
             self.app.equipment.len() + self.app.filters.len() + self.app.unfilterable_mods.len();
         egui::ScrollArea::vertical()
-            .drag_to_scroll(false)
+            .scroll_source(dropdown::NO_DRAG)
             .id_salt("mods")
             .max_height(MAX_LIST_H)
             .auto_shrink([false, true])

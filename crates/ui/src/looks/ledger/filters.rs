@@ -5,6 +5,7 @@ use parser::ModSource;
 use trade_api::{is_elemental_resistance, MiscState, ResistanceMode};
 
 use super::Screens;
+use crate::looks::common::dropdown;
 use crate::looks::common::narrow::{narrow_menu, with_hint};
 use crate::model::MinFilter;
 
@@ -160,7 +161,7 @@ impl Screens<'_> {
         let top_down = egui::Layout::top_down(Align::Min);
         let changed = paper::child(ui, area, top_down, |ui| {
             egui::ScrollArea::vertical()
-                .drag_to_scroll(false)
+                .scroll_source(dropdown::NO_DRAG)
                 .id_salt("mods")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
@@ -196,7 +197,7 @@ impl Screens<'_> {
             let base = row.top() + 18.0;
             heading(ui, pos2(r.left() + LABEL_X, base), "Resistances");
             let at = pos2(r.right() - MARGIN - 8.0, base);
-            let id = Id::new("resistance-mode");
+            let id = Id::unique("resistance-mode");
             if let Some(i) = choose(ui, at, Align::Max, &options, picked, id) {
                 self.app.resistance_mode = RESISTANCE_MODES[i].0;
                 changed = true;
@@ -222,7 +223,7 @@ impl Screens<'_> {
                 max: &mut f.max,
                 seed,
             };
-            changed |= bound_row(ui, row, Id::new(("mod", i)), &line, &mut bounds);
+            changed |= bound_row(ui, row, Id::unique(("mod", i)), &line, &mut bounds);
             changed |= narrow_menu(ui, row, f);
             y = row.bottom();
         }
@@ -251,7 +252,7 @@ impl Screens<'_> {
                 seed,
             };
             let row = row_at(r, y, ROW_H);
-            changed |= bound_row(ui, row, Id::new(("stat", i)), &line, &mut bounds);
+            changed |= bound_row(ui, row, Id::unique(("stat", i)), &line, &mut bounds);
             y = row.bottom();
         }
         if !self.app.unfilterable_mods.is_empty() {
@@ -300,17 +301,33 @@ impl Screens<'_> {
         heading(ui, pos2(left, base), "Price");
         let price = &mut self.app.price_filter;
         let min = field_at(label_x, row, FIELD_W + 6.0);
-        changed |= field(ui, min, Id::new("price-min"), &mut price.min, "min", true).changed();
+        changed |= field(
+            ui,
+            min,
+            Id::unique("price-min"),
+            &mut price.min,
+            "min",
+            true,
+        )
+        .changed();
         let to = pos2(min.right() + 13.0, base);
         set(ui, to, Align::Center, "to", form(13.0), t.soft);
         let max = field_at(min.right() + 26.0, row, FIELD_W + 6.0);
-        changed |= field(ui, max, Id::new("price-max"), &mut price.max, "max", true).changed();
+        changed |= field(
+            ui,
+            max,
+            Id::unique("price-max"),
+            &mut price.max,
+            "max",
+            true,
+        )
+        .changed();
         let options: Vec<(&str, &str)> = PRICE_CURRENCIES.iter().map(|(_, l)| (*l, "")).collect();
         let picked = PRICE_CURRENCIES
             .iter()
             .position(|(id, _)| *id == price.currency);
         let at = pos2(r.right() - MARGIN - 8.0, base);
-        if let Some(i) = choose(ui, at, Align::Max, &options, picked, Id::new("price-in")) {
+        if let Some(i) = choose(ui, at, Align::Max, &options, picked, Id::unique("price-in")) {
             price.currency = PRICE_CURRENCIES[i].0.to_string();
             changed = true;
         }
@@ -324,7 +341,7 @@ impl Screens<'_> {
             .position(|(id, _)| *id == self.app.rarity_filter)
             .or(Some(0));
         let at = pos2(label_x + 8.0, row.top() + 19.0);
-        if let Some(i) = choose(ui, at, Align::Min, &options, picked, Id::new("rarity")) {
+        if let Some(i) = choose(ui, at, Align::Min, &options, picked, Id::unique("rarity")) {
             self.app.rarity_filter = RARITIES[i].0.to_string();
             changed = true;
         }
@@ -400,7 +417,7 @@ impl Screens<'_> {
             };
             let options = [("yes", ""), ("no", "")];
             let at = pos2(end - 8.0, base);
-            let id = Id::new(("misc", m.key));
+            let id = Id::unique(("misc", m.key));
             if let Some(i) = choose(ui, at, Align::Max, &options, picked, id) {
                 m.state = match (i, m.state) {
                     (0, MiscState::Include) | (1, MiscState::Exclude) => MiscState::Any,
@@ -483,7 +500,7 @@ fn least(
     seed: &str,
 ) -> bool {
     let t = active();
-    let id = Id::new(("least", label));
+    let id = Id::unique(("least", label));
     let base = row.top() + 19.0;
     let color = if filter.enabled { t.ink } else { t.soft };
     let text = format!("{label} at least");

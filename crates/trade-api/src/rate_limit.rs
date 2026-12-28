@@ -50,8 +50,7 @@ impl RateLimiter {
     pub fn buckets(&self, key: &str) -> Vec<Bucket> {
         self.policies
             .get(self.target(key))
-            .map(|p| p.buckets.iter().map(|t| t.bucket).collect())
-            .unwrap_or_default()
+            .map_or_default(|p| p.buckets.iter().map(|t| t.bucket).collect())
     }
 
     pub fn policy(&self, key: &str) -> Option<&str> {
@@ -68,21 +67,18 @@ impl RateLimiter {
         }
         let policy = self.policy_mut(key);
 
-        let rules: Vec<String> = header(headers, "x-rate-limit-rules")
-            .map(|v| {
-                v.split(',')
-                    .map(|s| s.trim().to_ascii_lowercase())
-                    .filter(|s| !s.is_empty())
-                    .collect()
-            })
-            .unwrap_or_default();
+        let rules: Vec<String> = header(headers, "x-rate-limit-rules").map_or_default(|v| {
+            v.split(',')
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty())
+                .collect()
+        });
 
         let mut buckets = Vec::new();
         let mut penalty = Duration::ZERO;
         for rule in rules {
             let states = header(headers, &format!("x-rate-limit-{rule}-state"))
-                .map(parse_triples)
-                .unwrap_or_default();
+                .map_or_default(parse_triples);
             for &(_, _, active) in &states {
                 penalty = penalty.max(active);
             }
@@ -94,8 +90,7 @@ impl RateLimiter {
                     .buckets
                     .iter_mut()
                     .find(|t| t.rule == rule && t.bucket.window == bucket.window)
-                    .map(|t| std::mem::take(&mut t.unseen))
-                    .unwrap_or_default();
+                    .map_or_default(|t| std::mem::take(&mut t.unseen));
                 let mut tracked = Tracked {
                     rule: rule.clone(),
                     bucket,

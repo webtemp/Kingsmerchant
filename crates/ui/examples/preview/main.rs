@@ -109,6 +109,7 @@ struct Screen {
 impl Screen {
     fn new(icons: bool) -> Self {
         let ctx = egui::Context::default();
+        ctx.options_mut(|o| o.max_passes = std::num::NonZeroUsize::MIN);
         if icons {
             ui::install_loaders(&ctx);
         }
@@ -199,6 +200,10 @@ impl Preview {
         self.answer_requests();
         let surface = self.surface;
         let width = self.app.surface_width(surface);
+        if self.screens[surface as usize].ctx.input(|i| i.modifiers) != self.modifiers {
+            let changed = egui::Event::ModifiersChanged(self.modifiers);
+            self.events.insert(0, changed);
+        }
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -206,7 +211,6 @@ impl Preview {
             )),
             events: std::mem::take(&mut self.events),
             focused: true,
-            modifiers: self.modifiers,
             time: Some(self.clock.as_secs_f64()),
             ..Default::default()
         };
@@ -215,7 +219,7 @@ impl Preview {
         app.dress(&screen.ctx, surface);
         let mut measured = 0.0;
         let mut grabbed = false;
-        let full = screen.ctx.run(input, |c| {
+        let mut full = screen.ctx.run_pass(input, |c| {
             let frame = app.show(c, surface, width as f32);
             measured = frame.height;
             grabbed = frame.grabbed;
@@ -225,7 +229,7 @@ impl Preview {
         if grabbed {
             eprintln!("app asked to: move the popup");
         }
-        screen.painter.update_textures(&full.textures_delta);
+        screen.painter.update_textures(&mut full.textures_delta);
         screen.last = screen.ctx.tessellate(full.shapes, full.pixels_per_point);
         self.next_frame = full
             .viewport_output
@@ -244,8 +248,8 @@ impl Preview {
             ..Default::default()
         };
         let left = &mut self.screens[self.surface as usize];
-        let full = left.ctx.run(gone, |_| {});
-        left.painter.update_textures(&full.textures_delta);
+        let mut full = left.ctx.run_pass(gone, |_| {});
+        left.painter.update_textures(&mut full.textures_delta);
         self.surface = surface;
     }
 
@@ -348,6 +352,8 @@ impl Preview {
                 self.events.push(egui::Event::MouseWheel {
                     unit: egui::MouseWheelUnit::Point,
                     delta: egui::vec2(0.0, dy),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
                     modifiers: self.modifiers,
                 });
                 self.run_for(Duration::from_millis(400));

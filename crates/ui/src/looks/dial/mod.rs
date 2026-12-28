@@ -18,6 +18,7 @@ use egui_phosphor::regular as ph;
 use parser::Item;
 use trade_api::PriceCheck;
 
+use crate::looks::common::dropdown;
 use crate::looks::{surface_area, Design, SurfaceFrame, LOOK_TIP};
 use crate::model::{fmt_amount, Phase, PriceMode, View};
 use crate::pages::{self, Pager, UNPRICED_PAGE};
@@ -137,7 +138,7 @@ impl Plan {
     fn scroll_px(&self, ui: &Ui, key: &str, content: f32) -> f32 {
         let area = self.left_rows();
         let hidden = (content - area.height()).max(0.0);
-        let id = Id::new(("scroll", key));
+        let id = Id::unique(("scroll", key));
         let mut px = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(0.0);
         if hidden > 0.0 && ui.rect_contains_pointer(area) {
             px -= ui.input(|i| i.smooth_scroll_delta.y);
@@ -316,7 +317,7 @@ impl Screens<'_> {
         };
         let over = market.show(ui, plan, &mut out.pressed);
 
-        let editing = ui.memory(|m| m.focused().is_some() || m.any_popup_open());
+        let editing = ui.memory(|m| m.focused().is_some()) || egui::Popup::is_any_open(ui.ctx());
         let theirs = over
             .filter(|_| !editing && !ui.input(|i| i.pointer.any_down()))
             .map(|i| (i, item_card::item_preview(&shown[i].item)));
@@ -425,7 +426,7 @@ impl Screens<'_> {
     }
 
     fn page(&self, ui: &Ui) -> Page {
-        let sheet = ui.data(|d| d.get_temp::<bool>(Id::new("item-sheet")));
+        let sheet = ui.data(|d| d.get_temp::<bool>(Id::unique("item-sheet")));
         match (self.app.view, self.app.looks.dial.filter_tab) {
             (View::Text, _) => Page::Text,
             _ if sheet == Some(true) => Page::Item,
@@ -444,11 +445,11 @@ impl Screens<'_> {
             _ => FilterTab::General,
         };
         let sheet = page == Page::Item;
-        ui.data_mut(|d| d.insert_temp(Id::new("item-sheet"), sheet));
+        ui.data_mut(|d| d.insert_temp(Id::unique("item-sheet"), sheet));
     }
 
     fn kept(&mut self, ui: &Ui) -> Option<Arc<Kept>> {
-        let id = Id::new("kept");
+        let id = Id::unique("kept");
         let item = self.app.item.as_ref()?;
         let kept = ui.data(|d| d.get_temp::<Arc<Kept>>(id));
         if let Some(kept) = kept.filter(|k| k.item == *item) {
@@ -460,9 +461,9 @@ impl Screens<'_> {
         });
         ui.data_mut(|d| {
             d.insert_temp(id, Arc::clone(&kept));
-            d.remove::<Id>(Id::new("editing"));
-            d.remove::<f32>(Id::new(("scroll", "filters")));
-            d.remove::<f32>(Id::new(("scroll", "item")));
+            d.remove::<Id>(Id::unique("editing"));
+            d.remove::<f32>(Id::unique(("scroll", "filters")));
+            d.remove::<f32>(Id::unique(("scroll", "item")));
         });
         if self.app.view != View::Text {
             self.turn_to(ui, Page::Filters);
@@ -496,12 +497,12 @@ impl Screens<'_> {
         ui.painter().rect_filled(rect, 6.0, ink.dial);
         let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(6.0)));
         egui::ScrollArea::vertical()
-            .drag_to_scroll(false)
+            .scroll_source(dropdown::NO_DRAG)
             .auto_shrink(false)
             .show(&mut inside, |ui| {
                 ui.add(
                     egui::TextEdit::multiline(&mut self.app.item_text)
-                        .frame(false)
+                        .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 2)))
                         .desired_rows(10)
                         .desired_width(f32::INFINITY)
                         .text_color(ink.mark)
@@ -604,7 +605,7 @@ impl Screens<'_> {
             let at = dial.at(Side::Left, angle, dial.r - gauge::RING / 2.0);
             let hit = Rect::from_center_size(at, vec2(24.0, 24.0));
             let resp = ui
-                .interact(hit, Id::new(("limit", word)), Sense::drag())
+                .interact(hit, Id::unique(("limit", word)), Sense::drag())
                 .on_hover_and_drag_cursor(CursorIcon::Grab);
             if let Some(p) = resp.interact_pointer_pos().filter(|_| resp.dragged()) {
                 let a = dial.angle_of(p);
@@ -668,7 +669,7 @@ impl Screens<'_> {
         let dial = &plan.dial;
         let hit = Rect::from_center_size(dial.c, vec2(196.0, 252.0));
         let resp = ui
-            .interact(hit, Id::new("tap"), Sense::click())
+            .interact(hit, Id::unique("tap"), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand);
         let at = dial.c + vec2(0.0, 115.0);
         let (words, color) = if self.app.filter_dirty {
@@ -817,7 +818,7 @@ impl Screens<'_> {
             x = rect.right() + 10.0;
             let resp = ui.interact(
                 rect.expand(3.0),
-                Id::new(("notice", icon, color)),
+                Id::unique(("notice", icon, color)),
                 Sense::click(),
             );
             tip(ui, &resp, more);
@@ -1058,7 +1059,7 @@ fn message(ui: &Ui, plan: &Plan, title: &str, body: &str) {
 
 fn settle(ui: &Ui, gen: u64, ready: bool) -> f32 {
     const TIME: f64 = 0.32;
-    let id = Id::new("settle");
+    let id = Id::unique("settle");
     let now = ui.input(|i| i.time);
     let (seen, since) = ui
         .data(|d| d.get_temp::<(u64, f64)>(id))

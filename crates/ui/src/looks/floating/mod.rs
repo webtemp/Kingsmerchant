@@ -19,6 +19,7 @@ use std::time::Instant;
 use egui::{pos2, vec2, Color32, Context, Id, Pos2, Rect, Ui};
 use egui_phosphor::regular as ph;
 
+use crate::looks::common::{dropdown, field};
 use crate::looks::{surface_area, Design, SurfaceFrame, LOOK_TIP};
 use crate::model::{fmt_amount, median_words, ExchangePhase, Phase, PriceMode, ScoutPhase, View};
 use crate::pages::{self, UNPRICED_PAGE};
@@ -152,7 +153,7 @@ impl Screens<'_> {
             (Seen::Offers(offers), Some(i)) => offers[i].item.as_ref().map(|item| item.sheet(body)),
             _ => None,
         };
-        let key = Id::new(("left-page", page, preview.is_some().then_some(hovered)));
+        let key = Id::unique(("left-page", page, preview.is_some().then_some(hovered)));
         wings.swap_content(ui, key);
         let compared = preview.as_ref().or(sheet.as_ref());
         left_header(ui, &wings, compared);
@@ -169,9 +170,9 @@ impl Screens<'_> {
 
         let reach = Rect::from_center_size(center, egui::Vec2::splat(1.45 * dial::FACE));
         let disc = if self.app.item.is_some() {
-            kit::hit(ui, reach, Id::new("dial"))
+            kit::hit(ui, reach, Id::unique("dial"))
         } else {
-            ui.interact(reach, Id::new("dial"), egui::Sense::hover())
+            ui.interact(reach, Id::unique("dial"), egui::Sense::hover())
         };
         wants.search |= disc.clicked();
         dial::draw(ui, center, &face, &disc);
@@ -189,7 +190,7 @@ impl Screens<'_> {
                 ("  ", medium(15.0), notice.color),
                 (notice.text.as_str(), medium(15.0), notice.color),
             ];
-            let id = Id::new("notice").with(i);
+            let id = Id::unique("notice").with(i);
             let at = pos2(center.x, y);
             let response = kit::capsule(ui, at, &runs, id, notice.opens_settings);
             kit::tip(ui, &response, &notice.help);
@@ -552,7 +553,7 @@ impl Screens<'_> {
                 let lines = trouble_lines(ui, error, body - 1);
                 let used = messages(ui, wings, &lines, theme::BAD);
                 let retry = Key {
-                    id: Id::new("retry-page"),
+                    id: Id::unique("retry-page"),
                     icon: Some(ph::ARROW_CLOCKWISE),
                     text: "Try again",
                     tip: "",
@@ -569,7 +570,7 @@ impl Screens<'_> {
                 let paying = self.app.mode == PriceMode::Exchange;
                 let usual = match &self.app.phase {
                     _ if paying => self.app.pay_currency.clone(),
-                    Phase::Done(pc) => pc.median_price().map(|p| p.currency).unwrap_or_default(),
+                    Phase::Done(pc) => pc.median_price().map_or_default(|p| p.currency),
                     _ => String::new(),
                 };
                 let from = usize::from(paying);
@@ -591,7 +592,7 @@ impl Screens<'_> {
     }
 
     fn left_page(&mut self, ui: &mut Ui, wings: &mut Wings, page: Page, sheet: Option<&mut Sheet>) {
-        let key = Id::new(("left-scroll", page, self.app.last_query_hash));
+        let key = Id::unique(("left-scroll", page, self.app.last_query_hash));
         match page {
             Page::Text => self.text_page(ui, wings),
             Page::Filters if self.app.item.is_some() => {
@@ -666,7 +667,7 @@ impl Screens<'_> {
         for (piece, (view, label, help)) in blade.split(&weights).iter().zip(tabs) {
             let active = page == view;
             let tab = Key {
-                id: Id::new("tab").with(view),
+                id: Id::unique("tab").with(view),
                 icon: None,
                 text: label,
                 tip: help,
@@ -694,7 +695,7 @@ impl Screens<'_> {
             format!("{}  {caret}", self.app.config.league)
         };
         let league = Key {
-            id: Id::new("league"),
+            id: Id::unique("league"),
             icon: None,
             text: &label,
             tip: "The league prices come from",
@@ -712,7 +713,7 @@ impl Screens<'_> {
             x -= 32.0;
             Rect::from_min_size(pos2(x, rect.min.y), vec2(30.0, rect.height()))
         };
-        let id = Id::new("tool");
+        let id = Id::unique("tool");
         if kit::icon_button(ui, spot(), id.with("close"), ph::X, "Close (Esc)", true) {
             self.app.close_requested = true;
         }
@@ -735,7 +736,7 @@ impl Screens<'_> {
         if self.app.item.is_none() {
             let ctx = ui.ctx().clone();
             let read = Key {
-                id: Id::new("read-clipboard"),
+                id: Id::unique("read-clipboard"),
                 icon: Some(ph::CLIPBOARD_TEXT),
                 text: "Read clipboard",
                 tip: "Price what's on the clipboard",
@@ -748,21 +749,21 @@ impl Screens<'_> {
         }
         let exchange = self.app.mode == PriceMode::Exchange;
         let search = Key {
-            id: Id::new("search-now"),
+            id: Id::unique("search-now"),
             icon: Some(ph::ARROW_CLOCKWISE),
             text: "Search now",
             tip: "Search again with these filters",
             active: self.app.filter_dirty,
         };
         let craft = Key {
-            id: Id::new("craft-of-exile"),
+            id: Id::unique("craft-of-exile"),
             icon: Some(ph::HAMMER),
             text: "Craft of Exile",
             tip: "Open this item in Craft of Exile's crafting simulator",
             active: false,
         };
         let trade = Key {
-            id: Id::new("trade-site"),
+            id: Id::unique("trade-site"),
             icon: Some(ph::ARROW_SQUARE_OUT),
             text: "Trade site",
             tip: if exchange {
@@ -805,22 +806,26 @@ impl Screens<'_> {
             let rect = blade.inner().shrink2(vec2(2.0, 8.0));
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
             egui::ScrollArea::vertical()
-                .drag_to_scroll(false)
+                .scroll_source(dropdown::NO_DRAG)
                 .auto_shrink([false, false])
                 .show(&mut child, |ui| {
                     ui.add(
                         egui::TextEdit::multiline(&mut self.app.item_text)
-                            .frame(false)
+                            .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 2)))
                             .desired_width(rect.width() - 12.0)
                             .text_color(theme::text())
-                            .hint_text("Paste an item's text here")
+                            .hint_text(field::hint(
+                                "Paste an item's text here",
+                                egui::FontId::monospace(12.5),
+                                ui.visuals().weak_text_color(),
+                            ))
                             .font(egui::FontId::monospace(12.5)),
                     );
                 });
         }
         if let Some(blade) = wings.row(ui, Side::Left, rows - 1) {
             let price = Key {
-                id: Id::new("price-text"),
+                id: Id::unique("price-text"),
                 icon: Some(ph::ARROW_RIGHT),
                 text: "Price this text",
                 tip: "Read the text above as an item and search for it",
@@ -837,7 +842,7 @@ impl Screens<'_> {
     fn league_page(&mut self, ui: &mut Ui, wings: &mut Wings) {
         let ctx = ui.ctx().clone();
         let count = self.app.leagues.len();
-        wings.scrollable(ui, Side::Right, Id::new("leagues"), count);
+        wings.scrollable(ui, Side::Right, Id::unique("leagues"), count);
         let mut chosen = None;
         for (i, league) in self.app.leagues.iter().enumerate() {
             let Some(blade) = wings.row(ui, Side::Right, i) else {
@@ -845,7 +850,7 @@ impl Screens<'_> {
             };
             let active = league.id == self.app.config.league;
             let key = Key {
-                id: Id::new("league-choice").with(i),
+                id: Id::unique("league-choice").with(i),
                 icon: active.then_some(ph::CHECK),
                 text: &league.text,
                 tip: "",

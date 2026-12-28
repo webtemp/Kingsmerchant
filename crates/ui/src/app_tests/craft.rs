@@ -769,9 +769,10 @@ impl Site {
         };
         self.app.dress(&self.ctx, Surface::Popup);
         let app = &mut self.app;
-        let _ = self.ctx.clone().run(input, |ctx| {
+        let out = self.ctx.clone().run_pass(input, |ctx| {
             app.show(ctx, Surface::Popup, 600.0);
         });
+        out.drop_without_applying_deltas();
     }
 
     fn click(&mut self, pos: egui::Pos2) {
@@ -859,7 +860,7 @@ fn a_filter_off_by_default_comes_back_off() {
 #[test]
 fn another_tab_closes_the_picker() {
     let mut site = priced(HELMET);
-    let button = site.place(egui::Id::new(("add-mod", Affix::Prefix)));
+    let button = site.place(egui::Id::unique(("add-mod", Affix::Prefix)));
     site.click(button);
     assert!(site.app.craft.picker().is_some());
     site.click(egui::pos2(205.0, 330.0));
@@ -869,7 +870,7 @@ fn another_tab_closes_the_picker() {
 #[test]
 fn the_swap_button_closes_its_own_picker() {
     let mut site = priced(HELMET);
-    let button = site.place(egui::Id::new(("stat", 0)).with("swap"));
+    let button = site.place(egui::Id::unique(("stat", 0)).with("swap"));
     site.click(button);
     assert!(site.app.craft.picker().is_some());
     site.click(button);
@@ -1028,7 +1029,7 @@ fn every_mod_behind_a_shared_row_is_in_reach() {
     let shared = RowCraft::Shared { own, imagined };
     assert_eq!(site.app.row_craft(site.row(RARITY)), shared);
     site.app.craft.open_row_picker(shared);
-    let first = egui::Id::new(("shared-mod", 0_usize));
+    let first = egui::Id::unique(("shared-mod", 0_usize));
     let button = site.place(first.with(1_usize));
     site.click(button);
     assert_eq!(site.app.imagined_tiers(0).unwrap().0, 1);

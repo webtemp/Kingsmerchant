@@ -115,8 +115,7 @@ impl Screens<'_> {
         let ago = self
             .app
             .last_query_at
-            .map(|t| format!(", {}", fmt_ago(t.elapsed().as_secs())))
-            .unwrap_or_default();
+            .map_or_default(|t| format!(", {}", fmt_ago(t.elapsed().as_secs())));
         let from = line(
             ui,
             format!("poe2scout{ago}"),
@@ -262,7 +261,11 @@ impl Screens<'_> {
             .galley(pos2(area.left(), y), caution, tone.ink3);
         if let Some(cause) = cause {
             let slot = Rect::from_min_size(pos2(area.left(), y), vec2(area.width(), caution_h));
-            let resp = ui.interact(slot, ui.id().with("scout-cause"), egui::Sense::hover());
+            let resp = ui.interact(
+                slot,
+                ui.scope_id().with("scout-cause"),
+                egui::Sense::hover(),
+            );
             kit::tip(resp, cause);
         }
         y += caution_h + 12.0;
@@ -388,8 +391,7 @@ fn exchange_rows(offers: &[ExchangeOffer], pay: &str) -> Vec<RowData> {
             seller: o.account.clone(),
             note: o
                 .stock
-                .map(|s| format!("{} in stock", fmt_amount(s)))
-                .unwrap_or_default(),
+                .map_or_default(|s| format!("{} in stock", fmt_amount(s))),
             whisper: o.whisper.clone(),
             character: o.character.clone(),
             hideout_token: None,

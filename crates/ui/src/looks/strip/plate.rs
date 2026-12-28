@@ -1,4 +1,4 @@
-use egui::{pos2, vec2, Align2, Color32, Id, Rect, Rounding, Sense, Stroke, Ui};
+use egui::{pos2, vec2, Align2, Color32, CornerRadius, Id, Rect, Sense, Stroke, Ui};
 use egui_phosphor::regular as ph;
 use trade_api::{Presence, ScoutPrice};
 
@@ -141,10 +141,10 @@ impl Screens<'_> {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), PLATE_H), Sense::hover());
         ui.painter().rect_filled(
             rect,
-            Rounding {
+            CornerRadius {
                 nw: SURFACE_ROUNDING,
                 ne: SURFACE_ROUNDING,
-                ..Rounding::ZERO
+                ..CornerRadius::ZERO
             },
             theme.ground,
         );
@@ -185,7 +185,7 @@ impl Screens<'_> {
                     "Nudge the mouse over the item and press it again. The game skips the \
                      copy while the cursor is still.",
                 );
-                ui.interact(shown, ui.id().with("hint"), Sense::hover())
+                ui.interact(shown, ui.scope_id().with("hint"), Sense::hover())
                     .tip(hint);
                 if self.app.item.is_some() {
                     self.actions(ui, side, |screens, ui| {
@@ -217,7 +217,7 @@ impl Screens<'_> {
                     side,
                     "Copy it again in the game, or fix the text by hand.",
                 );
-                ui.interact(shown, ui.id().with("not-item"), Sense::hover())
+                ui.interact(shown, ui.scope_id().with("not-item"), Sense::hover())
                     .tip(error);
                 self.actions(ui, side, |screens, ui| {
                     if kit::button(ui, "Edit the text", Tone::Plain).clicked() {
@@ -234,7 +234,7 @@ impl Screens<'_> {
                     title(ui, head, "Nothing to price", theme.ground_ink);
                 }
                 let shown = prose(ui, side, &error);
-                ui.interact(shown, ui.id().with("error"), Sense::hover())
+                ui.interact(shown, ui.scope_id().with("error"), Sense::hover())
                     .tip(&error);
                 self.actions(ui, side, |screens, ui| {
                     if screens.app.item.is_some() {
@@ -313,9 +313,9 @@ impl Screens<'_> {
 
     fn slab(&self, ui: &Ui, rect: Rect, answer: &Answer) {
         let theme = active();
-        let corner = Rounding {
+        let corner = CornerRadius {
             nw: SURFACE_ROUNDING,
-            ..Rounding::ZERO
+            ..CornerRadius::ZERO
         };
         let quiet = mix(theme.header_bg, theme.ground_ink, 0.07);
         match answer {
@@ -329,6 +329,7 @@ impl Screens<'_> {
                     rect.shrink(1.5),
                     corner,
                     Stroke::new(3.0_f32, theme.accent_gold),
+                    egui::StrokeKind::Middle,
                 );
                 figure(ui, rect, price, theme.accent_gold);
             }
@@ -491,7 +492,7 @@ impl Screens<'_> {
             pos2(head.center().x, mid),
             vec2(head.width().max(1.0), 20.0),
         );
-        ui.interact(area, ui.id().with("item-title"), Sense::hover())
+        ui.interact(area, ui.scope_id().with("item-title"), Sense::hover())
             .tip(full);
     }
 
@@ -548,7 +549,7 @@ impl Screens<'_> {
         }
         ui.interact(
             said.with_max_x(right),
-            ui.id().with("estimate"),
+            ui.scope_id().with("estimate"),
             Sense::hover(),
         )
         .tip("A machine-learning estimate from this item's text, for a second opinion");
@@ -574,7 +575,7 @@ impl Screens<'_> {
             _ => "poe2scout has no economy data for this, so this is the official exchange."
                 .to_string(),
         };
-        ui.interact(shown, ui.id().with("stale"), Sense::hover())
+        ui.interact(shown, ui.scope_id().with("stale"), Sense::hover())
             .tip(why);
     }
 
@@ -594,7 +595,7 @@ impl Screens<'_> {
         for (i, ask) in asks.iter().take(SLOTS).enumerate() {
             let rect = slot(i);
             let response = ui
-                .interact(rect, ui.id().with(("tile", i)), Sense::click())
+                .interact(rect, ui.scope_id().with(("tile", i)), Sense::click())
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             let lit = response.hovered() || (open && self.app.looks.strip.focused_listing == i);
             let fill = if lit {
@@ -620,10 +621,10 @@ impl Screens<'_> {
             let mark = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 3.0), rect.max);
             ui.painter().rect_filled(
                 mark,
-                Rounding {
-                    sw: 3.0,
-                    se: 3.0,
-                    ..Rounding::ZERO
+                CornerRadius {
+                    sw: 3,
+                    se: 3,
+                    ..CornerRadius::ZERO
                 },
                 ask.presence_color(),
             );
@@ -647,8 +648,12 @@ impl Screens<'_> {
             }
         }
         for i in asks.len()..SLOTS {
-            ui.painter()
-                .rect_stroke(slot(i).shrink(0.5), 3.0, Stroke::new(1.0_f32, quiet));
+            ui.painter().rect_stroke(
+                slot(i).shrink(0.5),
+                3.0,
+                Stroke::new(1.0_f32, quiet),
+                egui::StrokeKind::Middle,
+            );
         }
         if let Some((amount, unit)) = median {
             if let Some(x) = median_x(asks, amount, unit, slot, GAP) {
@@ -731,7 +736,7 @@ impl Screens<'_> {
         if let Some(as_of) = &price.as_of {
             tip = format!("{tip}, latest sample {as_of}");
         }
-        ui.interact(area, ui.id().with("scout"), Sense::hover())
+        ui.interact(area, ui.scope_id().with("scout"), Sense::hover())
             .tip(tip);
     }
 }
@@ -820,7 +825,7 @@ fn figure(ui: &Ui, slab: Rect, price: &Price, ink: Color32) {
         unit,
     );
     if cut {
-        ui.interact(unit, Id::new("headline-unit"), Sense::hover())
+        ui.interact(unit, Id::unique("headline-unit"), Sense::hover())
             .tip(&price.unit);
     }
     let note = line(ui, &price.note, body(14.0), ink, whole.width());
@@ -937,7 +942,7 @@ fn prose(ui: &Ui, side: Rect, text: &str) -> Rect {
     let mut job =
         egui::text::LayoutJob::simple(text.to_string(), body(14.5), theme.ground_dim, side.width());
     job.wrap.max_rows = 2;
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     put(
         ui,
         pos2(side.left(), side.top() + 32.0),

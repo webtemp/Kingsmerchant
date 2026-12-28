@@ -11,6 +11,7 @@ use super::kit::{
 use super::origin::{mod_rank, mod_title, without_roll_ranges};
 use super::theme::affix_blue;
 use crate::looks::common::colors::{frame_color, rarity_color};
+use crate::looks::common::dropdown;
 use crate::looks::common::icons;
 use crate::looks::common::markup::{
     clean_mod_markup, flagged_cat, json_pairs, mod_line_text, ModCat,
@@ -215,7 +216,7 @@ impl Sections {
 
 pub(super) fn tooltip(ui: &mut egui::Ui, item: &Item) {
     egui::ScrollArea::vertical()
-        .drag_to_scroll(false)
+        .scroll_source(dropdown::NO_DRAG)
         .id_salt("item-tooltip")
         .max_height(TOOLTIP_MAX_H)
         .auto_shrink([false, true])
@@ -444,7 +445,7 @@ pub(super) fn show_item_preview_at_cursor(ctx: &egui::Context, item: &ItemPrevie
     let Some(pos) = ctx.pointer_latest_pos() else {
         return;
     };
-    egui::Area::new(egui::Id::new("item-preview"))
+    egui::Area::new(egui::Id::unique("item-preview"))
         .order(egui::Order::Tooltip)
         .interactable(false)
         .constrain(true)
@@ -556,10 +557,10 @@ mod tests {
         ctx.set_fonts(super::super::kit::fonts());
         let mut texts: Vec<String> = Vec::new();
         for _ in 0..2 {
-            let out = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
                     ui.set_max_width(450.0);
-                    egui::Area::new("t".into()).show(ui.ctx(), |ui| tooltip(ui, &item));
+                    egui::Area::new(egui::Id::unique("t")).show(ui.ctx(), |ui| tooltip(ui, &item));
                 });
             });
             texts.clear();
@@ -568,6 +569,7 @@ mod tests {
                     texts.push(t.galley.text().to_string());
                 }
             }
+            out.drop_without_applying_deltas();
         }
         let joined = texts.join(" | ");
         assert!(

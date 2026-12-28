@@ -188,8 +188,7 @@ fn exchange_rows<'a>(offers: &'a [ExchangeOffer], pay: &'a str) -> Vec<RowData<'
             seller: &o.account,
             aside: o
                 .stock
-                .map(|s| format!("{} in stock", fmt_amount(s)))
-                .unwrap_or_default(),
+                .map_or_default(|s| format!("{} in stock", fmt_amount(s))),
             whisper: o.whisper.as_deref(),
             character: o.character.as_deref(),
             hideout_token: None,

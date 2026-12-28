@@ -11,7 +11,7 @@ Built for KDE Plasma 6 on Wayland — no Electron, no browser, no stolen focus.
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE-MIT)
 ![KDE Plasma 6](https://img.shields.io/badge/KDE-Plasma%206-1d99f3?logo=kde&logoColor=white)
 ![Wayland](https://img.shields.io/badge/Wayland-wlr--layer--shell-44cc11)
-![Rust 1.96+](https://img.shields.io/badge/Rust-1.96%2B-dea584?logo=rust&logoColor=white)
+![Rust 1.98+](https://img.shields.io/badge/Rust-1.98%2B-dea584?logo=rust&logoColor=white)
 
 <img src="assets/screenshots/demo.gif" width="760" alt="A belt is priced at 5 divine with Ctrl+C, then at 25 divine with one more mod added" />
 
@@ -137,7 +137,7 @@ run; `RUST_LOG=debug` turns on detailed logging.
 - **`wl-clipboard`** (`wl-paste`) to paste from your browser into Settings.
 - **`xdg-utils`** (`xdg-open`) for the trade-site / Craft of Exile links.
 - Membership in the **`input`** group (step 1 above).
-- The Rust toolchain (**1.96+**), plus **`cmake`**, **`clang`**, `git` and a C toolchain, to build
+- The Rust toolchain (**1.98+**), plus **`cmake`**, **`clang`**, `git` and a C toolchain, to build
   from source (BoringSSL is built for the Cloudflare-bypass transport). On Arch,
   `./build arch` pulls these in automatically.
 

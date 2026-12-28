@@ -67,7 +67,7 @@ pub(super) struct State {
 }
 
 const FOLDED_HEIGHT: u32 = 150;
-const SURFACE_ROUNDING: f32 = 8.0;
+const SURFACE_ROUNDING: u8 = 8;
 // Above the overlay's 8px resize deadband.
 const HEIGHT_STEP: f32 = 10.0;
 const MAX_SURFACE_HEIGHT: f32 = 1300.0;
@@ -108,6 +108,7 @@ fn show(app: &mut QuickModeApp, ctx: &Context, surface: Surface, width: f32) -> 
             rect.shrink(0.5),
             SURFACE_ROUNDING,
             egui::Stroke::new(1.0_f32, theme.overlay_stroke),
+            egui::StrokeKind::Middle,
         );
         rect
     });
@@ -226,13 +227,13 @@ impl Screens<'_> {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), BAR_H), Sense::hover());
         let open = self.open_drawer();
         let folded = open == Drawer::Closed && self.notice_count() == 0;
-        let round = if folded { SURFACE_ROUNDING } else { 0.0 };
+        let round = if folded { SURFACE_ROUNDING } else { 0 };
         ui.painter().rect_filled(
             rect,
-            egui::Rounding {
+            egui::CornerRadius {
                 sw: round,
                 se: round,
-                ..egui::Rounding::ZERO
+                ..egui::CornerRadius::ZERO
             },
             theme.bar,
         );
@@ -279,7 +280,7 @@ impl Screens<'_> {
             rect.max,
         );
         let response = ui
-            .interact(link, ui.id().with("trade-link"), Sense::click())
+            .interact(link, ui.scope_id().with("trade-link"), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand)
             .tip(tip);
         let galley = if response.hovered() {
@@ -409,7 +410,7 @@ fn league_choices(ui: &mut Ui, league: &mut String, leagues: &[trade_api::League
                 let left = rect.left() + i as f32 * (width + 8.0);
                 let cell = Rect::from_min_size(pos2(left, rect.top()), vec2(width, 26.0));
                 let response = ui
-                    .interact(cell, ui.id().with(("league", &lg.id)), Sense::click())
+                    .interact(cell, ui.scope_id().with(("league", &lg.id)), Sense::click())
                     .on_hover_cursor(CursorIcon::PointingHand);
                 let picked = *league == lg.id;
                 let ink = if picked || response.hovered() {
@@ -450,8 +451,8 @@ fn league_choices(ui: &mut Ui, league: &mut String, leagues: &[trade_api::League
 }
 
 fn drawer(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    egui::Frame::none()
-        .inner_margin(egui::Margin::symmetric(PAD, 12.0))
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(PAD as i8, 12))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             add(ui);
@@ -487,7 +488,7 @@ fn notice(ui: &mut Ui, icon: &str, color: Color32, text: &str, action: Option<&s
         let elided = galley.elided;
         let shown = put(ui, pos2(left, mid), Align2::LEFT_CENTER, galley);
         if elided {
-            ui.interact(shown, ui.id().with(("notice", icon)), Sense::hover())
+            ui.interact(shown, ui.scope_id().with(("notice", icon)), Sense::hover())
                 .tip(text);
         }
     });
@@ -537,7 +538,7 @@ impl Tab<'_> {
         } else {
             Sense::hover()
         };
-        let response = ui.interact(rect, ui.id().with(("tab", self.label)), sense);
+        let response = ui.interact(rect, ui.scope_id().with(("tab", self.label)), sense);
         let lit = self.enabled && response.hovered();
         if self.open {
             ui.painter()

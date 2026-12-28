@@ -216,7 +216,7 @@ pub(super) fn item_facts(item: &Item) -> ItemFacts {
                 ModKind::Unique => String::new(),
                 _ => first(i, mod_title(m)),
             },
-            short_note: first(i, m.tier.map(|t| format!("T{t}")).unwrap_or_default()),
+            short_note: first(i, m.tier.map_or_default(|t| format!("T{t}"))),
         })
     });
     ItemFacts {
@@ -246,7 +246,7 @@ const GAP: f32 = 6.0;
 
 pub(super) fn show_facts(ctx: &egui::Context, facts: &ItemFacts, anchor: Rect) {
     let bounds = surface_rect(ctx).shrink(9.0);
-    let id = Id::new(("item-facts", &facts.key));
+    let id = Id::unique(("item-facts", &facts.key));
     let size = AreaState::load(ctx, id).and_then(|s| s.size);
     let height = size.map_or(0.0, |s| s.y);
     let above = anchor.top() - GAP - bounds.top();
@@ -272,8 +272,8 @@ pub(super) fn show_facts(ctx: &egui::Context, facts: &ItemFacts, anchor: Rect) {
                 let color = facts.color.gamma_multiply(0.55);
                 fade_line(ui.painter(), known.x_range(), known.top() + 1.0, color);
             }
-            egui::Frame::none()
-                .inner_margin(egui::Margin::symmetric(14.0, 10.0))
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(14, 10))
                 .show(ui, |ui| facts.body(ui));
         });
 }
@@ -437,10 +437,10 @@ mod tests {
         let facts = item_facts(&item);
         let mut texts: Vec<String> = Vec::new();
         for _ in 0..2 {
-            let out = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
                     ui.set_max_width(450.0);
-                    egui::Area::new("t".into()).show(ui.ctx(), |ui| facts.body(ui));
+                    egui::Area::new(egui::Id::unique("t")).show(ui.ctx(), |ui| facts.body(ui));
                 });
             });
             texts.clear();
@@ -449,6 +449,7 @@ mod tests {
                     texts.push(t.galley.text().to_string());
                 }
             }
+            out.drop_without_applying_deltas();
         }
         let joined = texts.join(" | ");
         assert!(

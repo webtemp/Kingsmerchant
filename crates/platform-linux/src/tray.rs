@@ -5,7 +5,7 @@
 use std::sync::mpsc::{channel, Receiver, Sender};
 
 use ksni::blocking::{Handle, TrayMethods};
-use ksni::{menu::StandardItem, Category, Icon, MenuItem, OfflineReason, ToolTip};
+use ksni::{menu::StandardItem, Category, Error, Icon, MenuItem, ToolTip};
 
 /// A menu action the user triggered from the tray.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,7 +75,7 @@ impl ksni::Tray for PoeTray {
         vec![
             StandardItem {
                 label: "Open Settings".into(),
-                activate: Box::new(|t: &mut Self| {
+                activate: Box::new(|t: &mut Self, _| {
                     let _ = t.actions.send(TrayAction::OpenSettings);
                 }),
                 ..Default::default()
@@ -84,7 +84,7 @@ impl ksni::Tray for PoeTray {
             MenuItem::Separator,
             StandardItem {
                 label: "Quit".into(),
-                activate: Box::new(|t: &mut Self| {
+                activate: Box::new(|t: &mut Self, _| {
                     let _ = t.actions.send(TrayAction::Quit);
                 }),
                 ..Default::default()
@@ -93,17 +93,17 @@ impl ksni::Tray for PoeTray {
         ]
     }
 
-    fn watcher_offline(&self, reason: OfflineReason) -> bool {
+    fn tray_unavailable(&self, reason: Error) -> bool {
         tracing::warn!(?reason, "StatusNotifierWatcher offline; tray waits for it");
         true
     }
 
-    fn watcher_online(&self) {
+    fn tray_available(&self) {
         tracing::info!("StatusNotifierWatcher online; tray registered");
     }
 
     /// Left-click also opens settings.
-    fn activate(&mut self, _x: i32, _y: i32) {
+    fn activate(&mut self, _x: i32, _y: i32, _token: Option<String>) {
         let _ = self.actions.send(TrayAction::OpenSettings);
     }
 }

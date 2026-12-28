@@ -1,7 +1,8 @@
 //! The settings surface. Edits persist on change; startup-only fields say so.
 
 use egui::{
-    pos2, vec2, Align, Align2, Color32, Id, Layout, Rect, Rounding, Sense, Stroke, Ui, UiBuilder,
+    pos2, vec2, Align, Align2, Color32, CornerRadius, Id, Layout, Rect, Sense, Stroke, Ui,
+    UiBuilder,
 };
 use egui_phosphor::regular as ph;
 
@@ -9,7 +10,8 @@ use super::Screens;
 use super::SURFACE_ROUNDING;
 use crate::config::{Config, ThemeConfig};
 use crate::looks::common::colors::{parse_hex, presets, to_hex};
-use crate::looks::common::{copy_session_id, session_help};
+use crate::looks::common::dropdown;
+use crate::looks::common::{copy_session_id, field, session_help};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
 use crate::HotkeySlot;
@@ -79,7 +81,7 @@ impl Screens<'_> {
     pub(super) fn settings_content(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         super::theme::set_active(self.theme);
-        let popup = ui.memory(egui::Memory::any_popup_open);
+        let popup = egui::Popup::is_any_open(ui.ctx());
         if !popup && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.app.settings_close_requested = true;
         }
@@ -168,14 +170,14 @@ impl Screens<'_> {
 
     fn nav(&mut self, ui: &mut Ui, rect: Rect) {
         let r = if rect.top() > 0.0 {
-            0.0
+            0
         } else {
             SURFACE_ROUNDING
         };
-        let corners = Rounding {
+        let corners = CornerRadius {
             nw: r,
             sw: SURFACE_ROUNDING,
-            ..Rounding::ZERO
+            ..CornerRadius::ZERO
         };
         ui.painter().rect_filled(rect, corners, stage_fill());
         let mut nav = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("nav"));
@@ -189,7 +191,7 @@ impl Screens<'_> {
         for (i, (page, glyph, label)) in PAGES.iter().enumerate() {
             let top = rect.top() + HEAD_H + i as f32 * 36.0;
             let row = Rect::from_min_size(pos2(rect.left(), top), vec2(rect.width(), 36.0));
-            let resp = nav.interact(row, nav.id().with(label), Sense::click());
+            let resp = nav.interact(row, nav.scope_id().with(label), Sense::click());
             let active = self.app.looks.two_pane.settings_page == *page;
             if active || resp.hovered() || resp.has_focus() {
                 nav.painter().rect_filled(row, 0.0, tone.wash);
@@ -240,12 +242,17 @@ impl Screens<'_> {
     fn look_card(&mut self, ui: &Ui, rect: Rect) {
         let tone = Tone::of(ui);
         let resp = ui
-            .interact(rect, ui.id().with("look"), Sense::click())
+            .interact(rect, ui.scope_id().with("look"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         let lit = resp.hovered() || resp.has_focus();
         let edge = if lit { accent_gold() } else { tone.line };
-        ui.painter()
-            .rect(rect, 8.0, tone.wash, Stroke::new(1.0_f32, edge));
+        ui.painter().rect(
+            rect,
+            8.0,
+            tone.wash,
+            Stroke::new(1.0_f32, edge),
+            egui::StrokeKind::Middle,
+        );
         let left = rect.left() + 12.0;
         let room = rect.width() - 44.0;
         let label = line(ui, "Look", regular(12.0), tone.ink2, room);
@@ -431,7 +438,7 @@ impl Screens<'_> {
 
     fn session_field(&mut self, ui: &mut Ui, ctx: &egui::Context, edits: &mut Edits) {
         let mut sid = self.app.config.poesessid.clone().unwrap_or_default();
-        let show_id = Id::new("show-poesessid");
+        let show_id = Id::unique("show-poesessid");
         let mut show = ui.data(|d| d.get_temp::<bool>(show_id).unwrap_or(false));
         let mut edited = false;
         let mut paste = false;
@@ -464,17 +471,17 @@ impl Screens<'_> {
             resp.context_menu(|ui| {
                 if ui.button("Copy").clicked() {
                     copy_session_id(&sid);
-                    ui.close_menu();
+                    ui.close();
                 }
                 if ui.button("Cut").clicked() {
                     copy_session_id(&sid);
                     sid.clear();
                     edited = true;
-                    ui.close_menu();
+                    ui.close();
                 }
                 if ui.button("Paste").clicked() {
                     paste = true;
-                    ui.close_menu();
+                    ui.close();
                 }
             });
         });
@@ -628,7 +635,7 @@ impl Screens<'_> {
             "Rarity and crafted, fractured and desecrated colours always follow the game.",
         );
         // A picker drag changes the colour every frame; save once on release.
-        let pending_id = Id::new("settings-colour-save-pending");
+        let pending_id = Id::unique("settings-colour-save-pending");
         let pending = touched || ui.data(|d| d.get_temp::<bool>(pending_id).unwrap_or(false));
         let held = ui.input(|i| i.pointer.any_down());
         edits.changed |= pending && !held;
@@ -781,18 +788,18 @@ fn secret_field(
     let edit = egui::TextEdit::singleline(text)
         .id_salt(salt)
         .password(!show)
-        .frame(false)
+        .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(10, 4)))
         .font(medium(13.0))
-        .hint_text(egui::RichText::new(hint).color(tone.ink3))
-        .vertical_align(Align::Center)
-        .margin(egui::Margin::symmetric(10.0, 4.0));
+        .align(egui::Align2::LEFT_CENTER)
+        .hint_text(field::hint(hint, medium(13.0), tone.ink3));
     let resp = kit::place(ui, rect, edit);
     let stroke = if resp.has_focus() {
         Stroke::new(1.0_f32, accent_gold())
     } else {
         Stroke::NONE
     };
-    let shape = egui::epaint::RectShape::new(rect, 6.0, tone.well, stroke);
+    let shape =
+        egui::epaint::RectShape::new(rect, 6.0, tone.well, stroke, egui::StrokeKind::Middle);
     ui.painter().set(backdrop, shape);
     resp
 }
@@ -820,10 +827,10 @@ fn preset_tile(ui: &mut Ui, width: f32, name: &str, theme: &ThemeConfig, active:
     let split = card.left() + card.width() * 0.54;
     let painter = ui.painter();
     painter.rect_filled(card, 7.0, colour(&theme.overlay_fill));
-    let left_corners = Rounding {
-        nw: 7.0,
-        sw: 7.0,
-        ..Rounding::ZERO
+    let left_corners = CornerRadius {
+        nw: 7,
+        sw: 7,
+        ..CornerRadius::ZERO
     };
     painter.rect_filled(
         card.with_max_x(split),
@@ -863,7 +870,7 @@ fn preset_tile(ui: &mut Ui, width: f32, name: &str, theme: &ThemeConfig, active:
     } else {
         Stroke::new(1.0_f32, colour(&theme.overlay_stroke))
     };
-    painter.rect_stroke(card, 7.0, ring);
+    painter.rect_stroke(card, 7.0, ring, egui::StrokeKind::Middle);
     let ink = if active { tone.ink } else { tone.ink2 };
     let name = line(ui, name, medium(12.5), ink, width);
     centred_y(painter, rect.left() + 1.0, rect.bottom() - 11.0, name);
@@ -873,9 +880,9 @@ fn preset_tile(ui: &mut Ui, width: f32, name: &str, theme: &ThemeConfig, active:
 
 fn colour_cell(ui: &Ui, rect: Rect, label: &str, hex: &mut String) -> bool {
     let tone = Tone::of(ui);
-    let id = Id::new("theme-colour").with(label);
+    let id = Id::unique("theme-colour").with(label);
     let resp = ui.interact(rect, id, Sense::click());
-    let open = ui.memory(|m| m.is_popup_open(id));
+    let open = egui::Popup::is_id_open(ui.ctx(), id);
     if open || resp.hovered() || resp.has_focus() {
         let wash = rect.expand2(vec2(8.0, -2.0));
         ui.painter().rect_filled(wash, 6.0, tone.wash);
@@ -895,9 +902,10 @@ fn colour_cell(ui: &Ui, rect: Rect, label: &str, hex: &mut String) -> bool {
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
     {
-        ui.memory_mut(|m| m.toggle_popup(id));
+        egui::Popup::toggle_id(ui.ctx(), id);
     }
-    if !ui.memory(|m| m.is_popup_open(id)) {
+    dropdown::keep_open(ui.ctx(), id);
+    if !egui::Popup::is_id_open(ui.ctx(), id) {
         return false;
     }
     let mut picked = current;
@@ -907,7 +915,7 @@ fn colour_cell(ui: &Ui, rect: Rect, label: &str, hex: &mut String) -> bool {
     } else {
         (rect.left_center() - vec2(14.0, 0.0), Align2::RIGHT_CENTER)
     };
-    let area = egui::Area::new(id)
+    let area = egui::Area::new(id.with("picker"))
         .order(egui::Order::Foreground)
         .constrain_to(kit::surface_rect(ui.ctx()).shrink(8.0))
         .pivot(pivot)
@@ -915,7 +923,7 @@ fn colour_cell(ui: &Ui, rect: Rect, label: &str, hex: &mut String) -> bool {
         .show(ui.ctx(), |ui| {
             egui::Frame::popup(ui.style())
                 .fill(tone.raised)
-                .inner_margin(egui::Margin::same(10.0))
+                .inner_margin(egui::Margin::same(10))
                 .show(ui, |ui| {
                     ui.spacing_mut().slider_width = 210.0;
                     egui::color_picker::color_picker_color32(
@@ -929,7 +937,7 @@ fn colour_cell(ui: &Ui, rect: Rect, label: &str, hex: &mut String) -> bool {
     if resp.clicked_elsewhere() && area.response.clicked_elsewhere()
         || ui.input(|i| i.key_pressed(egui::Key::Escape))
     {
-        ui.memory_mut(egui::Memory::close_popup);
+        egui::Popup::close_all(ui.ctx());
     }
     if area.inner && picked != current {
         *hex = to_hex(picked);

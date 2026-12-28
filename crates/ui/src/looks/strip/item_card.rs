@@ -8,6 +8,7 @@ use parser::{Item, ModKind, ModSource, Modifier};
 
 use super::Screens;
 use crate::looks::common::colors::{frame_color, rarity_color};
+use crate::looks::common::dropdown;
 use crate::looks::common::icons;
 use crate::looks::common::markup::{
     clean_mod_markup, flagged_cat, json_pairs, mod_line_text, ModCat,
@@ -77,18 +78,20 @@ impl Screens<'_> {
 
     fn item_text_editor(&mut self, ui: &mut Ui, ctx: &egui::Context) {
         let theme = active();
-        egui::Frame::none()
+        egui::Frame::NONE
             .fill(theme.well)
-            .rounding(RADIUS)
-            .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+            .corner_radius(RADIUS)
+            .inner_margin(egui::Margin::symmetric(8, 6))
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
-                    .drag_to_scroll(false)
+                    .scroll_source(dropdown::NO_DRAG)
                     .max_height(300.0)
                     .show(ui, |ui| {
                         ui.add(
                             egui::TextEdit::multiline(&mut self.app.item_text)
-                                .frame(false)
+                                .frame(
+                                    egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 2)),
+                                )
                                 .desired_rows(8)
                                 .desired_width(f32::INFINITY)
                                 .text_color(theme.ground_ink)
@@ -301,7 +304,7 @@ fn mod_note(m: &Modifier) -> String {
         ModKind::Other(s) => s.as_str(),
     };
     let what = format!("{} {kind}", source.unwrap_or_default());
-    let tier = m.tier.map(|t| format!("T{t}")).unwrap_or_default();
+    let tier = m.tier.map_or_default(|t| format!("T{t}"));
     [m.name.as_deref().unwrap_or_default(), what.trim(), &tier]
         .into_iter()
         .filter(|part| !part.is_empty())
@@ -604,10 +607,11 @@ mod tests {
         (super::super::DESIGN.style)(&ctx);
         let mut texts: Vec<String> = Vec::new();
         for _ in 0..2 {
-            let out = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
                     ui.set_max_width(450.0);
-                    egui::Area::new("t".into()).show(ui.ctx(), |ui| item_card(ui, &item, None));
+                    egui::Area::new(egui::Id::unique("t"))
+                        .show(ui.ctx(), |ui| item_card(ui, &item, None));
                 });
             });
             texts.clear();
@@ -616,6 +620,7 @@ mod tests {
                     texts.push(t.galley.text().to_string());
                 }
             }
+            out.drop_without_applying_deltas();
         }
         let joined = texts.join(" | ");
         assert!(

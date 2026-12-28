@@ -54,7 +54,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 println!(
                     "  {:?}{:<10} {} → {}  (value {:?})",
                     m.kind,
-                    m.source.map(|s| format!(" {s:?}")).unwrap_or_default(),
+                    m.source.map_or_default(|s| format!(" {s:?}")),
                     mapped.template,
                     mapped.id,
                     mapped.filter_value()

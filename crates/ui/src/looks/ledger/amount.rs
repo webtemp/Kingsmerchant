@@ -59,8 +59,12 @@ impl Screens<'_> {
             p.line_segment([photo.left_top(), photo.right_bottom()], faint);
             p.line_segment([photo.right_top(), photo.left_bottom()], faint);
         }
-        ui.painter()
-            .rect_stroke(photo, 0.0, Stroke::new(1.0_f32, t.form));
+        ui.painter().rect_stroke(
+            photo,
+            0.0,
+            Stroke::new(1.0_f32, t.form),
+            egui::StrokeKind::Middle,
+        );
 
         let right = r.right() - MARGIN;
         let mut limit = right;
@@ -135,7 +139,7 @@ impl Screens<'_> {
         let facts = facts.join(", ");
         let (line, cut) = set_cut(ui, at, &facts, form(12.5), t.ink, facts_end - x);
         if cut {
-            let response = ui.interact(line, Id::new("facts"), Sense::hover());
+            let response = ui.interact(line, Id::unique("facts"), Sense::hover());
             tip(ui, &response, &facts);
         }
     }
@@ -184,8 +188,12 @@ impl Screens<'_> {
                 92.0,
             );
         }
-        ui.painter()
-            .rect_stroke(whole.shrink(1.0), 0.0, Stroke::new(2.0_f32, t.form));
+        ui.painter().rect_stroke(
+            whole.shrink(1.0),
+            0.0,
+            Stroke::new(2.0_f32, t.form),
+            egui::StrokeKind::Middle,
+        );
         let title = if self.app.mode == PriceMode::Exchange
             && matches!(self.app.scout_phase, ScoutPhase::Done(_))
         {
@@ -366,10 +374,7 @@ impl Screens<'_> {
                 note: note.to_string(),
             });
         };
-        let sure = est
-            .confidence
-            .map(|c| format!(", {c:.0}% sure"))
-            .unwrap_or_default();
+        let sure = est.confidence.map_or_default(|c| format!(", {c:.0}% sure"));
         Some(Aside {
             title,
             figure: format!("{}-{}", fmt_amount(est.min), fmt_amount(est.max)),
@@ -404,7 +409,7 @@ fn fill_amount(ui: &Ui, r: Rect, state: Amount) {
             let at = pos2(left + 53.0, y);
             let (printed, cut) = imprint(ui, at, &figure, &word, width - 53.0);
             if cut {
-                let response = ui.interact(printed, Id::new("headline"), Sense::hover());
+                let response = ui.interact(printed, Id::unique("headline"), Sense::hover());
                 tip(ui, &response, &format!("{figure} {word}"));
             }
             let title = super::paper::wide(ui, "Median asking price", super::paper::bold(11.0));
@@ -412,7 +417,7 @@ fn fill_amount(ui: &Ui, r: Rect, state: Amount) {
             let room = r.right() - at.x - 8.0;
             let (line, cut) = set_cut(ui, at, &basis, form(11.0), t.field_soft, room);
             if cut {
-                let response = ui.interact(line, Id::new("basis"), Sense::hover());
+                let response = ui.interact(line, Id::unique("basis"), Sense::hover());
                 tip(ui, &response, &basis);
             }
         }

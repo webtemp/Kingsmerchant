@@ -4,7 +4,7 @@ use egui_phosphor::regular as ph;
 use super::Screens;
 use crate::config::{Config, MAX_CACHE_TTL_SECS};
 use crate::looks::common::colors::{parse_hex, presets, to_hex};
-use crate::looks::common::{copy_session_id, session_help, SESSION_REFUSED};
+use crate::looks::common::{copy_session_id, field, session_help, SESSION_REFUSED};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
 use crate::HotkeySlot;
@@ -95,7 +95,11 @@ impl Sheet {
         let words = line(ui, text, regular(14.0), ink.mark);
         let words = put(ui.painter(), Align2::LEFT_CENTER, rect.left_center(), words);
         if !help.is_empty() {
-            let resp = ui.interact(words.expand(4.0), Id::new(("help", text)), Sense::hover());
+            let resp = ui.interact(
+                words.expand(4.0),
+                Id::unique(("help", text)),
+                Sense::hover(),
+            );
             tip(ui, &resp, help);
         }
         rect.with_min_x(words.right() + 10.0)
@@ -141,7 +145,7 @@ fn switch(ui: &Ui, rect: Rect, id: &str, on: &mut bool) -> bool {
     let ink = ink();
     let slot = Rect::from_center_size(rect.right_center() - vec2(20.0, 0.0), vec2(40.0, 20.0));
     let resp = ui
-        .interact(slot.expand(4.0), Id::new(("switch", id)), Sense::click())
+        .interact(slot.expand(4.0), Id::unique(("switch", id)), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     if resp.clicked() {
         *on = !*on;
@@ -178,7 +182,7 @@ fn fader(
     let resp = ui
         .interact(
             track.expand2(vec2(6.0, 0.0)),
-            Id::new(id),
+            Id::unique(id),
             Sense::click_and_drag(),
         )
         .on_hover_and_drag_cursor(CursorIcon::ResizeHorizontal);
@@ -203,7 +207,7 @@ fn fader(
 }
 
 fn number(ui: &mut Ui, rect: Rect, id: &str, value: &mut i32) -> bool {
-    let id = Id::new(id);
+    let id = Id::unique(id);
     let draft = ui.data(|d| d.get_temp::<String>(id));
     let focused = ui.memory(|m| m.has_focus(id));
     let mut text = draft
@@ -228,7 +232,7 @@ impl Screens<'_> {
         super::theme::set_active(self.theme);
         kit::set_overhang(ui, 7.0, HEIGHT / 2.0);
         // Esc closes the settings panel when it has focus (via Wayland).
-        let listing = ui.memory(egui::Memory::any_popup_open);
+        let listing = egui::Popup::is_any_open(ui.ctx());
         if !listing && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.app.settings_close_requested = true;
         }
@@ -289,7 +293,7 @@ impl Screens<'_> {
         };
         let foot = fit(ui, words.clone(), regular(12.5), color, sheet.right - x);
         let foot = put(ui.painter(), Align2::LEFT_CENTER, pos2(x, y), foot);
-        let resp = ui.interact(foot, Id::new("foot"), Sense::hover());
+        let resp = ui.interact(foot, Id::unique("foot"), Sense::hover());
         tip(ui, &resp, words);
         if let Some(error) = invalid {
             let left = full.left() + HEIGHT / 2.0 + 22.0;
@@ -313,14 +317,14 @@ impl Screens<'_> {
     fn selector(&mut self, ui: &Ui, dial: &Dial) -> Page {
         let ink = ink();
         let angle = |i: usize| (2.0 - i as f32) * 23.0_f32.to_radians();
-        let id = Id::new("settings-page");
+        let id = Id::unique("settings-page");
         let mut current = ui.data(|d| d.get_temp::<usize>(id)).unwrap_or(0);
         for (i, (_, word)) in PAGES.iter().enumerate() {
             let on = current == i;
             let at = dial.at(Side::Right, angle(i), dial.face() - 16.0);
             let hit = Rect::from_min_max(at - vec2(84.0, 19.0), at + vec2(8.0, 19.0));
             let resp = ui
-                .interact(hit, Id::new(("settings", i)), Sense::click())
+                .interact(hit, Id::unique(("settings", i)), Sense::click())
                 .on_hover_cursor(CursorIcon::PointingHand);
             if resp.clicked() {
                 current = i;
@@ -351,7 +355,7 @@ impl Screens<'_> {
         }
         let turn = ui
             .ctx()
-            .animate_value_with_time(Id::new("selector"), angle(current), 0.14);
+            .animate_value_with_time(Id::unique("selector"), angle(current), 0.14);
         let hub = Dial {
             c: dial.c - vec2(46.0, 0.0),
             r: 56.0,
@@ -491,7 +495,7 @@ impl Screens<'_> {
     ) {
         let rect = sheet.label(ui, "POESESSID", "");
         let mut sid = self.app.config.poesessid.clone().unwrap_or_default();
-        let show_id = Id::new("show-poesessid");
+        let show_id = Id::unique("show-poesessid");
         let mut show = ui.data(|d| d.get_temp::<bool>(show_id).unwrap_or(false));
         let mut x = rect.right() - 9.0;
         let mut paste = false;
@@ -531,17 +535,17 @@ impl Screens<'_> {
         out.context_menu(|ui| {
             if ui.button("Copy").clicked() {
                 copy_session_id(&sid);
-                ui.close_menu();
+                ui.close();
             }
             if ui.button("Cut").clicked() {
                 copy_session_id(&sid);
                 sid.clear();
                 edited = true;
-                ui.close_menu();
+                ui.close();
             }
             if ui.button("Paste").clicked() {
                 paste = true;
-                ui.close_menu();
+                ui.close();
             }
         });
         if edited {
@@ -670,7 +674,7 @@ impl Screens<'_> {
                 if let Some(cmd) = command {
                     let min = pos2(key_right + 10.0, rect.center().y - 12.0);
                     let slot = Rect::from_min_size(min, vec2(98.0, 24.0));
-                    let out = field(ui, slot, Id::new(("macro", label)), cmd, usual);
+                    let out = field(ui, slot, Id::unique(("macro", label)), cmd, usual);
                     edits.changed |= out.response.changed();
                 }
             }
@@ -727,14 +731,14 @@ impl Screens<'_> {
             ("Panel", &mut theme.overlay_fill, shown.overlay_fill),
             ("Frame", &mut theme.overlay_stroke, shown.overlay_stroke),
         ];
-        let chosen_id = Id::new("colour-row");
+        let chosen_id = Id::unique("colour-row");
         let mut chosen = ui.data(|d| d.get_temp::<usize>(chosen_id)).unwrap_or(0);
         let top = sheet.y;
         for (i, (label, _, color)) in rows.iter().enumerate() {
             let rect = sheet.row(25.0);
             let hit = Rect::from_min_size(rect.min - vec2(5.0, 0.0), vec2(126.0, 25.0));
             let resp = ui
-                .interact(hit, Id::new(("colour", i)), Sense::click())
+                .interact(hit, Id::unique(("colour", i)), Sense::click())
                 .on_hover_cursor(CursorIcon::PointingHand);
             if resp.clicked() {
                 chosen = i;
@@ -763,7 +767,7 @@ impl Screens<'_> {
         );
         let mixed = colour_mixer(ui, area, chosen, hex, *color);
         // A drag changes the colour every frame; save once on release.
-        let pending_id = Id::new("settings-colour-save-pending");
+        let pending_id = Id::unique("settings-colour-save-pending");
         let pending = mixed || ui.data(|d| d.get_temp::<bool>(pending_id).unwrap_or(false));
         let held = ui.input(|i| i.pointer.any_down());
         edits.changed |= pending && !held;
@@ -782,7 +786,7 @@ impl Screens<'_> {
         let detail = fit(ui, error, regular(12.5), ink().dim, width);
         let at = words.left_bottom() + vec2(0.0, 4.0);
         let detail = put(ui.painter(), Align2::LEFT_TOP, at, detail);
-        let resp = ui.interact(detail, Id::new("config-error"), Sense::hover());
+        let resp = ui.interact(detail, Id::unique("config-error"), Sense::hover());
         tip(ui, &resp, error);
         let at = pos2(area.right(), words.center().y);
         let key = plate_key(ui, Align2::RIGHT_CENTER, at, "Overwrite", "overwrite");
@@ -814,17 +818,21 @@ fn secret(
     let ink = ink();
     ui.painter().rect_filled(rect, 4.0, ink.faint);
     let edit = egui::TextEdit::singleline(text)
-        .id(Id::new(id))
+        .id(Id::unique(id))
         .password(!show)
-        .frame(false)
-        .margin(egui::Margin::symmetric(7.0, 4.0))
+        .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(7, 4)))
         .font(regular(13.0))
         .text_color(ink.mark)
-        .hint_text(egui::RichText::new(hint).color(ink.dim).size(13.0));
+        .align(egui::Align2::LEFT_CENTER)
+        .hint_text(field::hint(hint, regular(13.0), ink.dim));
     let resp = ui.put(rect, edit);
     if resp.has_focus() {
-        ui.painter()
-            .rect_stroke(rect.shrink(0.5), 4.0, Stroke::new(1.0_f32, ink.accent));
+        ui.painter().rect_stroke(
+            rect.shrink(0.5),
+            4.0,
+            Stroke::new(1.0_f32, ink.accent),
+            egui::StrokeKind::Middle,
+        );
     }
     resp
 }
@@ -868,7 +876,7 @@ fn session_lamp(ui: &Ui, at: egui::Pos2, status: &SessionCheck, has_session: boo
         at,
         line(ui, icon, regular(17.0), color),
     );
-    let resp = ui.interact(rect.expand(4.0), Id::new("session-lamp"), Sense::hover());
+    let resp = ui.interact(rect.expand(4.0), Id::unique("session-lamp"), Sense::hover());
     tip(ui, &resp, words);
 }
 
@@ -877,7 +885,7 @@ fn colour_mixer(ui: &mut Ui, area: Rect, row: usize, hex: &mut String, shown: Co
     use egui::ecolor::Hsva;
     let ink = ink();
     let shown = opaque(shown);
-    let key = Id::new(("mixer", row));
+    let key = Id::unique(("mixer", row));
     let mut hsva = ui
         .data(|d| d.get_temp::<Hsva>(key))
         .filter(|h| Color32::from(*h) == shown)
@@ -975,12 +983,18 @@ fn hotkey_key(ui: &Ui, at: egui::Pos2, label: &str, current: &str, recording: bo
     let size = vec2(words.size().x.max(40.0) + 20.0, 25.0);
     let rect = Align2::RIGHT_CENTER.anchor_size(at, size);
     let resp = ui
-        .interact(rect, Id::new(("record", label)), Sense::click())
+        .interact(rect, Id::unique(("record", label)), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     let p = ui.painter();
     let fill = if recording { ink.accent } else { ink.dial };
     let edge = if resp.hovered() { ink.mark } else { ink.dim };
-    p.rect(rect.shrink(0.5), 5.0, fill, Stroke::new(1.0_f32, edge));
+    p.rect(
+        rect.shrink(0.5),
+        5.0,
+        fill,
+        Stroke::new(1.0_f32, edge),
+        egui::StrokeKind::Middle,
+    );
     put(p, Align2::CENTER_CENTER, rect.center(), words);
     let help = if recording {
         "Press the new keys, or Esc to cancel"

@@ -7,6 +7,7 @@ use egui::{
 };
 use egui_phosphor::regular as ph;
 
+use crate::looks::common::field;
 use crate::pages::Pager;
 
 use super::shape::{Blade, PITCH};
@@ -45,11 +46,11 @@ pub(super) fn line(ui: &Ui, runs: &[Run], width: f32) -> Arc<Galley> {
         };
         job.append(text, 0.0, format);
     }
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 pub(super) fn width(ui: &Ui, text: &str, font: FontId) -> f32 {
-    ui.fonts(|f| {
+    ui.fonts_mut(|f| {
         f.layout_no_wrap(text.to_owned(), font, Color32::WHITE)
             .size()
             .x
@@ -65,12 +66,11 @@ pub(super) fn shrink(ui: &Ui, text: &str, size: f32, room: f32, color: Color32) 
 }
 
 pub(super) fn wrap(ui: &Ui, text: &str, size: f32, room: f32) -> Vec<String> {
-    let galley = ui.fonts(|f| f.layout(text.to_owned(), medium(size), Color32::WHITE, room));
+    let galley = ui.fonts_mut(|f| f.layout(text.to_owned(), medium(size), Color32::WHITE, room));
     galley
         .rows
         .iter()
-        .map(egui::epaint::text::Row::text)
-        .map(|row| row.trim().to_string())
+        .map(|row| row.text().trim().to_string())
         .filter(|row| !row.is_empty())
         .collect()
 }
@@ -100,7 +100,7 @@ pub(super) fn hit(ui: &Ui, rect: Rect, id: Id) -> Response {
 }
 
 fn surface_height_id() -> Id {
-    Id::new("surface-height")
+    Id::unique("surface-height")
 }
 
 pub(crate) fn note_surface_height(ctx: &egui::Context, height: f32) {
@@ -117,7 +117,7 @@ fn tip_after(ui: &Ui, response: &Response, text: &str, delay: f64) {
     }
     let ctx = ui.ctx();
     let now = ctx.input(|i| i.time);
-    let since_id = Id::new("tip-since");
+    let since_id = Id::unique("tip-since");
     let since = ctx.data(|d| d.get_temp::<(Id, f64, f64)>(since_id));
     let started = match since {
         Some((id, started, seen)) if id == response.id && now - seen < 0.5 => started,
@@ -140,7 +140,7 @@ fn tip_after(ui: &Ui, response: &Response, text: &str, delay: f64) {
     let height = ctx
         .data(|d| d.get_temp::<f32>(surface_height_id()))
         .unwrap_or(400.0);
-    let bounds = Rect::from_min_size(egui::Pos2::ZERO, vec2(ctx.screen_rect().width(), height));
+    let bounds = Rect::from_min_size(egui::Pos2::ZERO, vec2(ctx.content_rect().width(), height));
     let above = response.rect.top() > height / 2.0;
     let (pos, pivot) = if above {
         (
@@ -153,18 +153,18 @@ fn tip_after(ui: &Ui, response: &Response, text: &str, delay: f64) {
             Align2::CENTER_TOP,
         )
     };
-    egui::Area::new(Id::new("tip"))
+    egui::Area::new(Id::unique("tip"))
         .order(egui::Order::Tooltip)
         .interactable(false)
         .fixed_pos(pos)
         .pivot(pivot)
         .constrain_to(bounds.shrink(2.0))
         .show(ctx, |ui| {
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(theme::accent())
                 .stroke(Stroke::new(1.0_f32, theme::ink()))
-                .rounding(10.0)
-                .inner_margin(egui::Margin::symmetric(10.0, 5.0))
+                .corner_radius(10.0)
+                .inner_margin(egui::Margin::symmetric(10, 5))
                 .show(ui, |ui| {
                     ui.set_max_width(TIP_WIDTH);
                     let color = theme::on(theme::accent());
@@ -233,7 +233,7 @@ pub(super) fn key(ui: &Ui, blade: &Blade, key: &Key) -> bool {
         (false, false) => (theme::ink(), theme::dim()),
     };
     blade.paint(ui.painter(), fill, theme::rim());
-    let icon = key.icon.map(|i| format!("{i}  ")).unwrap_or_default();
+    let icon = key.icon.map_or_default(|i| format!("{i}  "));
     let runs = [
         (icon.as_str(), medium(15.0), color),
         (key.text, medium(15.0), color),
@@ -248,7 +248,7 @@ pub(super) fn key(ui: &Ui, blade: &Blade, key: &Key) -> bool {
 pub(super) fn pager(ui: &Ui, blade: &Blade, pager: &Pager, asked: &mut Option<usize>) {
     blade.paint(ui.painter(), theme::ink(), theme::rim());
     let rect = blade.rect().shrink2(vec2(3.0, 0.0));
-    let id = Id::new("pager");
+    let id = Id::unique("pager");
     let (back, next) = (
         rect.with_max_x(rect.min.x + 28.0),
         rect.with_min_x(rect.max.x - 28.0),
@@ -328,20 +328,22 @@ pub(super) fn field(ui: &mut Ui, rect: Rect, value: &mut String, field: &Field) 
     ui.painter()
         .rect_filled(well, 5.0, theme::text().gamma_multiply(fill));
     if focused {
-        ui.painter()
-            .rect_stroke(well, 5.0, Stroke::new(1.0_f32, theme::accent()));
+        ui.painter().rect_stroke(
+            well,
+            5.0,
+            Stroke::new(1.0_f32, theme::accent()),
+            egui::StrokeKind::Middle,
+        );
     }
     let response = ui.put(
         rect.shrink2(vec2(5.0, 4.0)),
         TextEdit::singleline(value)
             .id(field.id)
-            .frame(false)
-            .margin(egui::Margin::ZERO)
+            .frame(egui::Frame::NONE)
             .font(medium(15.0))
             .text_color(field.color)
-            .hint_text(egui::RichText::new(field.hint).color(theme::faint()))
-            .horizontal_align(field.align)
-            .vertical_align(Align::Center)
+            .hint_text(field::hint(field.hint, medium(15.0), theme::faint()))
+            .align(egui::Align2([field.align, egui::Align::Center]))
             .password(field.secret)
             .desired_width(rect.width() - 10.0),
     );
@@ -350,7 +352,7 @@ pub(super) fn field(ui: &mut Ui, rect: Rect, value: &mut String, field: &Field) 
 }
 
 fn select_all_on_first_click(ui: &Ui, response: &Response, value: &str) {
-    let fresh = Id::new("field-fresh");
+    let fresh = Id::unique("field-fresh");
     if response.gained_focus() {
         ui.data_mut(|d| d.insert_temp(fresh, response.id));
     }
@@ -374,8 +376,12 @@ pub(super) fn switch(ui: &Ui, rect: Rect, id: Id, on: &mut bool) -> bool {
     let fill = super::shape::tint(theme::raised(), theme::accent(), k);
     ui.painter().rect_filled(track, 9.0, fill);
     if !*on {
-        ui.painter()
-            .rect_stroke(track, 9.0, Stroke::new(1.0_f32, theme::faint()));
+        ui.painter().rect_stroke(
+            track,
+            9.0,
+            Stroke::new(1.0_f32, theme::faint()),
+            egui::StrokeKind::Middle,
+        );
     }
     let x = egui::lerp(track.left() + 9.0..=track.right() - 9.0, k);
     let knob = if *on {
@@ -460,20 +466,25 @@ pub(super) fn capsule(ui: &Ui, center: egui::Pos2, runs: &[Run], id: Id, opens: 
     };
     let rounding = rect.height() / 2.0;
     let shadow = egui::epaint::Shadow {
-        offset: egui::Vec2::ZERO,
-        blur: 8.0,
-        spread: 1.0,
+        offset: [0, 0],
+        blur: 8,
+        spread: 1,
         color: Color32::from_black_alpha((90.0 * alpha()) as u8),
     };
     ui.painter().add(shadow.as_shape(rect, rounding));
-    ui.painter()
-        .rect(rect, rounding, fill, Stroke::new(1.0_f32, theme::rim()));
+    ui.painter().rect(
+        rect,
+        rounding,
+        fill,
+        Stroke::new(1.0_f32, theme::rim()),
+        egui::StrokeKind::Middle,
+    );
     middle(ui.painter(), rect, galley);
     response
 }
 
 fn solid_id() -> Id {
-    Id::new("solid-parts")
+    Id::unique("solid-parts")
 }
 
 pub(crate) fn solid(ctx: &egui::Context, rect: Rect) {

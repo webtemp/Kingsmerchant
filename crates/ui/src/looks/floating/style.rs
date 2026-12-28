@@ -1,6 +1,7 @@
 use egui::{FontData, FontDefinitions, FontFamily, Ui};
 
 use super::kit;
+use crate::looks::common::icons;
 
 pub(crate) const POPUP_WIDTH: u32 = 1024;
 pub(crate) const SETTINGS_WIDTH: u32 = 860;
@@ -18,22 +19,22 @@ pub(crate) fn frame(ui: &mut Ui, width: f32, render: impl FnOnce(&mut Ui)) {
 
 pub(crate) fn configure_style(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
-    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+    icons::add_font(&mut fonts, egui_phosphor::Variant::Regular, 0.13);
     let fallback = fonts.families[&FontFamily::Proportional].clone();
     for (name, bytes, family) in [
         ("asap-medium", MEDIUM, FontFamily::Proportional),
         ("asap-bold", BOLD, FontFamily::Name(kit::BOLD.into())),
     ] {
         let data = FontData::from_static(bytes);
-        fonts.font_data.insert(name.to_owned(), data);
+        fonts.font_data.insert(name.to_owned(), data.into());
         let mut names = vec![name.to_owned()];
         names.extend(fallback.iter().cloned());
         fonts.families.insert(family, names);
     }
     ctx.set_fonts(fonts);
 
-    let mut style = (*ctx.style()).clone();
+    let mut style = (*ctx.global_style()).clone();
     style.interaction.selectable_labels = false;
     style.spacing.item_spacing = egui::vec2(6.0, 4.0);
-    ctx.set_style(style);
+    ctx.set_global_style(style);
 }

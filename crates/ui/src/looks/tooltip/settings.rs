@@ -4,6 +4,7 @@ use egui_phosphor::regular as ph;
 use super::Screens;
 use crate::config::{Config, ThemeConfig};
 use crate::looks::common::colors::{presets, to_hex};
+use crate::looks::common::dropdown;
 use crate::looks::common::{copy_session_id, session_help, SESSION_REFUSED};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
@@ -88,7 +89,7 @@ impl Screens<'_> {
         let (page, _) = ui.allocate_exact_size(size, Sense::hover());
         let mut page = ui.new_child(UiBuilder::new().max_rect(page));
         egui::ScrollArea::vertical()
-            .drag_to_scroll(false)
+            .scroll_source(dropdown::NO_DRAG)
             .id_salt(self.app.looks.tooltip.settings_tab as u8)
             .max_height(PAGE)
             .auto_shrink([false, false])
@@ -112,7 +113,7 @@ impl Screens<'_> {
         let elided = g.elided;
         put(ui.painter(), at, Align::Center, g);
         if elided {
-            let resp = ui.interact(rect, ui.id().with("note"), Sense::hover());
+            let resp = ui.interact(rect, ui.scope_id().with("note"), Sense::hover());
             tip(ui, &resp, words);
         }
 
@@ -174,7 +175,7 @@ impl Screens<'_> {
         for (i, (tab, word)) in TABS.iter().enumerate() {
             let min = pos2(rect.left() + i as f32 * width, rect.top());
             let cell = Rect::from_min_size(min, vec2(width, rect.height()));
-            let resp = ui.interact(cell, ui.id().with(word), Sense::click());
+            let resp = ui.interact(cell, ui.scope_id().with(word), Sense::click());
             if resp.clicked() {
                 self.app.looks.tooltip.settings_tab = *tab;
                 self.app.recording_hotkey = None;
@@ -328,7 +329,7 @@ impl Screens<'_> {
     fn session_row(&mut self, ui: &mut Ui, ctx: &egui::Context, edits: &mut Edits) {
         setting(ui, "POESESSID", "", |ui| {
             let mut sid = self.app.config.poesessid.clone().unwrap_or_default();
-            let show_id = egui::Id::new("show-poesessid");
+            let show_id = egui::Id::unique("show-poesessid");
             let show = ui.data_mut(|d| d.get_temp::<bool>(show_id).unwrap_or(false));
             let mut paste = icon_button(ui, ph::CLIPBOARD, "Paste from the clipboard").clicked();
             if icon_button(ui, ph::COPY, "Copy to the clipboard").clicked() {
@@ -358,17 +359,17 @@ impl Screens<'_> {
             resp.context_menu(|ui| {
                 if ui.button("Copy").clicked() {
                     copy_session_id(&sid);
-                    ui.close_menu();
+                    ui.close();
                 }
                 if ui.button("Cut").clicked() {
                     copy_session_id(&sid);
                     sid.clear();
                     edited = true;
-                    ui.close_menu();
+                    ui.close();
                 }
                 if ui.button("Paste").clicked() {
                     paste = true;
-                    ui.close_menu();
+                    ui.close();
                 }
             });
             if edited {
@@ -543,7 +544,7 @@ impl Screens<'_> {
         for (i, (name, hex)) in slots.iter().enumerate() {
             let min = pos2(rect.left(), rect.top() + 8.0 + i as f32 * 30.0);
             let cell = Rect::from_min_size(min, vec2(196.0, 28.0));
-            let resp = ui.interact(cell, ui.id().with(name), Sense::click());
+            let resp = ui.interact(cell, ui.scope_id().with(name), Sense::click());
             if resp.clicked() {
                 self.app.looks.tooltip.picked_colour = i;
             }
@@ -583,7 +584,7 @@ impl Screens<'_> {
             *hex = to_hex(color);
         }
         // A picker drag changes the colour every frame; save once on release.
-        let pending_id = egui::Id::new("settings-colour-save-pending");
+        let pending_id = egui::Id::unique("settings-colour-save-pending");
         let pending = moved || ui.data(|d| d.get_temp::<bool>(pending_id).unwrap_or(false));
         let held = ui.input(|i| i.pointer.any_down());
         edits.changed |= pending && !held;
@@ -714,7 +715,7 @@ fn preset_card(
     preset: &ThemeConfig,
     active: &ThemeConfig,
 ) -> bool {
-    let resp = ui.interact(rect, ui.id().with(name), Sense::click());
+    let resp = ui.interact(rect, ui.scope_id().with(name), Sense::click());
     let hue = |hex: &str| shown(hex).unwrap_or(Color32::GRAY);
     let same = |a: &str, b: &str| hue(a) == hue(b);
     let on = same(&preset.accent_gold, &active.accent_gold)

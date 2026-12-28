@@ -117,7 +117,7 @@ fn graded(ramp: Ramp, gain: [f32; 3], strength: f32) -> [[u8; 3]; 256] {
 
 fn load(ctx: &egui::Context, name: &str, png: &[u8], lut: &[[u8; 3]; 256]) -> TextureHandle {
     let image = image::load_from_memory(png).map_or_else(
-        |_| ColorImage::new([1, 1], Color32::TRANSPARENT),
+        |_| ColorImage::filled([1, 1], Color32::TRANSPARENT),
         |img| {
             let img = img.to_luma_alpha8();
             let size = [img.width() as usize, img.height() as usize];
@@ -128,7 +128,7 @@ fn load(ctx: &egui::Context, name: &str, png: &[u8], lut: &[[u8; 3]; 256]) -> Te
                     Color32::from_rgba_unmultiplied(r, g, b, p.0[1])
                 })
                 .collect();
-            ColorImage { size, pixels }
+            ColorImage::new(size, pixels)
         },
     );
     ctx.load_texture(name, image, TextureOptions::LINEAR)
@@ -146,7 +146,7 @@ fn fire(ctx: &egui::Context, gain: [f32; 3]) -> TextureHandle {
         std::array::from_fn(|c| (rgb[c] * (1.0 + (gain[c] - 1.0) * 0.8)).clamp(0.0, 255.0) as u8)
     });
     let image = image::load_from_memory(png).map_or_else(
-        |_| ColorImage::new([1, 1], Color32::TRANSPARENT),
+        |_| ColorImage::filled([1, 1], Color32::TRANSPARENT),
         |img| {
             let img = img.to_luma8();
             let size = [img.width() as usize, img.height() as usize];
@@ -157,7 +157,7 @@ fn fire(ctx: &egui::Context, gain: [f32; 3]) -> TextureHandle {
                     Color32::from_rgba_premultiplied(r, g, b, 0)
                 })
                 .collect();
-            ColorImage { size, pixels }
+            ColorImage::new(size, pixels)
         },
     );
     ctx.load_texture("fire", image, TextureOptions::LINEAR)
@@ -218,7 +218,7 @@ impl Art {
             theme.overlay_fill.to_opaque(),
             theme.overlay_stroke.to_opaque(),
         ];
-        let id = egui::Id::new("art");
+        let id = egui::Id::unique("art");
         if let Some(art) = ctx.data(|d| d.get_temp::<Arc<Art>>(id)) {
             if art.key == key {
                 return art;
@@ -312,7 +312,7 @@ mod tests {
             art.orb("chaos"),
             art.orb("regal"),
         ] {
-            assert!(tex.size()[0] > 1, "{} failed to decode", tex.name());
+            assert!(tex.resolution()[0] > 1, "{} failed to decode", tex.name());
         }
         assert!(Arc::ptr_eq(&art, &Art::get(&ctx)));
         super::super::theme::set_active(Theme {

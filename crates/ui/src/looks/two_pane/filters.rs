@@ -7,6 +7,7 @@ use parser::Item;
 use trade_api::{is_elemental_resistance, MiscState, ResistanceMode};
 
 use super::Screens;
+use crate::looks::common::field;
 use crate::looks::common::narrow::{narrow_menu, with_hint};
 use crate::model::{fmt_amount, MinFilter, StatFilterRow};
 
@@ -70,7 +71,7 @@ impl Screens<'_> {
             changed |= range_row(
                 ui,
                 RangeRow {
-                    id: Id::new("mod-filter").with(i),
+                    id: Id::unique("mod-filter").with(i),
                     text: &looks.text,
                     color: looks.color,
                     note: &looks.note,
@@ -143,7 +144,7 @@ impl Screens<'_> {
             .equipment
             .iter_mut()
             .map(|row| RangeRow {
-                id: Id::new("base-filter").with(&row.key),
+                id: Id::unique("base-filter").with(&row.key),
                 text: match row.label.as_str() {
                     "Evasion Rating" => "Evasion",
                     label => label,
@@ -165,7 +166,7 @@ impl Screens<'_> {
         for (text, filter) in tier.into_iter().chain(rest) {
             let MinFilter { enabled, min } = filter;
             cells.push(RangeRow {
-                id: Id::new("base-filter").with(text),
+                id: Id::unique("base-filter").with(text),
                 text,
                 color: tone.ink2,
                 note: "",
@@ -193,7 +194,7 @@ impl Screens<'_> {
     }
 
     pub(super) fn extra_filter_count(&self) -> usize {
-        let own_rarity = self.app.item.as_ref().map(rarity_id).unwrap_or_default();
+        let own_rarity = self.app.item.as_ref().map_or_default(rarity_id);
         let misc = self
             .app
             .misc
@@ -357,13 +358,13 @@ fn range_row(ui: &mut Ui, row: RangeRow) -> bool {
     job.wrap.max_width = width - MARK_W - 4.0 - if compact { MIN_W } else { RANGE_W };
     job.wrap.max_rows = if compact { 1 } else { 2 };
     job.wrap.break_anywhere = compact;
-    let text = ui.fonts(|f| f.layout_job(job));
+    let text = ui.fonts_mut(|f| f.layout_job(job));
     let height = (text.size().y + 12.0).max(ROW_H).round();
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
 
     let ids = (row.id.with("min"), row.id.with("max"));
     let editing = ui.memory(|m| m.has_focus(ids.0) || m.has_focus(ids.1));
-    let popup = ui.memory(egui::Memory::any_popup_open);
+    let popup = egui::Popup::is_any_open(ui.ctx());
     let hot = editing || (!popup && ui.rect_contains_pointer(rect.expand2(vec2(BLEED, 0.0))));
     if hot {
         ui.painter()
@@ -379,7 +380,8 @@ fn range_row(ui: &mut Ui, row: RangeRow) -> bool {
     }
     if resp.has_focus() {
         let ring = egui::Stroke::new(1.0_f32, tone.ink3);
-        ui.painter().rect_stroke(label_rect.expand(2.0), 6.0, ring);
+        ui.painter()
+            .rect_stroke(label_rect.expand(2.0), 6.0, ring, egui::StrokeKind::Middle);
     }
     let mark = Rect::from_center_size(pos2(rect.left() + 7.5, rect.center().y), Vec2::splat(15.0));
     checkmark(ui.painter(), mark, *row.enabled, row.color, tone);
@@ -419,7 +421,8 @@ fn range_row(ui: &mut Ui, row: RangeRow) -> bool {
         } else {
             egui::Stroke::NONE
         };
-        ui.painter().rect(well, 5.0, tone.well, edge);
+        ui.painter()
+            .rect(well, 5.0, tone.well, edge, egui::StrokeKind::Middle);
     }
     let value_ink = if *row.enabled {
         tone.ink
@@ -431,13 +434,11 @@ fn range_row(ui: &mut Ui, row: RangeRow) -> bool {
             let hint = if hot { hint } else { "" };
             let edit = egui::TextEdit::singleline(text)
                 .id(id)
-                .frame(false)
+                .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(5, 2)))
                 .font(medium(13.0))
                 .text_color(value_ink)
-                .horizontal_align(align)
-                .vertical_align(Align::Center)
-                .margin(egui::Margin::symmetric(5.0, 2.0))
-                .hint_text(egui::RichText::new(hint).color(tone.ink3));
+                .align(egui::Align2([align, egui::Align::Center]))
+                .hint_text(field::hint(hint, medium(13.0), tone.ink3));
             changed |= kit::place(ui, rect, edit).changed();
         };
     let filled = !row.min.trim().is_empty();
@@ -507,7 +508,7 @@ fn read_only_row(ui: &mut Ui, text: &str) {
         width - MARK_W - RANGE_W,
     );
     job.wrap.max_rows = 2;
-    let text = ui.fonts(|f| f.layout_job(job));
+    let text = ui.fonts_mut(|f| f.layout_job(job));
     let height = (text.size().y + 12.0).max(ROW_H).round();
     let (rect, resp) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let y = rect.center().y;

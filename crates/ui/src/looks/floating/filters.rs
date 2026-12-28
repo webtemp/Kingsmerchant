@@ -124,7 +124,7 @@ impl Screens<'_> {
             let mut chips: Vec<Bound> = Vec::new();
             for (i, r) in self.app.equipment.iter_mut().enumerate() {
                 chips.push(Bound {
-                    id: Id::new("equipment").with(i),
+                    id: Id::unique("equipment").with(i),
                     label: short_label(&r.label).to_string(),
                     color: theme::text(),
                     enabled: &mut r.enabled,
@@ -140,7 +140,7 @@ impl Screens<'_> {
             ] {
                 if on {
                     chips.push(Bound {
-                        id: Id::new("general").with(label),
+                        id: Id::unique("general").with(label),
                         label: label.to_string(),
                         color: theme::text(),
                         enabled: &mut filter.enabled,
@@ -170,7 +170,7 @@ impl Screens<'_> {
                 let rect = blade.inner();
                 let label = kit::line(ui, &[("Resistances", medium(15.0), theme::dim())], 90.0);
                 kit::left(ui.painter(), rect, label);
-                let id = Id::new("resistance-mode");
+                let id = Id::unique("resistance-mode");
                 let mode = self.app.resistance_mode;
                 if let Some(mode) = kit::options(ui, rect, id, RESISTANCE_MODES, mode) {
                     self.app.resistance_mode = mode;
@@ -192,7 +192,7 @@ impl Screens<'_> {
                 let label = r.worded(&r.origin.line);
                 let source = r.origin.source;
                 let stat = Bound {
-                    id: Id::new("stat").with(i),
+                    id: Id::unique("stat").with(i),
                     label: if r.is_implicit {
                         format!("{label} (implicit)")
                     } else {
@@ -238,7 +238,7 @@ impl Screens<'_> {
                 pos2(rect.min.x + 40.0, rect.min.y),
                 vec2(FIELD + 6.0, rect.height()),
             );
-            let id = Id::new("price-filter");
+            let id = Id::unique("price-filter");
             changed |= number(
                 ui,
                 spot,
@@ -276,7 +276,7 @@ impl Screens<'_> {
                 other => other,
             }
             .to_string();
-            let id = Id::new("rarity-filter");
+            let id = Id::unique("rarity-filter");
             if let Some(r) = kit::options(ui, rect, id, RARITIES, current.as_str()) {
                 self.app.rarity_filter = r.to_string();
                 changed = true;
@@ -301,7 +301,7 @@ fn plain_row(ui: &mut Ui, wings: &Wings, blade: &Blade, text: &str, color: Color
     let rect = blade.inner();
     let galley = kit::shrink(ui, text, 15.0, rect.width(), color);
     kit::left(ui.painter(), rect, galley);
-    let id = Id::new("plain-row").with(text);
+    let id = Id::unique("plain-row").with(text);
     let response = ui.interact(blade.rect(), id, egui::Sense::hover());
     kit::tip(ui, &response, help);
 }
@@ -357,7 +357,7 @@ fn bound(ui: &mut Ui, wings: &Wings, blade: &Blade, bound: Bound) -> bool {
 
     let strength = 0.5 + 0.5 * on;
     let mut right = rect.max.x;
-    let open_id = Id::new("open-max");
+    let open_id = Id::unique("open-max");
     if let Some(max) = bound.max {
         let opened = ui.data(|d| d.get_temp::<Id>(open_id)) == Some(bound.id);
         if opened || !max.is_empty() {
@@ -426,7 +426,7 @@ fn tri_state(
     state: &mut MiscState,
 ) -> bool {
     let painted = ui.painter().opacity();
-    let response = kit::hit(ui, blade.rect(), Id::new("misc").with(key));
+    let response = kit::hit(ui, blade.rect(), Id::unique("misc").with(key));
     let next = match (response.clicked(), response.secondary_clicked(), *state) {
         (true, _, MiscState::Any) | (_, true, MiscState::Exclude) => Some(MiscState::Include),
         (true, _, MiscState::Include) | (_, true, MiscState::Any) => Some(MiscState::Exclude),

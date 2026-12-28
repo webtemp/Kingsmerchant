@@ -7,6 +7,7 @@ use trade_api::{is_elemental_resistance, MiscState, ResistanceMode};
 
 use super::Screens;
 use crate::craft::RowCraft;
+use crate::looks::common::dropdown;
 use crate::looks::common::narrow::{narrow_menu, with_hint};
 use crate::model::{MinFilter, StatFilterRow, View};
 
@@ -164,7 +165,7 @@ impl Screens<'_> {
                 if unseen.is_some_and(|at| imagined.contains(&at)) {
                     added = added.union(r);
                 }
-                let id = Id::new(("stat", i));
+                let id = Id::unique(("stat", i));
                 if let RowCraft::Imagined(at) = craft {
                     let tag = pos2(r.left() + TAG_X, r.center().y);
                     let tag = Rect::from_center_size(tag, vec2(27.0, 20.0));
@@ -181,7 +182,7 @@ impl Screens<'_> {
         };
         if scrolls {
             egui::ScrollArea::vertical()
-                .drag_to_scroll(false)
+                .scroll_source(dropdown::NO_DRAG)
                 .max_height(MODS_MAX_H)
                 .auto_shrink([false, true])
                 .show(ui, list);
@@ -218,7 +219,7 @@ impl Screens<'_> {
                     "{line}\nThe trade site has no filter for this, so it can't narrow the search."
                 ),
             );
-            let id = Id::new(("plain", i));
+            let id = Id::unique(("plain", i));
             act = act.or(self.craft_button(ui, r, id, &craft));
             if self.picks_for(&craft) {
                 anchor = Some(r);
@@ -250,7 +251,7 @@ impl Screens<'_> {
                 .iter()
                 .find(|c| c.value == current)
                 .map_or("Fungible", |c| c.label);
-            let id = Id::new("resistance-mode");
+            let id = Id::unique("resistance-mode");
             if let Some(mode) = dropdown(ui, well, id, &current, shown, RESISTANCE_MODES) {
                 self.app.resistance_mode = mode;
                 changed = true;
@@ -286,7 +287,7 @@ impl Screens<'_> {
         changed |= fields(
             ui,
             r,
-            Id::new("price"),
+            Id::unique("price"),
             true,
             &mut price.min,
             Some(&mut price.max),
@@ -294,7 +295,7 @@ impl Screens<'_> {
 
         let r = grid.next();
         cell_label(ui, r, 12.0, "Priced in", true);
-        let id = Id::new("price-currency");
+        let id = Id::unique("price-currency");
         let shown = label_of(PRICE_CURRENCIES, &price.currency);
         let choices = named(PRICE_CURRENCIES);
         if let Some(c) = dropdown(ui, cell_well(r), id, &price.currency, shown, &choices) {
@@ -304,7 +305,7 @@ impl Screens<'_> {
 
         let r = grid.next();
         cell_label(ui, r, 12.0, "Item Rarity", true);
-        let id = Id::new("rarity-filter");
+        let id = Id::unique("rarity-filter");
         let shown = label_of(RARITIES, &self.app.rarity_filter);
         let choices = named(RARITIES);
         if let Some(c) = dropdown(
@@ -341,7 +342,7 @@ impl Screens<'_> {
             changed |= fields(
                 ui,
                 r,
-                Id::new(("bound", &row.label)),
+                Id::unique(("bound", &row.label)),
                 on,
                 &mut row.min,
                 Some(&mut row.max),
@@ -365,7 +366,7 @@ impl Screens<'_> {
                     vec2(w, well.height() - 4.0),
                 );
                 let resp = ui
-                    .interact(part, Id::new(("misc", m.key, i)), Sense::click())
+                    .interact(part, Id::unique(("misc", m.key, i)), Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
                 let on = m.state == state;
                 if on {
@@ -395,7 +396,7 @@ impl Screens<'_> {
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 50.0), Sense::hover());
         let c = r.center();
         let main = Rect::from_center_size(c, vec2(250.0, 36.0));
-        let go = button_at(ui, main, Id::new("apply-now"), "Search", Glow::Amber);
+        let go = button_at(ui, main, Id::unique("apply-now"), "Search", Glow::Amber);
         tip(&go, "Search again now with these filters");
         if self.app.filter_dirty {
             write(
@@ -418,7 +419,7 @@ impl Screens<'_> {
             help: "Open this item in Craft of Exile's crafting simulator",
         };
         let hammer = globe.translate(vec2(-s - 7.0, 0.0));
-        if icon_button(ui, hammer, Id::new("craft-of-exile"), &craft).clicked() {
+        if icon_button(ui, hammer, Id::unique("craft-of-exile"), &craft).clicked() {
             let url = self.app.craft_of_exile_url();
             self.open_and_close(&url);
         }
@@ -460,7 +461,7 @@ fn stat_row(
         },
     );
     let mid = r.center().y;
-    let id = Id::new(("stat", index));
+    let id = Id::unique(("stat", index));
     let boxed = Rect::from_center_size(pos2(r.left() + 16.0, mid), egui::Vec2::splat(TICK));
     let mut changed = tick(ui, boxed, id.with("on"), &mut f.enabled).changed();
     let on = f.enabled;
@@ -593,7 +594,7 @@ fn cell_tick(ui: &mut Ui, r: Rect, label: &str, on: &mut bool) -> bool {
     cell_label(ui, r, 32.0, label, *on);
     let boxed =
         Rect::from_center_size(pos2(r.left() + 16.0, r.center().y), egui::Vec2::splat(TICK));
-    tick(ui, boxed, Id::new(("cell", label)), on).changed()
+    tick(ui, boxed, Id::unique(("cell", label)), on).changed()
 }
 
 fn min_cell(ui: &mut Ui, r: Rect, label: &str, filter: &mut MinFilter) -> bool {
@@ -601,7 +602,7 @@ fn min_cell(ui: &mut Ui, r: Rect, label: &str, filter: &mut MinFilter) -> bool {
     changed |= fields(
         ui,
         r,
-        Id::new(("bound", label)),
+        Id::unique(("bound", label)),
         filter.enabled,
         &mut filter.min,
         None,

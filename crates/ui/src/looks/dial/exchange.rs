@@ -178,7 +178,7 @@ impl Screens<'_> {
         let source = line(ui, source, regular(12.5), ink.dim);
         let rect = put(ui.painter(), Align2::LEFT_CENTER, at, source);
         if let Some(stamp) = &price.as_of {
-            let resp = ui.interact(rect, egui::Id::new("as-of"), Sense::hover());
+            let resp = ui.interact(rect, egui::Id::unique("as-of"), Sense::hover());
             tip(ui, &resp, format!("Latest sample: {}", day(stamp)));
         }
         rect.right()

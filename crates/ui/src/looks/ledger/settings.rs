@@ -7,7 +7,8 @@ use egui_phosphor::regular as ph;
 use super::Screens;
 use crate::config::Config;
 use crate::looks::common::colors::{parse_hex, presets, to_hex};
-use crate::looks::common::{copy_session_id, session_help, SESSION_REFUSED};
+use crate::looks::common::dropdown;
+use crate::looks::common::{copy_session_id, field, session_help, SESSION_REFUSED};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
 use crate::HotkeySlot;
@@ -82,7 +83,7 @@ impl Screens<'_> {
 
         let mut edits = Edits::default();
         egui::ScrollArea::vertical()
-            .drag_to_scroll(false)
+            .scroll_source(dropdown::NO_DRAG)
             .max_height(SCROLL_H)
             .auto_shrink([false, true])
             .show(ui, |ui| {
@@ -134,7 +135,7 @@ impl Screens<'_> {
         let close = icon(
             ui,
             center,
-            Id::new("close-settings"),
+            Id::unique("close-settings"),
             ph::X,
             15.0,
             on,
@@ -152,7 +153,7 @@ impl Screens<'_> {
             vec2(width, 25.0),
         );
         let look = ui
-            .interact(place, Id::new("look"), Sense::click())
+            .interact(place, Id::unique("look"), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand);
         white_box(ui, place, look.hovered());
         let at = pos2(place.center().x, place.center().y + 4.5);
@@ -193,7 +194,7 @@ impl Screens<'_> {
         set_block(ui, at, &error, form(12.0), t.field_soft, width, 3);
         let size = vec2(button_width(ui, "Overwrite config.json"), 24.0);
         let place = pos2(r.left() + MARGIN, r.bottom() - 31.0);
-        let id = Id::new("overwrite-config");
+        let id = Id::unique("overwrite-config");
         let press = button(
             ui,
             Rect::from_min_size(place, size),
@@ -250,7 +251,7 @@ impl Screens<'_> {
             let label = format!("{}  {}", self.app.config.league, ph::CARET_DOWN);
             let size = vec2(wide(ui, &label, form(13.0)) + 20.0, 24.0);
             let place = Rect::from_min_size(pos2(r.left(), r.top() + 4.0), size);
-            let id = Id::new("settings-league");
+            let id = Id::unique("settings-league");
             let response = ui
                 .interact(place, id, Sense::click())
                 .on_hover_cursor(CursorIcon::PointingHand);
@@ -315,7 +316,7 @@ impl Screens<'_> {
             let r = labelled(ui, "cf_clearance", "");
             let mut cf = self.app.config.cf_clearance.clone().unwrap_or_default();
             let place = Rect::from_min_size(pos2(r.left(), r.top() + 4.0), vec2(250.0, 24.0));
-            let id = Id::new("cf-clearance");
+            let id = Id::unique("cf-clearance");
             if secret(ui, place, id, &mut cf, "cf_clearance cookie value", true).changed() {
                 let trimmed = cf.trim().to_string();
                 self.app.config.cf_clearance = (!trimmed.is_empty()).then_some(trimmed);
@@ -338,10 +339,10 @@ impl Screens<'_> {
         let t = active();
         let r = labelled(ui, "POESESSID", "");
         let mut sid = self.app.config.poesessid.clone().unwrap_or_default();
-        let show_id = Id::new("show-poesessid");
+        let show_id = Id::unique("show-poesessid");
         let mut show = ui.data(|d| d.get_temp::<bool>(show_id).unwrap_or(false));
         let place = Rect::from_min_size(pos2(r.left(), r.top() + 4.0), vec2(250.0, 24.0));
-        let id = Id::new("poesessid");
+        let id = Id::unique("poesessid");
         let response = secret(ui, place, id, &mut sid, "trade-site session cookie", !show);
         let mut edited = response.changed();
         let mut paste = false;
@@ -379,17 +380,17 @@ impl Screens<'_> {
             ui.style_mut().spacing.button_padding = vec2(12.0, 5.0);
             if ui.button("Copy").clicked() {
                 copy_session_id(&sid);
-                ui.close_menu();
+                ui.close();
             }
             if ui.button("Cut").clicked() {
                 copy_session_id(&sid);
                 sid.clear();
                 edited = true;
-                ui.close_menu();
+                ui.close();
             }
             if ui.button("Paste").clicked() {
                 paste = true;
-                ui.close_menu();
+                ui.close();
             }
         });
         if edited {
@@ -547,7 +548,7 @@ impl Screens<'_> {
             let word_w = wide(ui, word, form(13.0));
             let hit =
                 Rect::from_min_max(pos2(x - 4.0, r.top()), pos2(x + 26.0 + word_w, r.bottom()));
-            if tick(ui, mark, hit, Id::new(("macro-on", label)), &mut on).changed() {
+            if tick(ui, mark, hit, Id::unique(("macro-on", label)), &mut on).changed() {
                 *command = on.then(|| default.to_string());
                 edits.save = true;
             }
@@ -559,7 +560,7 @@ impl Screens<'_> {
                 let place =
                     Rect::from_min_max(pos2(from, r.top() + 4.0), pos2(r.right(), r.top() + 28.0));
                 let edited = text != default;
-                let id = Id::new(("macro", label));
+                let id = Id::unique(("macro", label));
                 edits.save |= field(ui, place, id, text, "chat command", edited).changed();
             }
         }
@@ -619,12 +620,13 @@ impl Screens<'_> {
                 let x = r.left() + MARGIN + step * column as f32;
                 let hit = Rect::from_min_size(pos2(x, r.top()), vec2(step - 6.0, r.height()));
                 let response = ui
-                    .interact(hit, Id::new(("color", i)), Sense::click())
+                    .interact(hit, Id::unique(("color", i)), Sense::click())
                     .on_hover_cursor(CursorIcon::PointingHand);
                 let patch = Rect::from_min_size(pos2(x, r.top() + 6.0), vec2(26.0, 16.0));
                 ui.painter().rect_filled(patch, 0.0, shown[i]);
                 let edge = Stroke::new(if response.hovered() { 1.8 } else { 1.0_f32 }, t.ink);
-                ui.painter().rect_stroke(patch, 0.0, edge);
+                ui.painter()
+                    .rect_stroke(patch, 0.0, edge, egui::StrokeKind::Middle);
                 let at = pos2(patch.right() + 10.0, r.top() + 18.5);
                 let word = set(ui, at, Align::Min, COLOR_NAMES[i], form(13.0), t.ink);
                 let open = self
@@ -666,7 +668,7 @@ impl Screens<'_> {
                 *self.color_slot(i) = to_hex(color);
             }
             let r = labelled(ui, "Code", "");
-            let id = Id::new("color-code");
+            let id = Id::unique("color-code");
             let place = Rect::from_min_size(pos2(r.left(), r.top() + 4.0), vec2(92.0, 24.0));
             let kept = ui.data(|d| d.get_temp::<String>(id));
             let mut code = kept
@@ -683,7 +685,7 @@ impl Screens<'_> {
             ui.data_mut(|d| d.insert_temp(id, code));
         }
         // A drag changes the colour every frame; save once on release.
-        let pending_id = Id::new("settings-colour-save-pending");
+        let pending_id = Id::unique("settings-colour-save-pending");
         let pending = moved || ui.data(|d| d.get_temp::<bool>(pending_id).unwrap_or(false));
         let held = ui.input(|i| i.pointer.any_down());
         edits.save |= pending && !held;
@@ -786,7 +788,7 @@ fn ticked(ui: &mut Ui, label: &str, hint: &str, on: &mut bool) -> bool {
     let word = set(ui, at, Align::Min, label, form(13.0), t.ink);
     let hit = Rect::from_min_max(pos2(left, r.top()), pos2(word.right() + 6.0, r.bottom()));
     let mark = pos2(left + 8.0, r.center().y);
-    let response = tick(ui, mark, hit, Id::new(("tick", label)), on);
+    let response = tick(ui, mark, hit, Id::unique(("tick", label)), on);
     tip(ui, &response, hint);
     response.changed()
 }
@@ -799,7 +801,14 @@ fn pick(
     id: &str,
 ) -> Option<usize> {
     let at = pos2(r.left() + 8.0, r.top() + 20.5);
-    choose(ui, at, Align::Min, options, picked, Id::new(("pick", id)))
+    choose(
+        ui,
+        at,
+        Align::Min,
+        options,
+        picked,
+        Id::unique(("pick", id)),
+    )
 }
 
 fn white_box(ui: &Ui, r: Rect, hot: bool) {
@@ -810,7 +819,8 @@ fn white_box(ui: &Ui, r: Rect, hot: bool) {
     } else {
         with_alpha(t.form, 0.55)
     };
-    ui.painter().rect_stroke(r, 0.0, Stroke::new(1.0_f32, edge));
+    ui.painter()
+        .rect_stroke(r, 0.0, Stroke::new(1.0_f32, edge), egui::StrokeKind::Middle);
 }
 
 fn secret(ui: &mut Ui, r: Rect, id: Id, text: &mut String, hint: &str, hide: bool) -> Response {
@@ -818,22 +828,21 @@ fn secret(ui: &mut Ui, r: Rect, id: Id, text: &mut String, hint: &str, hide: boo
     let focused = ui.memory(|m| m.has_focus(id));
     white_box(ui, r, ui.rect_contains_pointer(r));
     if focused {
-        ui.painter()
-            .rect_stroke(r, 0.0, Stroke::new(1.8_f32, t.pen));
+        ui.painter().rect_stroke(
+            r,
+            0.0,
+            Stroke::new(1.8_f32, t.pen),
+            egui::StrokeKind::Middle,
+        );
     }
     let edit = egui::TextEdit::singleline(text)
         .id(id)
         .password(hide)
-        .frame(false)
-        .margin(egui::Margin::symmetric(7.0, 0.0))
+        .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(7, 0)))
         .font(typed(13.0))
         .text_color(t.pen)
-        .vertical_align(Align::Center)
-        .hint_text(
-            egui::RichText::new(hint)
-                .font(form(12.0))
-                .color(t.field_soft),
-        );
+        .align(egui::Align2::LEFT_CENTER)
+        .hint_text(field::hint(hint, form(12.0), t.field_soft));
     let layout = egui::Layout::left_to_right(Align::Center);
     paper::child(ui, r, layout, |ui| ui.add_sized(r.size(), edit))
 }
@@ -842,12 +851,16 @@ fn key_box(ui: &Ui, r: Rect, label: &str, current: &str, recording: bool) -> boo
     let t = active();
     let place = Rect::from_min_size(pos2(r.left(), r.top() + 4.0), vec2(124.0, 24.0));
     let response = ui
-        .interact(place, Id::new(("key", label)), Sense::click())
+        .interact(place, Id::unique(("key", label)), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     white_box(ui, place, response.hovered());
     let (text, font, color) = if recording {
-        ui.painter()
-            .rect_stroke(place, 0.0, Stroke::new(1.8_f32, t.pen));
+        ui.painter().rect_stroke(
+            place,
+            0.0,
+            Stroke::new(1.8_f32, t.pen),
+            egui::StrokeKind::Middle,
+        );
         ("press keys", form(13.0), t.pen)
     } else {
         (current, typed(14.0), t.field_ink)
@@ -899,7 +912,7 @@ fn scale(
     let track = track_of(r);
     let hit = track.expand2(vec2(8.0, 4.0));
     let response = ui
-        .interact(hit, Id::new(("scale", id)), Sense::click_and_drag())
+        .interact(hit, Id::unique(("scale", id)), Sense::click_and_drag())
         .on_hover_cursor(CursorIcon::ResizeHorizontal);
     let moved = (response.dragged() || response.clicked())
         .then(|| response.interact_pointer_pos())
@@ -941,7 +954,7 @@ fn sample(ui: &Ui, r: Rect, name: &str, look: &Theme, on: bool) -> bool {
     let t = active();
     let hit = r.with_max_y(r.bottom() + 20.0);
     let response = ui
-        .interact(hit, Id::new(("preset", name)), Sense::click())
+        .interact(hit, Id::unique(("preset", name)), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     let p = ui.painter();
     p.rect_filled(r, 0.0, look.sheets[0].to_opaque());
@@ -951,7 +964,12 @@ fn sample(ui: &Ui, r: Rect, name: &str, look: &Theme, on: bool) -> bool {
         pos2(r.center().x, r.bottom() - 7.0),
     );
     p.rect_filled(amount, 0.0, look.field);
-    p.rect_stroke(amount, 0.0, Stroke::new(1.0_f32, look.form));
+    p.rect_stroke(
+        amount,
+        0.0,
+        Stroke::new(1.0_f32, look.form),
+        egui::StrokeKind::Middle,
+    );
     for i in 0..3_u8 {
         let y = r.top() + 19.0 + f32::from(i) * 7.0;
         let ink = if i == 0 { look.mods } else { look.ink };
@@ -964,7 +982,8 @@ fn sample(ui: &Ui, r: Rect, name: &str, look: &Theme, on: bool) -> bool {
     let at = pos2(amount.center().x, amount.bottom() - 4.5);
     set(ui, at, Align::Center, "19", bold(16.0), look.price);
     let edge = if response.hovered() { 2.0 } else { 1.0_f32 };
-    ui.painter().rect_stroke(r, 0.0, Stroke::new(edge, t.ink));
+    ui.painter()
+        .rect_stroke(r, 0.0, Stroke::new(edge, t.ink), egui::StrokeKind::Middle);
     let at = pos2(r.center().x, r.bottom() + 16.0);
     let word = set(ui, at, Align::Center, name, form(12.5), t.ink);
     if on {
@@ -1010,7 +1029,7 @@ fn session_mark(ui: &Ui, center: egui::Pos2, status: &SessionCheck, stored: bool
         ),
     };
     let rect = Rect::from_center_size(center, vec2(24.0, 24.0));
-    let response = ui.interact(rect, Id::new("session-mark"), Sense::hover());
+    let response = ui.interact(rect, Id::unique("session-mark"), Sense::hover());
     ui.painter().text(
         center,
         egui::Align2::CENTER_CENTER,

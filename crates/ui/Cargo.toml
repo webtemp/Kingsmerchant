@@ -1,6 +1,6 @@
 [package]
 name = "ui"
-version = "0.15.6"
+version = "0.15.7"
 description = "egui price-check UI for kingsmerchant, windowing-agnostic."
 edition.workspace = true
 license.workspace = true
@@ -20,16 +20,16 @@ tracing.workspace = true
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
-egui = "0.29"
-egui_extras = { version = "0.29", default-features = false, features = ["http", "image"] }
+egui = { version = "0.38", features = ["monochrome_emoji_fonts"] }
+egui_extras = { version = "0.38", default-features = false, features = ["http", "image"] }
 # egui_extras' image loader pulls `image` with NO format decoders, so item
 # icons (PNGs from the POE2 CDN) failed with "image format Png is not
 # supported". Depend on `image` directly to compile in the decoders we need
 # (feature unification makes egui_extras use the same crate).
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 # Config hot-reload: watch config.json for external edits.
-notify = "8"
-egui-phosphor = { version = "0.7", features = ["fill"] }
+notify = "9"
+egui-phosphor = { version = "0.15", features = ["fill"] }
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }

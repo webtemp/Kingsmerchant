@@ -4,6 +4,7 @@ use parser::ModSource;
 use trade_api::{is_elemental_resistance, MiscState, ResistanceMode};
 
 use super::Screens;
+use crate::looks::common::dropdown;
 use crate::looks::common::narrow::{narrow_menu, with_hint};
 use crate::model::{plain_line, MinFilter, StatFilterRow};
 
@@ -81,7 +82,7 @@ impl Screens<'_> {
         if self.app.looks.tooltip.lines_open {
             self.facts_row(ui, &mut edits);
             let list = egui::ScrollArea::vertical()
-                .drag_to_scroll(false)
+                .scroll_source(dropdown::NO_DRAG)
                 .max_height(LINES_MAX)
                 .auto_shrink([false, true]);
             list.show(ui, |ui| self.item_lines(ui, &mut edits));
@@ -189,7 +190,7 @@ impl Screens<'_> {
                 mark: None,
                 hint: String::new(),
             };
-            let key = Id::new(("equipment", i));
+            let key = Id::unique(("equipment", i));
             line.show(ui, key, &mut row.enabled, &mut row.min, &mut row.max, edits);
         }
         if !self.app.filters.is_empty() {
@@ -211,7 +212,7 @@ impl Screens<'_> {
                 },
                 hint: with_hint(row, &stat_hint(row)),
             };
-            let key = Id::new(("stat", i));
+            let key = Id::unique(("stat", i));
             let top = ui.cursor().min;
             line.show(ui, key, &mut row.enabled, &mut row.min, &mut row.max, edits);
             let area = Rect::from_min_size(top, vec2(ui.available_width(), ROW));
@@ -357,7 +358,7 @@ fn unsearchable(ui: &mut Ui, line: &str) {
 }
 
 fn fact(ui: &mut Ui, name: &str, filter: &mut MinFilter, edits: &mut Edits) {
-    let id = ui.id().with(name);
+    let id = ui.scope_id().with(name);
     let words = galley(ui.painter(), name, body(15.0), ink(), f32::INFINITY);
     let name_w = 24.0 + words.size().x;
     let size = vec2(name_w + 8.0 + 38.0, ROW);

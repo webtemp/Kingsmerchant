@@ -158,7 +158,7 @@ impl SurfaceFrame {
 }
 
 fn surface_area() -> Area {
-    Area::new(Id::new("surface"))
+    Area::new(Id::unique("surface"))
         .fixed_pos(Pos2::ZERO)
         .sense(Sense::drag())
 }
@@ -170,7 +170,7 @@ enum Dress {
 }
 
 fn wear(ctx: &Context, wanted: Dress) -> bool {
-    let worn = Id::new("dress");
+    let worn = Id::unique("dress");
     if ctx.data(|d| d.get_temp::<Dress>(worn)) == Some(wanted) {
         return false;
     }
@@ -264,7 +264,7 @@ mod tests {
     #[test]
     fn changing_dress_leaves_no_trace_of_the_last_one() {
         let ctx = Context::default();
-        let leftover = Id::new("scroll offset");
+        let leftover = Id::unique("scroll offset");
         let icons = |ctx: &Context| ctx.data(|d| d.get_temp::<IconRegistry>(Id::NULL)).is_some();
         ctx.data_mut(|d| d.insert_temp(Id::NULL, IconRegistry::default()));
         let looks = Look::ALL.map(Dress::Look);
@@ -277,7 +277,10 @@ mod tests {
 
             let fresh = Context::default();
             wear(&fresh, dress);
-            assert_eq!(format!("{:?}", ctx.style()), format!("{:?}", fresh.style()));
+            assert_eq!(
+                format!("{:?}", ctx.global_style()),
+                format!("{:?}", fresh.global_style())
+            );
         }
     }
 }

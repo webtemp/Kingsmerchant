@@ -4,7 +4,7 @@ const ICON_PX: usize = 64;
 const ICON_ARGB: &[u8] = include_bytes!("../../../../../assets/tray/icon64.argb");
 
 pub(crate) fn app_icon(ctx: &egui::Context) -> TextureHandle {
-    let id = egui::Id::new("toast-icon");
+    let id = egui::Id::unique("toast-icon");
     if let Some(icon) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
         return icon;
     }
@@ -30,7 +30,7 @@ mod tests {
     #[test]
     fn icon_decodes_with_transparent_corners_and_opaque_centre() {
         let icon = icon_image();
-        assert_eq!(icon.size, [ICON_PX, ICON_PX]);
+        assert_eq!(icon.resolution(), [ICON_PX, ICON_PX]);
         assert_eq!(icon[(0, 0)].a(), 0);
         assert_eq!(icon[(ICON_PX / 2, ICON_PX / 2)].a(), 255);
     }

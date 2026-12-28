@@ -17,6 +17,7 @@ use crate::looks::common::icons;
 use crate::looks::common::markup::{
     clean_mod_markup, flagged_cat, json_pairs, mod_line_text, ModCat,
 };
+use crate::looks::common::{dropdown, field};
 use crate::model::View;
 
 const FRACTURED: Color32 = Color32::from_rgb(0xa2, 0x91, 0x62);
@@ -47,7 +48,7 @@ impl Screens<'_> {
         let Some(item) = &self.app.item else { return };
         paper::child(ui, inner, egui::Layout::top_down(Align::Min), |ui| {
             egui::ScrollArea::vertical()
-                .drag_to_scroll(false)
+                .scroll_source(dropdown::NO_DRAG)
                 .id_salt("item")
                 .auto_shrink([false, false])
                 .show(ui, |ui| item_lines(ui, item));
@@ -57,29 +58,36 @@ impl Screens<'_> {
     pub(super) fn text_box(&mut self, ui: &mut Ui, r: Rect) {
         let t = active();
         ui.painter().rect_filled(r, 0.0, t.field);
-        ui.painter()
-            .rect_stroke(r, 0.0, Stroke::new(1.0_f32, t.form));
+        ui.painter().rect_stroke(
+            r,
+            0.0,
+            Stroke::new(1.0_f32, t.form),
+            egui::StrokeKind::Middle,
+        );
         paper::child(
             ui,
             r.shrink(1.0),
             egui::Layout::top_down(Align::Min),
             |ui| {
                 egui::ScrollArea::vertical()
-                    .drag_to_scroll(false)
+                    .scroll_source(dropdown::NO_DRAG)
                     .id_salt("item-text")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         let rows = ((r.height() - 14.0) / 14.0).floor().max(1.0) as usize;
                         ui.add(
                             egui::TextEdit::multiline(&mut self.app.item_text)
-                                .id(Id::new("item-text-edit"))
-                                .frame(false)
-                                .margin(egui::Margin::same(8.0))
+                                .id(Id::unique("item-text-edit"))
+                                .frame(egui::Frame::NONE.inner_margin(egui::Margin::same(8)))
                                 .desired_rows(rows)
                                 .desired_width(f32::INFINITY)
                                 .font(typed(12.5))
                                 .text_color(t.field_ink)
-                                .hint_text("Paste an item's text here"),
+                                .hint_text(field::hint(
+                                    "Paste an item's text here",
+                                    typed(12.5),
+                                    ui.visuals().weak_text_color(),
+                                )),
                         );
                     });
             },
@@ -97,14 +105,23 @@ impl Screens<'_> {
                 Align::Min,
                 "Price this text",
                 false,
-                Id::new("price"),
+                Id::unique("price"),
             );
             if price.clicked() {
                 self.app.view = View::Item;
                 self.app.start_price_check(ctx);
             }
             let at = pos2(price.rect.right() + 14.0, y);
-            if link(ui, at, Align::Min, "Show item", false, Id::new("show-item")).clicked() {
+            if link(
+                ui,
+                at,
+                Align::Min,
+                "Show item",
+                false,
+                Id::unique("show-item"),
+            )
+            .clicked()
+            {
                 self.app.view = View::Item;
             }
         } else {
@@ -114,13 +131,22 @@ impl Screens<'_> {
                 Align::Min,
                 "Read clipboard",
                 false,
-                Id::new("read-clipboard"),
+                Id::unique("read-clipboard"),
             );
             if read.clicked() {
                 self.app.read_clipboard(ctx);
             }
             let at = pos2(read.rect.right() + 14.0, y);
-            if link(ui, at, Align::Min, "Edit as text", false, Id::new("edit")).clicked() {
+            if link(
+                ui,
+                at,
+                Align::Min,
+                "Edit as text",
+                false,
+                Id::unique("edit"),
+            )
+            .clicked()
+            {
                 self.app.view = View::Text;
             }
         }
@@ -459,7 +485,7 @@ pub(super) fn show_preview(
     let slot = slot(row, bounds, figure, rest, item.mods.len());
     let at = pos2(bounds.left() + 40.0, slot.top);
     let size = vec2(SLIP_W, slot.height);
-    slip(ui.ctx(), Id::new("item-preview"), at, size, |ui, r| {
+    slip(ui.ctx(), Id::unique("item-preview"), at, size, |ui, r| {
         print_slip(ui, r, item, &facts, fact_rows, &slot, foot);
     });
     slot.below
@@ -639,10 +665,11 @@ mod tests {
         (super::super::DESIGN.style)(&ctx);
         let mut texts: Vec<String> = Vec::new();
         for _ in 0..2 {
-            let out = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
                     ui.set_max_width(450.0);
-                    egui::Area::new("t".into()).show(ui.ctx(), |ui| item_lines(ui, &item));
+                    egui::Area::new(egui::Id::unique("t"))
+                        .show(ui.ctx(), |ui| item_lines(ui, &item));
                 });
             });
             texts.clear();
@@ -651,6 +678,7 @@ mod tests {
                     texts.push(t.galley.text().to_string());
                 }
             }
+            out.drop_without_applying_deltas();
         }
         let joined = texts.join(" | ");
         assert!(

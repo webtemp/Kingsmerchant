@@ -1,5 +1,20 @@
 use std::collections::HashSet;
 
+// `drop` lowers icons, in font sizes, until they sit level with the look's text.
+pub(crate) fn add_font(
+    fonts: &mut egui::FontDefinitions,
+    variant: egui_phosphor::Variant,
+    drop: f32,
+) {
+    egui_phosphor::add_to_fonts(fonts, variant);
+    let level = egui::FontTweak {
+        y_offset_factor: drop,
+        ..Default::default()
+    };
+    let font = egui::FontData::from_static(variant.font_bytes()).tweak(level);
+    fonts.font_data.insert("phosphor".to_owned(), font.into());
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct IconRegistry {
     seen: HashSet<String>,
@@ -108,7 +123,8 @@ mod tests {
         let uri = "bytes://corrupt.png";
         ctx.include_bytes(uri, b"\x89PNG\r\n\x1a\nnot really a png".to_vec());
         for _ in 0..3 {
-            let _ = ctx.run(egui::RawInput::default(), |ctx| track(ctx, uri));
+            ctx.run_pass(egui::RawInput::default(), |ctx| track(ctx, uri))
+                .drop_without_applying_deltas();
         }
         let registry = || ctx.data(|d| d.get_temp::<IconRegistry>(egui::Id::NULL));
         let reg = registry().expect("registry created by showing an icon");

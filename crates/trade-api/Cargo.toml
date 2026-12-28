@@ -1,6 +1,6 @@
 [package]
 name = "trade-api"
-version = "0.11.0"
+version = "0.11.1"
 description = "POE2 official trade-API client: search/fetch, bulk exchange, rate limiting, poeprices estimates."
 edition.workspace = true
 license.workspace = true
@@ -20,9 +20,9 @@ serde_json.workspace = true
 regex = "1"
 tokio = { workspace = true }
 async-trait = "0.1"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip"] }
-wreq = "5.3.0"
-wreq-util = "2.2.6"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "gzip"] }
+wreq = "0.16"
+wreq-util = "0.2"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt", "macros", "time", "test-util"] }

@@ -33,6 +33,14 @@ pub(super) fn age(since: Option<Instant>) -> f32 {
     since.map_or(f32::MAX, |t| t.elapsed().as_secs_f32())
 }
 
+fn turned(input: &egui::InputState) -> f32 {
+    let notch = |event: &egui::Event| match event {
+        egui::Event::MouseWheel { delta, .. } => Some(delta.y),
+        _ => None,
+    };
+    input.events.iter().filter_map(notch).sum()
+}
+
 impl Wings {
     pub(super) fn new(center: Pos2, body: usize, lengths: [f32; 2], ages: [f32; 2]) -> Self {
         Wings {
@@ -64,10 +72,10 @@ impl Wings {
     // Lets the wheel turn a wing whose rows don't all fit.
     pub(super) fn scrollable(&mut self, ui: &Ui, side: Side, key: Id, rows: usize) {
         let hidden = rows.saturating_sub(self.body) as f32;
-        let id = Id::new("wing-scroll").with(key);
+        let id = Id::unique("wing-scroll").with(key);
         let mut target = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(0.0);
         if hidden > 0.0 && ui.rect_contains_pointer(self.wing_rect(side)) {
-            let wheel = ui.input(|i| i.raw_scroll_delta.y);
+            let wheel = ui.input(turned);
             if wheel != 0.0 {
                 target -=
                     (wheel / 40.0).clamp(-3.0, 3.0).signum() * (wheel.abs() / 40.0).ceil().min(3.0);
@@ -103,7 +111,7 @@ impl Wings {
     }
 
     pub(super) fn swap_content(&mut self, ui: &Ui, key: Id) {
-        let id = Id::new("wing-content");
+        let id = Id::unique("wing-content");
         let now = ui.input(|i| i.time);
         let since = match ui.data(|d| d.get_temp::<(Id, f64)>(id)) {
             Some((shown, since)) if shown == key => since,

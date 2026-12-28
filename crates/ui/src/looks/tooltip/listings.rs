@@ -108,7 +108,7 @@ impl Screens<'_> {
             let elided = g.elided;
             let spot = put(ui.painter(), at, align, g);
             if elided {
-                let resp = ui.interact(spot, ui.id().with("status"), Sense::hover());
+                let resp = ui.interact(spot, ui.scope_id().with("status"), Sense::hover());
                 tip(ui, &resp, &words);
             }
             return false;
@@ -119,7 +119,7 @@ impl Screens<'_> {
         let words = format!("{} Anonymous search", ph::WARNING);
         let g = galley(ui.painter(), &words, body(14.0), WARN, rect.right() - left);
         let spot = put(ui.painter(), at, Align::Max, g);
-        let resp = ui.interact(spot, ui.id().with("anonymous"), Sense::click());
+        let resp = ui.interact(spot, ui.scope_id().with("anonymous"), Sense::click());
         if resp.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
         }
@@ -221,9 +221,9 @@ pub(super) fn ledger(ui: &mut Ui, rows: &[RowData]) -> LedgerActions {
             band(ui.painter(), rect, accent_gold().gamma_multiply(0.13));
             out.hot = row.amount.map(|a| (a, row.currency.to_string()));
         }
-        price_cell(ui, rect, Id::new(("currency", i)), row);
+        price_cell(ui, rect, Id::unique(("currency", i)), row);
         let edge = if hot {
-            row_actions(ui, rect, Id::new(("ledger", i)), row, &mut out)
+            row_actions(ui, rect, Id::unique(("ledger", i)), row, &mut out)
         } else {
             row_asides(ui, rect, row, teleports)
         };
@@ -327,7 +327,7 @@ fn row_asides(ui: &Ui, rect: Rect, row: &RowData, teleports: bool) -> f32 {
             accent_gold(),
         );
     }
-    for (word, color) in row.item.map(json_states).unwrap_or_default().iter().rev() {
+    for (word, color) in row.item.map_or_default(json_states).iter().rev() {
         let at = pos2(x, base);
         x = text(ui.painter(), at, Align::Max, word, caps(13.5), *color).left() - 8.0;
     }

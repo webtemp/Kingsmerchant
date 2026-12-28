@@ -6,12 +6,13 @@ use std::time::Duration;
 use egui::epaint::{Mesh, RectShape};
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{
-    pos2, vec2, Align, Align2, Area, Color32, Context, FontFamily, FontId, Galley, Id, Order,
-    Painter, Pos2, Rect, Response, Rounding, Sense, Shape, Stroke, Ui, Vec2,
+    pos2, vec2, Align2, Area, Color32, Context, CornerRadius, FontFamily, FontId, Galley, Id,
+    Order, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2,
 };
 use egui_phosphor::regular as ph;
 
 use super::theme::{accent_gold, fade, mix, Tone};
+use crate::looks::common::{dropdown, field, icons};
 use crate::pages::Pager;
 
 const TIP_DELAY: f32 = 0.35;
@@ -20,7 +21,7 @@ const OPTION_H: f32 = 28.0;
 
 pub(super) fn configure_style(ctx: &egui::Context) {
     ctx.set_fonts(fonts());
-    let mut style = (*ctx.style()).clone();
+    let mut style = (*ctx.global_style()).clone();
     style.spacing.item_spacing = vec2(8.0, 6.0);
     style.spacing.scroll.floating = true;
     style.spacing.scroll.bar_width = 6.0;
@@ -32,12 +33,12 @@ pub(super) fn configure_style(ctx: &egui::Context) {
     ] {
         style.text_styles.insert(text, font);
     }
-    ctx.set_style(style);
+    ctx.set_global_style(style);
 }
 
 pub(crate) fn fonts() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
-    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+    icons::add_font(&mut fonts, egui_phosphor::Variant::Regular, 0.0);
     let fallback = fonts.families[&FontFamily::Proportional].clone();
     for (family, name, data) in [
         (
@@ -58,7 +59,7 @@ pub(crate) fn fonts() -> egui::FontDefinitions {
     ] {
         fonts
             .font_data
-            .insert(name.to_string(), egui::FontData::from_static(data));
+            .insert(name.to_string(), egui::FontData::from_static(data).into());
         let mut stack = vec![name.to_string()];
         stack.extend(fallback.iter().cloned());
         fonts.families.insert(family, stack);
@@ -83,12 +84,12 @@ pub(super) fn semibold(size: f32) -> FontId {
 }
 
 pub(crate) fn set_surface_rect(ctx: &Context, rect: Rect) {
-    ctx.data_mut(|d| d.insert_temp(Id::new("surface-rect"), rect));
+    ctx.data_mut(|d| d.insert_temp(Id::unique("surface-rect"), rect));
 }
 
 pub(super) fn surface_rect(ctx: &Context) -> Rect {
-    ctx.data(|d| d.get_temp(Id::new("surface-rect")))
-        .unwrap_or_else(|| ctx.screen_rect())
+    ctx.data(|d| d.get_temp(Id::unique("surface-rect")))
+        .unwrap_or_else(|| ctx.content_rect())
 }
 
 pub(super) fn line(
@@ -100,7 +101,7 @@ pub(super) fn line(
 ) -> Arc<Galley> {
     let mut job = LayoutJob::simple_singleline(text.into(), font, color);
     job.wrap = TextWrapping::truncate_at_width(max_width.max(1.0));
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 pub(super) fn para(
@@ -110,7 +111,7 @@ pub(super) fn para(
     color: Color32,
     max_width: f32,
 ) -> Arc<Galley> {
-    ui.fonts(|f| f.layout(text.into(), font, color, max_width))
+    ui.fonts_mut(|f| f.layout(text.into(), font, color, max_width))
 }
 
 fn baseline(galley: &Galley) -> f32 {
@@ -190,9 +191,9 @@ pub(super) fn tip_beside(resp: Response, text: &str) -> Response {
 
 fn tip_at(resp: Response, text: &str, beside: bool) -> Response {
     let ctx = resp.ctx.clone();
-    let key = Id::new("tip-owner");
+    let key = Id::unique("tip-owner");
     let owner = ctx.data(|d| d.get_temp::<Id>(key));
-    let busy = ctx.memory(egui::Memory::any_popup_open) || ctx.input(|i| i.pointer.any_down());
+    let busy = egui::Popup::is_any_open(&ctx) || ctx.input(|i| i.pointer.any_down());
     if text.is_empty() || busy || !resp.contains_pointer() {
         if owner == Some(resp.id) {
             ctx.data_mut(|d| d.remove::<Id>(key));
@@ -225,7 +226,7 @@ fn tip_at(resp: Response, text: &str, beside: bool) -> Response {
             Align2::CENTER_TOP,
         )
     };
-    Area::new(Id::new("tip").with(resp.id))
+    Area::new(Id::unique("tip").with(resp.id))
         .order(Order::Tooltip)
         .interactable(false)
         .constrain_to(surface)
@@ -245,9 +246,9 @@ fn tip_at(resp: Response, text: &str, beside: bool) -> Response {
 
 fn floating(painter: &Painter, rect: Rect, rounding: f32, tone: Tone) {
     let shadow = egui::Shadow {
-        offset: vec2(0.0, 4.0),
-        blur: 14.0,
-        spread: 0.0,
+        offset: [0, 4],
+        blur: 14,
+        spread: 0,
         color: Color32::from_black_alpha(110),
     };
     painter.add(shadow.as_shape(rect, rounding));
@@ -256,6 +257,7 @@ fn floating(painter: &Painter, rect: Rect, rounding: f32, tone: Tone) {
         rounding,
         tone.raised,
         Stroke::new(1.0_f32, mix(tone.line, tone.ink, 0.12)),
+        egui::StrokeKind::Middle,
     );
 }
 
@@ -308,7 +310,7 @@ pub(super) fn button(ui: &mut Ui, glyph: &str, text: &str, look: Look) -> Respon
 
 pub(super) fn icon_button(ui: &mut Ui, glyph: &str, help: &str) -> Response {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
-    let id = ui.id().with(("icon", glyph, help));
+    let id = ui.scope_id().with(("icon", glyph, help));
     icon_button_at(ui, rect, id, glyph, help, true)
 }
 
@@ -359,7 +361,7 @@ pub(super) fn pager(ui: &Ui, right: f32, y: f32, pager: &Pager) -> Option<usize>
         (back, ph::CARET_LEFT, pager.back(), "Previous page"),
         (next, ph::CARET_RIGHT, pager.next(), &pager.next_help()),
     ] {
-        let id = ui.id().with(("page", glyph));
+        let id = ui.scope_id().with(("page", glyph));
         if icon_button_at(ui, slot, id, glyph, help, to.is_some()).clicked() {
             asked = to;
         }
@@ -375,7 +377,7 @@ pub(super) fn select(
     width: Option<f32>,
 ) -> Option<usize> {
     let tone = Tone::of(ui);
-    let id = ui.id().with(("select", salt));
+    let id = ui.scope_id().with(("select", salt));
     let label = options.get(selected).map_or("", |o| o.0);
     let max_label = width.map_or(260.0, |w| w - 36.0);
     let galley = line(ui, label, medium(13.0), Color32::PLACEHOLDER, max_label);
@@ -383,7 +385,7 @@ pub(super) fn select(
     let height = if width.is_some() { CONTROL_H } else { 26.0 };
     let (rect, resp) = ui.allocate_exact_size(vec2(wide, height), Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let open = ui.memory(|m| m.is_popup_open(id));
+    let open = egui::Popup::is_id_open(ui.ctx(), id);
     let hot = open || resp.hovered() || resp.has_focus();
     let fill = match (width.is_some(), hot) {
         (true, false) => tone.well,
@@ -404,9 +406,10 @@ pub(super) fn select(
         tone.ink3,
     );
     if resp.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(id));
+        egui::Popup::toggle_id(ui.ctx(), id);
     }
-    if !ui.memory(|m| m.is_popup_open(id)) {
+    dropdown::keep_open(ui.ctx(), id);
+    if !egui::Popup::is_id_open(ui.ctx(), id) {
         return None;
     }
     select_popup(ui, id, &resp, selected, options, tone)
@@ -460,7 +463,7 @@ fn select_popup(
             let inner = frame.shrink(4.0);
             let mut list = ui.new_child(egui::UiBuilder::new().max_rect(inner));
             egui::ScrollArea::vertical()
-                .drag_to_scroll(false)
+                .scroll_source(dropdown::NO_DRAG)
                 .max_height(inner.height())
                 .show(&mut list, |ui| {
                     for (i, (label, help, height)) in rows.into_iter().enumerate() {
@@ -488,7 +491,7 @@ fn select_popup(
         });
     let outside = anchor.clicked_elsewhere() && area.response.clicked_elsewhere();
     if picked.is_some() || outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        ui.memory_mut(egui::Memory::close_popup);
+        egui::Popup::close_all(ui.ctx());
     }
     picked
 }
@@ -548,7 +551,7 @@ pub(super) fn tabs(
         }
     });
     if let Some(span) = target {
-        let id = ui.id().with(("tabs", salt));
+        let id = ui.scope_id().with(("tabs", salt));
         let left = ui
             .ctx()
             .animate_value_with_time(id.with("l"), span.min, 0.12);
@@ -568,7 +571,7 @@ pub(super) fn segmented(ui: &mut Ui, salt: &str, active: usize, labels: &[&str])
     let size = vec2(CELL * labels.len() as f32, 24.0);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter().rect_filled(rect, 6.0, tone.well);
-    let id = ui.id().with(("segmented", salt));
+    let id = ui.scope_id().with(("segmented", salt));
     let x = ui
         .ctx()
         .animate_value_with_time(id, active as f32 * CELL, 0.1);
@@ -621,8 +624,12 @@ pub(super) fn switch(ui: &mut Ui, on: &mut bool) -> Response {
     ui.painter()
         .circle_filled(pos2(x, rect.center().y), 7.0, knob);
     if resp.has_focus() {
-        ui.painter()
-            .rect_stroke(rect.expand(2.0), 12.0, Stroke::new(1.0_f32, tone.ink3));
+        ui.painter().rect_stroke(
+            rect.expand(2.0),
+            12.0,
+            Stroke::new(1.0_f32, tone.ink3),
+            egui::StrokeKind::Middle,
+        );
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -637,7 +644,7 @@ pub(super) fn checkmark(painter: &Painter, rect: Rect, on: bool, color: Color32,
         ));
     } else {
         let ring = Stroke::new(1.0_f32, mix(tone.line, tone.ink, 0.22));
-        painter.rect_stroke(rect.shrink(0.5), 4.0, ring);
+        painter.rect_stroke(rect.shrink(0.5), 4.0, ring, egui::StrokeKind::Middle);
     }
 }
 
@@ -653,18 +660,17 @@ pub(super) fn field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> R
     let (rect, _) = ui.allocate_exact_size(vec2(width, 26.0), Sense::hover());
     let backdrop = ui.painter().add(Shape::Noop);
     let edit = egui::TextEdit::singleline(text)
-        .frame(false)
+        .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 4)))
         .font(medium(13.0))
-        .hint_text(egui::RichText::new(hint).color(fade(tone.ink3, 0.8)))
-        .vertical_align(Align::Center)
-        .margin(egui::Margin::symmetric(8.0, 4.0));
+        .align(egui::Align2::LEFT_CENTER)
+        .hint_text(field::hint(hint, medium(13.0), fade(tone.ink3, 0.8)));
     let resp = place(ui, rect, edit);
     let stroke = if resp.has_focus() {
         Stroke::new(1.0_f32, accent_gold())
     } else {
         Stroke::NONE
     };
-    let shape = RectShape::new(rect, 6.0, tone.well, stroke);
+    let shape = RectShape::new(rect, 6.0, tone.well, stroke, egui::StrokeKind::Middle);
     ui.painter().set(backdrop, shape);
     resp
 }
@@ -733,7 +739,13 @@ pub(super) fn sweep(ui: &Ui) {
     ui.painter().add(mesh);
 }
 
-pub(super) fn glow(painter: &Painter, rect: Rect, rounding: Rounding, color: Color32, peak: f32) {
+pub(super) fn glow(
+    painter: &Painter,
+    rect: Rect,
+    rounding: CornerRadius,
+    color: Color32,
+    peak: f32,
+) {
     let inset = |r: f32, dy: f32| {
         if dy < r {
             r - (r * r - (r - dy) * (r - dy)).max(0.0).sqrt()
@@ -748,8 +760,14 @@ pub(super) fn glow(painter: &Painter, rect: Rect, rounding: Rounding, color: Col
         let dy = 0.5 + k * (rect.height() - 0.5);
         let tint = fade(color, peak * (1.0 - k).powi(2));
         let y = rect.top() + dy;
-        mesh.colored_vertex(pos2(rect.left() + inset(rounding.nw, dy) + 0.5, y), tint);
-        mesh.colored_vertex(pos2(rect.right() - inset(rounding.ne, dy) - 0.5, y), tint);
+        mesh.colored_vertex(
+            pos2(rect.left() + inset(f32::from(rounding.nw), dy) + 0.5, y),
+            tint,
+        );
+        mesh.colored_vertex(
+            pos2(rect.right() - inset(f32::from(rounding.ne), dy) - 0.5, y),
+            tint,
+        );
         if i > 0 {
             let b = i * 2;
             mesh.add_triangle(b - 2, b - 1, b);
@@ -792,7 +810,7 @@ mod tests {
             .sections
             .iter()
             .filter(|s| s.format.font_id == strong)
-            .map(|s| &job.text[s.byte_range.clone()])
+            .map(|s| &job.text[s.byte_range.start.0..s.byte_range.end.0])
             .collect();
         assert_eq!(numbers, ["22", "36"]);
     }

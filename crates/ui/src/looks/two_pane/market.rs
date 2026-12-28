@@ -79,7 +79,7 @@ pub(super) fn hero(ui: &Ui, at: Pos2, width: f32, hero: &Hero) {
         .rows
         .iter()
         .skip(1)
-        .map(egui::epaint::text::Row::height)
+        .map(|row| row.height())
         .sum::<f32>();
     let base = at.y + 50.0;
     let painter = ui.painter();
@@ -89,7 +89,7 @@ pub(super) fn hero(ui: &Ui, at: Pos2, width: f32, hero: &Hero) {
     let end = on_baseline(painter, pos2(right + 9.0, base), unit);
     if cut {
         let spot = Rect::from_x_y_ranges(right + 9.0..=end, base - 20.0..=base + 6.0);
-        let id = Id::new("median-currency");
+        let id = Id::unique("median-currency");
         tip(ui.interact(spot, id, Sense::hover()), hero.unit);
     }
 }
@@ -293,7 +293,7 @@ impl Axis<'_> {
             let x = right_aligned(painter, layout.rect.right(), y, text);
             if cut {
                 let spot = Rect::from_min_size(pos2(x, y - size.y / 2.0), size);
-                let id = Id::new("other-currencies");
+                let id = Id::unique("other-currencies");
                 tip(ui.interact(spot, id, Sense::hover()), &others);
             }
         }
@@ -346,10 +346,7 @@ pub(super) fn estimate_text(e: &PriceEstimate, with_currency: bool) -> String {
     } else {
         String::new()
     };
-    let sure = e
-        .confidence
-        .map(|c| format!(", {c:.0}% sure"))
-        .unwrap_or_default();
+    let sure = e.confidence.map_or_default(|c| format!(", {c:.0}% sure"));
     format!("poeprices {range}{unit}{sure}")
 }
 
@@ -395,7 +392,7 @@ pub(super) fn notice(ui: &mut Ui, at: Pos2, width: f32, notice: &Notice) -> (boo
             width.min(380.0),
         );
         job.wrap.max_rows = 7;
-        let body = ui.fonts(|f| f.layout_job(job));
+        let body = ui.fonts_mut(|f| f.layout_job(job));
         let body_h = body.size().y;
         painter.galley(pos2(at.x, y), body, tone.ink2);
         y += body_h + 18.0;
@@ -511,7 +508,11 @@ pub(super) fn strip(ui: &mut Ui, rect: Rect, strip: &Strip) -> bool {
             pos2(right - text.size().x - 16.0, y - 12.0),
             pos2(right + 8.0, y + 12.0),
         );
-        let resp = ui.interact(slot, ui.id().with("strip-action"), egui::Sense::click());
+        let resp = ui.interact(
+            slot,
+            ui.scope_id().with("strip-action"),
+            egui::Sense::click(),
+        );
         let fill = if resp.hovered() {
             mix(tone.wash, tone.ink, 0.12)
         } else {
@@ -529,7 +530,7 @@ pub(super) fn strip(ui: &mut Ui, rect: Rect, strip: &Strip) -> bool {
     centred_y(&painter, left, y, text);
     if elided {
         let slot = Rect::from_min_max(pos2(left, rect.top()), pos2(right, rect.bottom()));
-        let resp = ui.interact(slot, ui.id().with("strip-text"), egui::Sense::hover());
+        let resp = ui.interact(slot, ui.scope_id().with("strip-text"), egui::Sense::hover());
         kit::tip(resp, strip.text);
     }
     clicked

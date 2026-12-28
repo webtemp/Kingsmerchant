@@ -2,17 +2,18 @@ use std::sync::{Arc, LazyLock};
 
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{
-    pos2, vec2, Align, Align2, Color32, CursorIcon, FontFamily, FontId, Galley, Id, LayerId,
-    Layout, Order, Pos2, Rect, Response, Rounding, Sense, Stroke, TextEdit, Ui, UiBuilder,
+    pos2, vec2, Align, Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Galley, Id,
+    LayerId, Layout, Order, Pos2, Rect, Response, Sense, Stroke, TextEdit, Ui, UiBuilder,
 };
 use egui_phosphor::regular as ph;
 
 use super::theme::active;
+use crate::looks::common::{field, icons};
 use crate::pages::Pager;
 
 pub(super) const PAD: f32 = 14.0;
 pub(super) const ROW: f32 = 26.0;
-pub(super) const RADIUS: f32 = 4.0;
+pub(super) const RADIUS: u8 = 4;
 const CONTROL_H: f32 = 24.0;
 
 static STRONG: LazyLock<FontFamily> = LazyLock::new(|| FontFamily::Name("strong".into()));
@@ -32,18 +33,18 @@ pub(super) fn numerals(size: f32) -> FontId {
 
 pub(super) fn configure_style(ctx: &egui::Context) {
     ctx.set_fonts(fonts());
-    let mut style = (*ctx.style()).clone();
+    let mut style = (*ctx.global_style()).clone();
     style.interaction.selectable_labels = false;
     style.spacing.item_spacing = vec2(8.0, 6.0);
     style.spacing.interact_size.y = 24.0;
-    style.visuals.window_rounding = 6.0.into();
-    style.visuals.menu_rounding = 6.0.into();
-    ctx.set_style(style);
+    style.visuals.window_corner_radius = 6.0.into();
+    style.visuals.menu_corner_radius = 6.0.into();
+    ctx.set_global_style(style);
 }
 
 pub(crate) fn fonts() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
-    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+    icons::add_font(&mut fonts, egui_phosphor::Variant::Regular, 0.038);
     let fallback = fonts.families[&FontFamily::Proportional].clone();
     let faces: [(&str, &'static [u8], FontFamily); 3] = [
         (
@@ -65,7 +66,7 @@ pub(crate) fn fonts() -> egui::FontDefinitions {
     for (name, bytes, family) in faces {
         fonts
             .font_data
-            .insert(name.to_string(), egui::FontData::from_static(bytes));
+            .insert(name.to_string(), egui::FontData::from_static(bytes).into());
         let mut stack = vec![name.to_string()];
         stack.extend(fallback.iter().cloned());
         fonts.families.insert(family, stack);
@@ -82,7 +83,7 @@ pub(super) fn line(
 ) -> Arc<Galley> {
     let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);
     job.wrap = TextWrapping::truncate_at_width(max_width.max(1.0));
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 pub(super) fn put(ui: &Ui, at: Pos2, anchor: Align2, galley: Arc<Galley>) -> Rect {
@@ -148,7 +149,7 @@ pub(super) fn ltr(ui: &mut Ui, rect: Rect, gap: f32, add: impl FnOnce(&mut Ui)) 
 }
 
 fn surface_id() -> Id {
-    Id::new("surface-rect")
+    Id::unique("surface-rect")
 }
 
 pub(crate) fn remember_surface(ctx: &egui::Context, rect: Rect) {
@@ -161,7 +162,7 @@ pub(super) trait Explain {
 
 impl Explain for Response {
     fn tip(self, text: impl AsRef<str>) -> Self {
-        let muted = Id::new("muted-tip");
+        let muted = Id::unique("muted-tip");
         let was_clicked = self.ctx.data(|d| d.get_temp::<Id>(muted)) == Some(self.id);
         if self.clicked() {
             self.ctx.data_mut(|d| d.insert_temp(muted, self.id));
@@ -180,10 +181,10 @@ fn draw_tip(ctx: &egui::Context, anchor: Rect, text: &str) {
     const EDGE: f32 = 4.0;
     let bounds = ctx
         .data(|d| d.get_temp::<Rect>(surface_id()))
-        .unwrap_or_else(|| ctx.screen_rect())
+        .unwrap_or_else(|| ctx.content_rect())
         .shrink(EDGE);
     let theme = active();
-    let painter = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("tip")));
+    let painter = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::unique("tip")));
     let galley = painter.layout(text.to_owned(), body(13.5), theme.on_tip, 340.0);
     let size = galley.size() + vec2(16.0, 8.0);
     let below = anchor.bottom() + EDGE;
@@ -202,6 +203,7 @@ fn draw_tip(ctx: &egui::Context, anchor: Rect, text: &str) {
         RADIUS,
         theme.tip,
         Stroke::new(1.0_f32, theme.overlay_stroke),
+        egui::StrokeKind::Middle,
     );
     painter.galley(rect.min + vec2(8.0, 4.0), galley, theme.on_tip);
 }
@@ -313,8 +315,8 @@ pub(super) fn choices_or<T: PartialEq + Clone>(
             .x;
         let (rect, response) =
             ui.allocate_exact_size(vec2(width + 16.0, CONTROL_H), Sense::click());
-        let side = |on: bool| if on { RADIUS } else { 0.0 };
-        let rounding = Rounding {
+        let side = |on: bool| if on { RADIUS } else { 0 };
+        let rounding = CornerRadius {
             nw: side(i == 0),
             sw: side(i == 0),
             ne: side(i == last),
@@ -369,6 +371,7 @@ pub(super) fn paint_tick(ui: &Ui, center: Pos2, on: bool, lit: bool) {
             3.0,
             theme.well,
             Stroke::new(1.0_f32, if lit { theme.ink } else { theme.faint }),
+            egui::StrokeKind::Middle,
         );
     }
 }
@@ -421,18 +424,12 @@ impl Field<'_> {
         let inner = rect.shrink2(vec2(6.0, 0.0));
         let layout = Layout::centered_and_justified(egui::Direction::TopDown);
         let edit = TextEdit::singleline(text)
-            .frame(false)
-            .margin(egui::Margin::ZERO)
+            .frame(egui::Frame::NONE)
             .font(body(14.5))
             .text_color(theme.ground_ink)
-            .hint_text(
-                egui::RichText::new(self.hint)
-                    .font(body(13.5))
-                    .color(theme.ground_faint),
-            )
+            .hint_text(field::hint(self.hint, body(13.5), theme.ground_faint))
             .password(self.password)
-            .horizontal_align(self.align)
-            .vertical_align(Align::Center)
+            .align(egui::Align2([self.align, egui::Align::Center]))
             .min_size(vec2(0.0, rect.height()))
             .desired_width(inner.width());
         let response = region(ui, inner, layout, |ui| ui.add(edit));
@@ -450,6 +447,7 @@ impl Field<'_> {
                 RADIUS,
                 theme.well,
                 Stroke::new(1.0_f32, edge),
+                egui::StrokeKind::Middle,
             ),
         );
         response

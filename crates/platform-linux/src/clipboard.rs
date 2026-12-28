@@ -2,7 +2,7 @@
 //! `xclip`; read-only so POE2 keeps selection ownership.
 
 use std::io::{Read, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::AsFd;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -11,7 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
-use nix::poll::{poll, PollFd, PollFlags};
+use nix::poll::{poll, PollFd, PollFlags, PollTimeout};
 use nix::sys::signal::{killpg, Signal};
 use nix::unistd::Pid;
 
@@ -155,12 +155,12 @@ fn read_until(mut pipe: ChildStdout, deadline: Instant) -> Option<Vec<u8>> {
     let mut chunk = [0u8; 8192];
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
-        let ms = i32::try_from(left.as_millis()).unwrap_or(i32::MAX);
-        if ms == 0 {
+        if left.as_millis() == 0 {
             return None;
         }
-        let mut fds = [PollFd::new(pipe.as_raw_fd(), PollFlags::POLLIN)];
-        match poll(&mut fds, ms) {
+        let mut fds = [PollFd::new(pipe.as_fd(), PollFlags::POLLIN)];
+        let timeout = PollTimeout::try_from(left).unwrap_or(PollTimeout::MAX);
+        match poll(&mut fds, timeout) {
             Ok(0) => return None,
             Ok(_) => match pipe.read(&mut chunk) {
                 Ok(0) => return Some(out),

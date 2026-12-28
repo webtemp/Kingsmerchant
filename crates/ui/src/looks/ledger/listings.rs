@@ -189,7 +189,7 @@ fn pages(ui: &Ui, head: Rect, pager: &Pager, asked: &mut Asked) {
         ),
     ] {
         let center = pos2(x, head.center().y);
-        let id = Id::new(("page", glyph));
+        let id = Id::unique(("page", glyph));
         let response = if to.is_some() {
             icon(ui, center, id, glyph, 14.0, t.form, ground)
         } else {
@@ -222,7 +222,7 @@ fn page_note(ui: &Ui, r: Rect, pager: &Pager, note: &str, failed: bool, asked: &
         let size = vec2(button_width(ui, "Try again"), 26.0);
         let spot = pos2(r.center().x, words.bottom() + 24.0);
         let spot = Rect::from_center_size(spot, size);
-        if button(ui, spot, Id::new("retry-page"), "Try again", false).clicked() {
+        if button(ui, spot, Id::unique("retry-page"), "Try again", false).clicked() {
             asked.page = Some(pager.page);
         }
     }
@@ -349,7 +349,7 @@ fn offer_row(
         let (name, cut) = set_cut(ui, name, currency, typed(size), color, width);
         if cut {
             let cell = Rect::from_x_y_ranges(name.x_range(), row.y_range());
-            cut_currency = Some(ui.interact(cell, Id::new(("currency", index)), Sense::hover()));
+            cut_currency = Some(ui.interact(cell, Id::unique(("currency", index)), Sense::hover()));
         }
     } else {
         set(ui, at(FIGURE_X), Align::Max, "no price", form(12.0), soft);
@@ -368,7 +368,7 @@ fn offer_row(
         Presence::Afk => "AFK",
         Presence::Offline => "offline",
     };
-    let states = offer.item.map(listing_states).unwrap_or_default();
+    let states = offer.item.map_or_default(listing_states);
     let mut kept: f32 = ages + 2.0;
     kept += states
         .iter()
@@ -451,7 +451,7 @@ fn actions(ui: &Ui, row: Rect, offer: &Offer, hot: bool, asked: &mut Asked) {
             row.center().y,
         )
     };
-    let id = |slot: u8| Id::new(("offer", seed(offer.seller), row.top() as i32, slot));
+    let id = |slot: u8| Id::unique(("offer", seed(offer.seller), row.top() as i32, slot));
 
     let mut chat = |slot: u8, glyph: &str, command: Option<String>, say: &str, hint: String| {
         let Some(command) = command else {

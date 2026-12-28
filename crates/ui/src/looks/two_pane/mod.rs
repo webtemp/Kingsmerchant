@@ -10,10 +10,13 @@ mod toast;
 
 use std::time::{Duration, Instant};
 
-use egui::{pos2, vec2, Align, Context, Id, Layout, Rect, Rounding, Sense, Ui, UiBuilder, Vec2};
+use egui::{
+    pos2, vec2, Align, Context, CornerRadius, Id, Layout, Rect, Sense, Ui, UiBuilder, Vec2,
+};
 use egui_phosphor::regular as ph;
 
 use crate::looks::common::colors::{frame_color, rarity_color};
+use crate::looks::common::{dropdown, field};
 use crate::looks::{surface_area, Design, SurfaceFrame, LOOK_TIP};
 use crate::model::{fmt_amount, median_words, Phase};
 use crate::pages::{Page, UNPRICED_PAGE};
@@ -65,7 +68,7 @@ pub(super) struct State {
 
 const POPUP_WIDTH: u32 = 896;
 const COMPACT_WIDTH: u32 = 460;
-const SURFACE_ROUNDING: f32 = 12.0;
+const SURFACE_ROUNDING: u8 = 12;
 
 type Screens<'a> = super::Screens<'a, Theme>;
 
@@ -103,6 +106,7 @@ fn show(app: &mut QuickModeApp, ctx: &Context, surface: Surface, width: f32) -> 
             rect.shrink(0.5),
             SURFACE_ROUNDING,
             egui::Stroke::new(1.0_f32, theme.overlay_stroke),
+            egui::StrokeKind::Middle,
         );
     });
     SurfaceFrame::of(&area.response)
@@ -212,21 +216,17 @@ impl Screens<'_> {
     }
 
     fn workbench(&mut self, ui: &mut Ui, out: &mut Outcome) {
-        let key = Id::new("workbench-height");
+        let key = Id::unique("workbench-height");
         let height = ui.data(|d| d.get_temp(key)).unwrap_or(FULL_H);
         let origin = ui.cursor().min;
         let rect = Rect::from_min_size(origin, vec2(ui.available_width(), height));
         let split = origin.x + MARKET_W;
         let (left, right) = (rect.with_max_x(split), rect.with_min_x(split));
-        let nw = if origin.y > 0.0 {
-            0.0
-        } else {
-            SURFACE_ROUNDING
-        };
-        let corners = Rounding {
+        let nw = if origin.y > 0.0 { 0 } else { SURFACE_ROUNDING };
+        let corners = CornerRadius {
             nw,
             sw: SURFACE_ROUNDING,
-            ..Rounding::ZERO
+            ..CornerRadius::ZERO
         };
         ui.painter().rect_filled(left, corners, stage_fill());
 
@@ -247,14 +247,10 @@ impl Screens<'_> {
         let mut search = ui.new_child(UiBuilder::new().max_rect(right).id_salt("search"));
         Tone::panel().install(&mut search);
         if let Some(item) = &self.app.item {
-            let ne = if origin.y > 0.0 {
-                0.0
-            } else {
-                SURFACE_ROUNDING
-            };
-            let corners = Rounding {
+            let ne = if origin.y > 0.0 { 0 } else { SURFACE_ROUNDING };
+            let corners = CornerRadius {
                 ne,
-                ..Rounding::ZERO
+                ..CornerRadius::ZERO
             };
             let color = inspected
                 .and_then(|i| self.app.shown_listings().get(i).copied())
@@ -702,9 +698,12 @@ impl Screens<'_> {
         scroll(ui, rect.shrink(4.0), "text", tone.well, |ui| {
             ui.add(
                 egui::TextEdit::multiline(&mut self.app.item_text)
-                    .frame(false)
-                    .hint_text("Paste an item copied from POE2")
-                    .margin(egui::Margin::same(6.0))
+                    .frame(egui::Frame::NONE.inner_margin(egui::Margin::same(6)))
+                    .hint_text(field::hint(
+                        "Paste an item copied from POE2",
+                        egui::TextStyle::Monospace.resolve(ui.style()),
+                        ui.visuals().weak_text_color(),
+                    ))
                     .min_size(vec2(0.0, rect.height() - 10.0))
                     .desired_width(f32::INFINITY)
                     .font(egui::TextStyle::Monospace),
@@ -741,13 +740,13 @@ impl Screens<'_> {
         let ctx = ui.ctx().clone();
         let origin = ui.cursor().min;
         let width = ui.available_width();
-        let key = Id::new("compact-height");
+        let key = Id::unique("compact-height");
         let height = ui.data(|d| d.get_temp(key)).unwrap_or(260.0);
         let rect = Rect::from_min_size(origin, vec2(width, height));
-        let corners = Rounding {
+        let corners = CornerRadius {
             sw: SURFACE_ROUNDING,
             se: SURFACE_ROUNDING,
-            ..Rounding::ZERO
+            ..CornerRadius::ZERO
         };
         let stage = rect.with_min_y(rect.top() + HEAD);
         ui.painter().rect_filled(stage, corners, stage_fill());
@@ -759,15 +758,11 @@ impl Screens<'_> {
         let at = pos2(rect.left() + PAD, rect.top() + 16.0);
         let room = controls - 8.0 - at.x;
         if let Some(item) = &self.app.item {
-            let r = if origin.y > 0.0 {
-                0.0
-            } else {
-                SURFACE_ROUNDING
-            };
-            let corners = Rounding {
+            let r = if origin.y > 0.0 { 0 } else { SURFACE_ROUNDING };
+            let corners = CornerRadius {
                 nw: r,
                 ne: r,
-                ..Rounding::ZERO
+                ..CornerRadius::ZERO
             };
             kit::glow(
                 ui.painter(),
@@ -1020,20 +1015,20 @@ fn scroll<R>(
     let area = rect.expand2(vec2(10.0, 0.0));
     let mut outer = ui.new_child(UiBuilder::new().max_rect(area).id_salt((salt, "scroll")));
     let out = egui::ScrollArea::vertical()
-        .drag_to_scroll(false)
+        .scroll_source(dropdown::NO_DRAG)
         .id_salt(salt)
         .max_height(area.height())
         .auto_shrink([false, true])
         .show(&mut outer, |ui| {
-            egui::Frame::none()
-                .inner_margin(egui::Margin::symmetric(10.0, 0.0))
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(10, 0))
                 .show(ui, |ui| {
                     ui.set_width(rect.width());
                     add(ui)
                 })
                 .inner
         });
-    let hidden = out.content_size.y - out.inner_rect.height() - out.state.offset.y;
+    let hidden = out.content_size.y - out.inner_rect.height() - out.state.clamped_offset().y;
     if hidden > 1.0 {
         let fade = area.with_min_y(area.bottom() - 28.0);
         kit::fade_out(ui.painter(), fade, bg);
@@ -1058,15 +1053,11 @@ fn banner(ui: &mut Ui, glyph: &str, text: &str, action: Option<&str>) -> bool {
     );
     let height = (body.size().y + 18.0).max(40.0);
     let rect = Rect::from_min_size(origin, vec2(width, height));
-    let r = if origin.y > 0.0 {
-        0.0
-    } else {
-        SURFACE_ROUNDING
-    };
-    let corners = Rounding {
+    let r = if origin.y > 0.0 { 0 } else { SURFACE_ROUNDING };
+    let corners = CornerRadius {
         nw: r,
         ne: r,
-        ..Rounding::ZERO
+        ..CornerRadius::ZERO
     };
     let painter = ui.painter();
     painter.rect_filled(rect, corners, bg);
@@ -1115,10 +1106,7 @@ fn estimate_hero(ui: &Ui, at: egui::Pos2, width: f32, e: &trade_api::PriceEstima
     } else {
         fmt_amount(e.min)
     };
-    let sure = e
-        .confidence
-        .map(|c| format!(", {c:.0}% sure"))
-        .unwrap_or_default();
+    let sure = e.confidence.map_or_default(|c| format!(", {c:.0}% sure"));
     market::hero(
         ui,
         at,
@@ -1150,7 +1138,7 @@ fn capitalised(s: &str) -> String {
 }
 
 fn inspect_target(ctx: &egui::Context, hovered: Option<usize>) -> Option<usize> {
-    let key = Id::new("inspect-since");
+    let key = Id::unique("inspect-since");
     let now = ctx.input(|i| i.time);
     let Some(index) = hovered else {
         ctx.data_mut(|d| d.remove::<f64>(key));

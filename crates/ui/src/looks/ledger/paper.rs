@@ -7,13 +7,13 @@ use std::time::Duration;
 
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{
-    pos2, vec2, Align, Align2, Color32, CursorIcon, FontFamily, FontId, Galley, Id, Layout, Margin,
-    Order, Pos2, Rect, Response, RichText, Rounding, Sense, Shape, Stroke, TextEdit, Ui, UiBuilder,
-    Vec2,
+    pos2, vec2, Align, Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Galley, Id,
+    Layout, Order, Pos2, Rect, Response, Sense, Shape, Stroke, TextEdit, Ui, UiBuilder, Vec2,
 };
 use egui_phosphor::regular as ph;
 
 use super::theme::{active, ink_on, mix};
+use crate::looks::common::{field, icons};
 
 pub(super) const MARGIN: f32 = 14.0;
 pub(super) const BAR_H: f32 = 36.0;
@@ -44,7 +44,7 @@ fn imprint_face(size: f32) -> FontId {
 
 fn fonts() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
-    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+    icons::add_font(&mut fonts, egui_phosphor::Variant::Regular, 0.075);
     let fallback = fonts.families[&FontFamily::Proportional].clone();
     let faces: [(&str, &'static [u8], FontFamily); 4] = [
         (
@@ -71,7 +71,7 @@ fn fonts() -> egui::FontDefinitions {
     for (name, bytes, family) in faces {
         fonts
             .font_data
-            .insert(name.to_string(), egui::FontData::from_static(bytes));
+            .insert(name.to_string(), egui::FontData::from_static(bytes).into());
         let mut stack = vec![name.to_string()];
         stack.extend(fallback.iter().cloned());
         fonts.families.insert(family, stack);
@@ -91,8 +91,8 @@ pub(super) fn dress(ui: &mut Ui) {
     v.panel_fill = t.field;
     v.extreme_bg_color = t.field;
     v.window_stroke = Stroke::new(1.0_f32, t.form);
-    v.window_rounding = Rounding::same(2.0);
-    v.menu_rounding = Rounding::same(2.0);
+    v.window_corner_radius = CornerRadius::same(2);
+    v.menu_corner_radius = CornerRadius::same(2);
     v.popup_shadow = egui::Shadow::NONE;
     v.window_shadow = egui::Shadow::NONE;
     v.selection.bg_fill = mix(t.field, t.pen, 0.28);
@@ -106,7 +106,7 @@ pub(super) fn dress(ui: &mut Ui) {
         &mut v.widgets.active,
         &mut v.widgets.open,
     ] {
-        w.rounding = Rounding::same(1.0);
+        w.corner_radius = CornerRadius::same(1);
         w.fg_stroke.color = t.field_ink;
         w.expansion = 0.0;
     }
@@ -117,21 +117,21 @@ pub(super) fn dress(ui: &mut Ui) {
     v.widgets.active.weak_bg_fill = wash;
     v.widgets.active.bg_stroke = Stroke::NONE;
     ctx.set_visuals(v);
-    ui.set_style(ctx.style());
+    ui.set_style(ctx.global_style());
     ui.spacing_mut().item_spacing = Vec2::ZERO;
 }
 
 fn surface_id() -> Id {
-    Id::new("surface-rect")
+    Id::unique("surface-rect")
 }
 
 pub(crate) fn configure_style(ctx: &egui::Context) {
     ctx.set_fonts(fonts());
-    let mut style = (*ctx.style()).clone();
+    let mut style = (*ctx.global_style()).clone();
     style.interaction.selectable_labels = false;
     style.spacing.button_padding = vec2(8.0, 4.0);
     style.spacing.scroll.bar_width = 6.0;
-    ctx.set_style(style);
+    ctx.set_global_style(style);
 }
 
 pub(crate) fn frame(ui: &mut Ui, width: f32, render: impl FnOnce(&mut Ui)) {
@@ -145,7 +145,7 @@ pub(crate) fn frame(ui: &mut Ui, width: f32, render: impl FnOnce(&mut Ui)) {
 
 pub(super) fn surface(ctx: &egui::Context) -> Rect {
     ctx.data(|d| d.get_temp(surface_id()))
-        .unwrap_or_else(|| ctx.screen_rect())
+        .unwrap_or_else(|| ctx.content_rect())
 }
 
 fn place(ui: &Ui, at: Pos2, align: Align, galley: Arc<Galley>) -> Rect {
@@ -173,12 +173,12 @@ pub(super) fn set(
     font: FontId,
     color: Color32,
 ) -> Rect {
-    let galley = ui.fonts(|f| f.layout_no_wrap(text.to_owned(), font, color));
+    let galley = ui.fonts_mut(|f| f.layout_no_wrap(text.to_owned(), font, color));
     place(ui, at, align, galley)
 }
 
 pub(super) fn wide(ui: &Ui, text: &str, font: FontId) -> f32 {
-    ui.fonts(|f| f.layout_no_wrap(text.to_owned(), font, Color32::BLACK))
+    ui.fonts_mut(|f| f.layout_no_wrap(text.to_owned(), font, Color32::BLACK))
         .size()
         .x
 }
@@ -198,7 +198,7 @@ fn block(
         break_anywhere: rows == 1,
         overflow_character: Some('…'),
     };
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 pub(super) fn set_cut(
@@ -259,7 +259,11 @@ pub(super) fn set_marked(
         t.soft
     };
     let galley = block(ui, text, font, ink, width, rows);
-    let lines: Vec<Rect> = galley.rows.iter().map(|r| r.rect).collect();
+    let lines: Vec<Rect> = galley
+        .rows
+        .iter()
+        .map(egui::epaint::text::PlacedRow::rect)
+        .collect();
     let rect = place(ui, at, Align::Min, galley);
     let swipes = lines
         .iter()
@@ -321,11 +325,11 @@ pub(super) fn sheet(rect: Rect, color: Color32, under: &[Color32]) -> Shape {
         let tooth = Rect::from_min_size(pos2(x, rect.top()), vec2(5.0, TEETH_H));
         shapes.push(Shape::rect_filled(
             tooth,
-            Rounding {
-                nw: 1.0,
-                ne: 1.0,
-                sw: 0.0,
-                se: 0.0,
+            CornerRadius {
+                nw: 1,
+                ne: 1,
+                sw: 0,
+                se: 0,
             },
             t.bar,
         ));
@@ -450,7 +454,7 @@ fn stamp_galley(ui: &Ui, text: &str, size: f32, color: Color32) -> Arc<Galley> {
         ..Default::default()
     };
     job.append(&text.to_uppercase(), 0.0, format);
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 pub(super) fn stamp(ui: &Ui, center: Pos2, text: &str, size: f32, degrees: f32, color: Color32) {
@@ -525,6 +529,7 @@ pub(super) fn tick(ui: &Ui, center: Pos2, hit: Rect, id: Id, on: &mut bool) -> R
             if hot { 1.8 } else { 1.0_f32 },
             if hot { t.pen } else { t.form },
         ),
+        egui::StrokeKind::Middle,
     );
     if *on {
         tick_mark(ui, center, t.pen, seed(id));
@@ -566,21 +571,20 @@ pub(super) fn field(
             },
         )
     };
-    ui.painter().rect_stroke(rect, 0.0, edge);
+    ui.painter()
+        .rect_stroke(rect, 0.0, edge, egui::StrokeKind::Middle);
     let color = if by_hand { t.pen } else { t.field_ink };
     let edit = TextEdit::singleline(text)
         .id(id)
-        .frame(false)
-        .margin(Margin::symmetric(5.0, 0.0))
+        .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(5, 0)))
         .font(typed(14.0))
         .text_color(color)
-        .horizontal_align(Align::Center)
-        .vertical_align(Align::Center)
-        .hint_text(
-            RichText::new(hint)
-                .font(form(11.0))
-                .color(mix(t.field_soft, t.field, 0.25)),
-        );
+        .align(egui::Align2([Align::Center, egui::Align::Center]))
+        .hint_text(field::hint(
+            hint,
+            form(11.0),
+            mix(t.field_soft, t.field, 0.25),
+        ));
     child(ui, rect, Layout::left_to_right(Align::Center), |ui| {
         ui.add_sized(rect.size(), edit)
     })
@@ -595,10 +599,19 @@ pub(super) fn choose(
     id: Id,
 ) -> Option<usize> {
     const GAP: f32 = 20.0;
+    const EDGE: f32 = 14.0;
     let t = active();
     let font = || form(13.0);
     let widths: Vec<f32> = options.iter().map(|(o, _)| wide(ui, o, font())).collect();
-    let total: f32 = widths.iter().sum::<f32>() + GAP * (options.len().max(1) - 1) as f32;
+    let words: f32 = widths.iter().sum();
+    let gaps = (options.len().max(2) - 1) as f32;
+    let gap = if align == Align::Max {
+        GAP
+    } else {
+        let room = ui.clip_rect().right() - EDGE - at.x - words;
+        (room / gaps).clamp(GAP / 2.0, GAP)
+    };
+    let total = words + gap * gaps;
     let mut x = if align == Align::Max {
         at.x - total
     } else {
@@ -607,8 +620,8 @@ pub(super) fn choose(
     let mut clicked = None;
     for (i, (option, hint)) in options.iter().enumerate() {
         let hit = Rect::from_min_max(
-            pos2(x - GAP / 2.0, at.y - 16.0),
-            pos2(x + widths[i] + GAP / 2.0, at.y + 8.0),
+            pos2(x - gap / 2.0, at.y - 16.0),
+            pos2(x + widths[i] + gap / 2.0, at.y + 8.0),
         );
         let response = ui
             .interact(hit, id.with(i), Sense::click())
@@ -626,7 +639,7 @@ pub(super) fn choose(
         if response.clicked() {
             clicked = Some(i);
         }
-        x += widths[i] + GAP;
+        x += widths[i] + gap;
     }
     clicked
 }
@@ -640,8 +653,12 @@ pub(super) fn button(ui: &Ui, rect: Rect, id: Id, text: &str, solid: bool) -> Re
     if solid {
         ui.painter().rect_filled(rect, 1.0, t.form);
     }
-    ui.painter()
-        .rect_stroke(rect.shrink(0.5), 1.0, Stroke::new(1.2_f32, t.form));
+    ui.painter().rect_stroke(
+        rect.shrink(0.5),
+        1.0,
+        Stroke::new(1.2_f32, t.form),
+        egui::StrokeKind::Middle,
+    );
     let color = if solid { ink_on(t.form) } else { t.form };
     let at = pos2(rect.center().x, rect.center().y + 4.5);
     set(ui, at, Align::Center, text, bold(12.5), color);
@@ -732,7 +749,7 @@ pub(super) fn tip_on(ui: &Ui, response: &Response, text: &str, below: bool) {
     let x = (anchor.center().x - size.x / 2.0)
         .min(bounds.right() - size.x)
         .max(bounds.left());
-    slip(ui.ctx(), Id::new("tip"), pos2(x, y), size, |ui, rect| {
+    slip(ui.ctx(), Id::unique("tip"), pos2(x, y), size, |ui, rect| {
         ui.painter()
             .galley(rect.min + vec2(8.0, 6.0), galley, Color32::PLACEHOLDER);
     });
@@ -754,8 +771,12 @@ pub(super) fn slip(
         .show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
             ui.painter().rect_filled(rect, 1.0, t.field);
-            ui.painter()
-                .rect_stroke(rect.shrink(0.5), 1.0, Stroke::new(1.0_f32, t.form));
+            ui.painter().rect_stroke(
+                rect.shrink(0.5),
+                1.0,
+                Stroke::new(1.0_f32, t.form),
+                egui::StrokeKind::Middle,
+            );
             add(ui, rect);
         });
 }

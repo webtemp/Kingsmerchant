@@ -4,13 +4,12 @@ use std::time::Instant;
 
 use smithay_client_toolkit::{
     compositor::CompositorHandler,
-    delegate_compositor, delegate_keyboard, delegate_layer, delegate_output, delegate_pointer,
-    delegate_registry, delegate_relative_pointer, delegate_seat,
+    delegate_dispatch2, delegate_registry,
     output::{OutputHandler, OutputState},
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
     seat::{
-        keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers as SctkModifiers},
+        keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers as SctkModifiers, RawModifiers},
         pointer::{PointerEvent, PointerEventKind, PointerHandler},
         relative_pointer::{RelativeMotionEvent, RelativePointerHandler},
         Capability, SeatHandler, SeatState,
@@ -238,6 +237,8 @@ impl PointerHandler for App {
                         surf.events.push(egui::Event::MouseWheel {
                             unit: egui::MouseWheelUnit::Point,
                             delta: egui::vec2(0.0, dy),
+                            phase: egui::TouchPhase::Move,
+                            source: egui::MouseWheelSource::Unknown,
                             modifiers: egui::Modifiers::default(),
                         });
                     }
@@ -375,6 +376,15 @@ impl KeyboardHandler for App {
             }
         }
     }
+    fn repeat_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: u32,
+        _: KeyEvent,
+    ) {
+    }
     fn release_key(
         &mut self,
         _: &Connection,
@@ -405,6 +415,7 @@ impl KeyboardHandler for App {
         _: &wl_keyboard::WlKeyboard,
         _: u32,
         modifiers: SctkModifiers,
+        _: RawModifiers,
         _: u32,
     ) {
         self.kbd_modifiers = egui::Modifiers {
@@ -450,11 +461,5 @@ impl ProvidesRegistryState for App {
     registry_handlers![OutputState, SeatState];
 }
 
-delegate_compositor!(App);
-delegate_output!(App);
-delegate_seat!(App);
-delegate_pointer!(App);
-delegate_relative_pointer!(App);
-delegate_keyboard!(App);
-delegate_layer!(App);
 delegate_registry!(App);
+delegate_dispatch2!(App);

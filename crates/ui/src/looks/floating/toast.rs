@@ -21,7 +21,8 @@ impl Screens<'_> {
             egui::Sense::hover(),
         );
         let now = ui.input(|i| i.time);
-        let born = ui.data_mut(|d| *d.get_temp_mut_or_insert_with(Id::new("toast-born"), || now));
+        let born =
+            ui.data_mut(|d| *d.get_temp_mut_or_insert_with(Id::unique("toast-born"), || now));
         let out = ease_out(((now - born) / DEPLOY) as f32);
         if out < 1.0 {
             ui.ctx().request_repaint();

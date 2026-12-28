@@ -11,7 +11,7 @@ use crate::{Client, QuickModeApp};
 const LEAD: f32 = 4.0;
 
 fn shelf() -> Id {
-    Id::new("currency-icons")
+    Id::unique("currency-icons")
 }
 
 pub(crate) fn share(ctx: &Context, client: &Arc<Client>) {

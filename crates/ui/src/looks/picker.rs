@@ -39,7 +39,7 @@ fn plain(size: f32) -> FontId {
 
 pub(super) fn configure_style(ctx: &Context) {
     ctx.set_fonts(two_pane::fonts());
-    ctx.style_mut(|style| {
+    ctx.global_style_mut(|style| {
         style.interaction.selectable_labels = false;
         style.spacing.item_spacing = Vec2::ZERO;
     });
@@ -50,13 +50,13 @@ pub(super) fn show(app: &mut QuickModeApp, ctx: &Context, width: f32) -> Surface
         app.settings_close_requested = true;
     }
     let area = surface_area().show(ctx, |ui| {
-        egui::Frame::none()
+        egui::Frame::NONE
             .fill(GROUND)
             .stroke(Stroke::new(1.0_f32, EDGE))
-            .rounding(10.0)
+            .corner_radius(10.0)
             .inner_margin(Margin {
-                bottom: PAD,
-                ..Margin::symmetric(PAD, 0.0)
+                bottom: PAD as i8,
+                ..Margin::symmetric(PAD as i8, 0)
             })
             .show(ui, |ui| {
                 ui.set_width(width - 2.0 * PAD);
@@ -133,7 +133,7 @@ fn cards(app: &mut QuickModeApp, ui: &mut Ui) {
 fn card(ui: &Ui, rect: Rect, look: Look, current: bool) -> Response {
     let design = look.design();
     let resp = ui
-        .interact(rect, Id::new(("look", design.id)), Sense::click())
+        .interact(rect, Id::unique(("look", design.id)), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     let fill = if resp.hovered() {
         CARD_HOVER
@@ -146,12 +146,12 @@ fn card(ui: &Ui, rect: Rect, look: Look, current: bool) -> Response {
         (false, false) => Stroke::new(1.0_f32, EDGE),
     };
     let p = ui.painter();
-    p.rect(rect, 8.0, fill, edge);
+    p.rect(rect, 8.0, fill, edge, egui::StrokeKind::Middle);
 
     let well = Rect::from_min_size(rect.min + Vec2::splat(INSET), PICTURE);
     p.rect_filled(well, 4.0, WELL);
     let picture = picture(ui.ctx(), look);
-    let size = picture.size_vec2();
+    let size = picture.resolution_vec2();
     let at = (well.center() - size / 2.0).round();
     let uv = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
     p.image(
@@ -184,15 +184,20 @@ fn text(ui: &Ui, words: &str, font: FontId, color: Color32, width: f32) -> Arc<G
 
 fn button(ui: &Ui, rect: Rect, words: &str, id: &str) -> Response {
     let resp = ui
-        .interact(rect, Id::new(("picker", id)), Sense::click())
+        .interact(rect, Id::unique(("picker", id)), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     let fill = if resp.hovered() {
         CARD_HOVER
     } else {
         CARD_FILL
     };
-    ui.painter()
-        .rect(rect, 6.0, fill, Stroke::new(1.0_f32, EDGE));
+    ui.painter().rect(
+        rect,
+        6.0,
+        fill,
+        Stroke::new(1.0_f32, EDGE),
+        egui::StrokeKind::Middle,
+    );
     let words = text(ui, words, plain(14.0), INK, rect.width());
     let at = rect.center() - words.size() / 2.0;
     ui.painter().galley(at, words, INK);
@@ -201,7 +206,7 @@ fn button(ui: &Ui, rect: Rect, words: &str, id: &str) -> Response {
 
 fn picture(ctx: &Context, look: Look) -> TextureHandle {
     let design = look.design();
-    let id = Id::new(("look-picture", design.id));
+    let id = Id::unique(("look-picture", design.id));
     if let Some(picture) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
         return picture;
     }

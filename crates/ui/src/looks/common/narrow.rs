@@ -18,21 +18,20 @@ pub(crate) fn narrow_menu(ui: &mut Ui, area: Rect, row: &mut StatFilterRow) -> b
     if row.narrowings.is_empty() {
         return false;
     }
-    let menu = Id::new(("narrow", &row.id));
+    let menu = Id::unique(("narrow", &row.id));
     let asked = ui.input(|i| i.pointer.secondary_clicked()) && ui.rect_contains_pointer(area);
     if let Some(at) = ui.ctx().pointer_interact_pos().filter(|_| asked) {
         ui.data_mut(|d| d.insert_temp(menu, at));
-        ui.memory_mut(|m| m.open_popup(menu));
+        egui::Popup::open_id(ui.ctx(), menu);
     }
-    if !ui.memory(|m| m.is_popup_open(menu)) {
+    if !egui::Popup::is_id_open(ui.ctx(), menu) {
         return false;
     }
     let at = ui.data(|d| d.get_temp(menu)).unwrap_or(area.center());
     let spot = Rect::from_min_size(pos2(at.x - 4.0, at.y - 4.0), vec2(150.0, 8.0));
     let anchor = ui.interact(spot, menu.with("anchor"), Sense::hover());
-    let close = egui::PopupCloseBehavior::CloseOnClick;
     let mut picked = None;
-    egui::popup_below_widget(ui, menu, &anchor, close, |ui| {
+    super::dropdown::below(ui, menu, &anchor, |ui| {
         let mut choice = |ui: &mut Ui, only, words: &str| {
             if ui.selectable_label(row.only == only, words).clicked() {
                 picked = Some(only);

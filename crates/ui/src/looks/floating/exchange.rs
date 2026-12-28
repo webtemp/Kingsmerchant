@@ -137,7 +137,7 @@ impl Screens<'_> {
         let label = kit::line(ui, &[("Pay with", medium(15.0), theme::dim())], 90.0);
         kit::left(ui.painter(), rect, label);
         let current = self.app.pay_currency.clone();
-        let id = Id::new("pay-currency");
+        let id = Id::unique("pay-currency");
         if let Some(pay) = kit::options(ui, rect, id, PAY_CURRENCIES, current.as_str()) {
             self.app.pay_currency = pay.to_string();
             self.app.spawn_exchange_query(&ui.ctx().clone());

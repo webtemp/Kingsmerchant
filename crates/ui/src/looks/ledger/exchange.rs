@@ -102,7 +102,7 @@ impl Screens<'_> {
             .iter()
             .position(|(id, _)| *id == self.app.pay_currency);
         let at = pos2(r.left() + MARGIN + 84.0, base);
-        if let Some(i) = choose(ui, at, Align::Min, &options, picked, Id::new("pay-with")) {
+        if let Some(i) = choose(ui, at, Align::Min, &options, picked, Id::unique("pay-with")) {
             if picked != Some(i) {
                 self.app.pay_currency = PAY_CURRENCIES[i].0.to_string();
                 self.app.spawn_exchange_query(ctx);
@@ -120,7 +120,7 @@ impl Screens<'_> {
         let at = pos2(r.left() + MARGIN, base + 24.0);
         let text = set_block(ui, at, &note, form(12.0), t.ink, width, 2);
         if !cause.is_empty() {
-            let hover = ui.interact(text, Id::new("scout-cause"), egui::Sense::hover());
+            let hover = ui.interact(text, Id::unique("scout-cause"), egui::Sense::hover());
             tip(ui, &hover, cause);
         }
 
@@ -129,9 +129,8 @@ impl Screens<'_> {
             _ => None,
         };
         let pay = done.map_or("", |ex| pay_label(&ex.pay_currency));
-        let offers: Vec<Offer> = done
-            .map(|ex| ex.cheapest(SHOWN).iter().map(|o| offer(o, pay)).collect())
-            .unwrap_or_default();
+        let offers: Vec<Offer> =
+            done.map_or_default(|ex| ex.cheapest(SHOWN).iter().map(|o| offer(o, pay)).collect());
         let area = Rect::from_min_max(pos2(r.left(), r.top() + PAY_H), r.max);
         table(ui, area, &offers, Some(pay), done.is_some(), asked);
     }

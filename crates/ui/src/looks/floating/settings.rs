@@ -122,13 +122,13 @@ impl Rows<'_> {
         let rect = self.plain(ui);
         let galley = kit::shrink(ui, text, 14.0, rect.width(), theme::dim());
         kit::left(ui.painter(), rect, galley);
-        let whole = ui.interact(rect, Id::new("prose").with(text), egui::Sense::hover());
+        let whole = ui.interact(rect, Id::unique("prose").with(text), egui::Sense::hover());
         kit::tip(ui, &whole, more);
     }
 
     fn switch(&mut self, ui: &mut Ui, label: &str, help: &str, on: &mut bool) -> bool {
         let blade = self.blade(ui);
-        let id = Id::new("switch").with(label);
+        let id = Id::unique("switch").with(label);
         let whole = ui.interact(blade.rect(), id.with("row"), egui::Sense::hover());
         blade.paint(ui.painter(), theme::ink(), theme::rim());
         self.wings.content(ui);
@@ -167,7 +167,7 @@ impl Screens<'_> {
         dial::light(&face);
 
         let picking = self.app.looks.floating.picking_league;
-        wings.swap_content(ui, Id::new(("settings-page", page, picking)));
+        wings.swap_content(ui, Id::unique(("settings-page", page, picking)));
         self.settings_pages(ui, &wings, page);
         let mut edits = Edits::default();
         let used = self.page_rows(ui, page);
@@ -194,7 +194,7 @@ impl Screens<'_> {
         ui.set_opacity(1.0);
 
         let reach = Rect::from_center_size(center, egui::Vec2::splat(dial::FACE));
-        let disc = ui.interact(reach, Id::new("dial"), egui::Sense::hover());
+        let disc = ui.interact(reach, Id::unique("dial"), egui::Sense::hover());
         dial::draw(ui, center, &face, &disc);
         self.settings_notices(ui, wings.bottom());
 
@@ -255,7 +255,7 @@ impl Screens<'_> {
                 continue;
             };
             let key = Key {
-                id: Id::new("settings-page").with(i),
+                id: Id::unique("settings-page").with(i),
                 icon: None,
                 text: name,
                 tip: "",
@@ -289,7 +289,7 @@ impl Screens<'_> {
             pos2(rect.max.x - 28.0, blade.rect().min.y),
             pos2(rect.max.x + 4.0, blade.rect().max.y),
         );
-        let id = Id::new("settings-close");
+        let id = Id::unique("settings-close");
         if kit::icon_button(ui, spot, id, ph::X, "Close (Esc)", true) {
             self.app.settings_close_requested = true;
         }
@@ -297,7 +297,7 @@ impl Screens<'_> {
         let blade = wings.footer(ui, Side::Left);
         let label = self.app.config.look.label();
         let key = Key {
-            id: Id::new("look"),
+            id: Id::unique("look"),
             icon: Some(ph::PALETTE),
             text: &label,
             tip: LOOK_TIP,
@@ -325,7 +325,7 @@ impl Screens<'_> {
                 ("  ", medium(15.0), color),
                 (text, medium(15.0), color),
             ];
-            let response = kit::capsule(ui, pos2(x, *y), &runs, Id::new(("note", icon)), fixes);
+            let response = kit::capsule(ui, pos2(x, *y), &runs, Id::unique(("note", icon)), fixes);
             *y += PITCH;
             response
         };
@@ -357,7 +357,7 @@ impl Screens<'_> {
 
     fn settings_leagues(&mut self, ui: &mut Ui, wings: &mut Wings, edits: &mut Edits) {
         let count = self.app.leagues.len();
-        wings.scrollable(ui, Side::Right, Id::new("settings-leagues"), count);
+        wings.scrollable(ui, Side::Right, Id::unique("settings-leagues"), count);
         let from = ROWS.saturating_sub(count) / 2;
         wings.ghosts(ui, Side::Right, from..from + count);
         let mut chosen = None;
@@ -367,7 +367,7 @@ impl Screens<'_> {
             };
             let active = league.id == self.app.config.league;
             let key = Key {
-                id: Id::new("settings-league").with(i),
+                id: Id::unique("settings-league").with(i),
                 icon: active.then_some(ph::CHECK),
                 text: &league.text,
                 tip: "",
@@ -400,7 +400,7 @@ impl Screens<'_> {
     ) {
         let rect = rows.labelled(ui, "League", "");
         let label = format!("{}  {}", self.app.config.league, ph::CARET_DOWN);
-        if text_button(ui, rect, Id::new("pick-league"), &label, false)
+        if text_button(ui, rect, Id::unique("pick-league"), &label, false)
             && !self.app.leagues.is_empty()
         {
             self.app.looks.floating.picking_league = true;
@@ -409,7 +409,7 @@ impl Screens<'_> {
         // Realm is read into the request URL at startup.
         let rect = rows.labelled(ui, "Realm", "  after a restart");
         let current = self.app.config.realm.clone().unwrap_or_else(|| "pc".into());
-        if let Some(realm) = kit::options(ui, rect, Id::new("realm"), REALMS, current.as_str()) {
+        if let Some(realm) = kit::options(ui, rect, Id::unique("realm"), REALMS, current.as_str()) {
             self.app.config.realm = (realm != "pc").then(|| realm.to_string());
             edits.changed = true;
             edits.restart = true;
@@ -421,7 +421,7 @@ impl Screens<'_> {
             _ => "securable",
         }
         .to_string();
-        let id = Id::new("trade-status");
+        let id = Id::unique("trade-status");
         if let Some(status) = kit::options(ui, rect, id, TRADE_STATUSES, current.as_str()) {
             self.app.config.trade_status = status.to_string();
             edits.changed = true;
@@ -441,7 +441,7 @@ impl Screens<'_> {
             let rect = rows.labelled(ui, "cf_clearance", "");
             let mut value = self.app.config.cf_clearance.clone().unwrap_or_default();
             let field = Field {
-                id: Id::new("cf-clearance"),
+                id: Id::unique("cf-clearance"),
                 hint: "cookie value",
                 align: Align::Min,
                 color: theme::text(),
@@ -470,13 +470,13 @@ impl Screens<'_> {
     ) {
         let rect = rows.labelled(ui, "POESESSID", "");
         let mut sid = self.app.config.poesessid.clone().unwrap_or_default();
-        let shown_id = Id::new("show-poesessid");
+        let shown_id = Id::unique("show-poesessid");
         let shown = ui.data(|d| d.get_temp::<bool>(shown_id).unwrap_or(false));
         let mut x = rect.max.x + 6.0;
         let mut button = |ui: &Ui, icon: &str, help: &str| {
             x -= BUTTON;
             let spot = Rect::from_x_y_ranges(x..=x + BUTTON, rect.y_range());
-            kit::icon_button(ui, spot, Id::new("session").with(help), icon, help, true)
+            kit::icon_button(ui, spot, Id::unique("session").with(help), icon, help, true)
         };
         let paste = button(ui, ph::CLIPBOARD_TEXT, "Paste");
         let cut = button(ui, ph::SCISSORS, "Cut: copy it and clear this field");
@@ -492,7 +492,7 @@ impl Screens<'_> {
         let status = Rect::from_x_y_ranges(x - 24.0..=x, rect.y_range());
         session_status(ui, status, &self.app.session_status, !sid.is_empty());
         let field = Field {
-            id: Id::new("poesessid"),
+            id: Id::unique("poesessid"),
             hint: "session cookie",
             align: Align::Min,
             color: theme::text(),
@@ -587,7 +587,7 @@ impl Screens<'_> {
             let cap = rect.with_min_x(rect.max.x - KEYCAP);
             let recording = self.app.recording_hotkey == Some(slot);
             let text = if recording { "Press keys…" } else { &current };
-            let id = Id::new("hotkey").with(label);
+            let id = Id::unique("hotkey").with(label);
             if text_button(ui, cap, id, text, recording) {
                 // Clicking the active row cancels, else (re)starts recording.
                 self.app.recording_hotkey = (!recording).then_some(slot);
@@ -622,7 +622,13 @@ impl Screens<'_> {
             .enumerate()
         {
             let palette = Theme::from_config(&preset.theme);
-            if preset_key(ui, piece, Id::new("preset").with(i), preset.name, &palette) {
+            if preset_key(
+                ui,
+                piece,
+                Id::unique("preset").with(i),
+                preset.name,
+                &palette,
+            ) {
                 self.app.config.theme = preset.theme;
                 edits.changed = true;
             }
@@ -634,7 +640,7 @@ impl Screens<'_> {
         let rect = rows.labelled(ui, "Opacity", "");
         let (track, value) = slider_parts(rect);
         let at = (percent - 30.0) / 70.0;
-        let id = Id::new("opacity");
+        let id = Id::unique("opacity");
         let slid = kit::slider(
             ui,
             track,
@@ -673,7 +679,7 @@ impl Screens<'_> {
                 if swatch_key(
                     ui,
                     piece,
-                    Id::new("colour").with(i),
+                    Id::unique("colour").with(i),
                     name,
                     current[i],
                     active,
@@ -683,7 +689,7 @@ impl Screens<'_> {
             }
         }
         if let Some((i, hsva)) = &mut editing {
-            let id = Id::new("colour-slider").with(*i);
+            let id = Id::unique("colour-slider").with(*i);
             let hue = *hsva;
             let mut moved = false;
             for (part, name) in ["Hue", "Saturation", "Brightness"].into_iter().enumerate() {
@@ -730,8 +736,12 @@ impl Screens<'_> {
             rows.prose(ui, "Pick a colour above to change it.", "");
         }
         match editing {
-            Some(state) => ui.data_mut(|d| d.insert_temp(editing_colour_id(), state)),
-            None => ui.data_mut(|d| d.remove::<(usize, Hsva)>(editing_colour_id())),
+            Some(state) => {
+                ui.data_mut(|d| d.insert_temp(editing_colour_id(), state));
+            }
+            None => {
+                ui.data_mut(|d| d.remove::<(usize, Hsva)>(editing_colour_id()));
+            }
         }
     }
 
@@ -752,7 +762,7 @@ impl Screens<'_> {
         let rect = rows.labelled(ui, "Popup position", "");
         let fixed = self.app.config.position_mode == "fixed";
         let current = if fixed { "fixed" } else { "center" };
-        let id = Id::new("position-mode");
+        let id = Id::unique("position-mode");
         if let Some(mode) = kit::options(ui, rect, id, POSITION_MODES, current) {
             self.app.config.position_mode = mode.to_string();
             edits.changed = true;
@@ -790,7 +800,7 @@ impl Screens<'_> {
             _ => "auto",
         }
         .to_string();
-        let id = Id::new("log-level");
+        let id = Id::unique("log-level");
         if let Some(level) = kit::options(ui, rect, id, LOG_LEVELS, current.as_str()) {
             self.app.config.log_level = level.to_string();
             edits.changed = true;
@@ -801,7 +811,7 @@ impl Screens<'_> {
 }
 
 fn editing_colour_id() -> Id {
-    Id::new("editing-colour")
+    Id::unique("editing-colour")
 }
 
 fn editing_colour(ui: &Ui) -> Option<(usize, Hsva)> {
@@ -844,7 +854,7 @@ fn session_status(ui: &Ui, rect: Rect, status: &SessionCheck, has_session: bool)
         ),
     };
     kit::draw_icon(ui.painter(), rect, icon, 17.0, color);
-    let response = ui.interact(rect, Id::new("session-status"), egui::Sense::hover());
+    let response = ui.interact(rect, Id::unique("session-status"), egui::Sense::hover());
     kit::tip(ui, &response, &help);
 }
 
@@ -923,7 +933,7 @@ fn slider_row(
     let slid = kit::slider(
         ui,
         track,
-        Id::new("slider").with(label),
+        Id::unique("slider").with(label),
         value,
         0.0..=most,
         paint,

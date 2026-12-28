@@ -172,7 +172,7 @@ impl Market<'_> {
             y += plan.row_h;
         }
         let pointer = ui.input(|i| i.pointer.hover_pos());
-        let free = !ui.memory(egui::Memory::any_popup_open);
+        let free = !egui::Popup::is_any_open(ui.ctx());
         let over = pointer.filter(|_| free).and_then(|p| {
             rows.iter()
                 .find(|(_, _, r)| r.contains(p))
@@ -367,7 +367,7 @@ fn actions(ui: &Ui, o: &Offer, rect: Rect, pressed: &mut Pressed) -> f32 {
 fn action_key(ui: &Ui, at: egui::Pos2, icon: &str, word: &str, ready: bool) -> bool {
     let ink = ink();
     let rect = Rect::from_center_size(at, vec2(26.0, 22.0));
-    let resp = ui.interact(rect, Id::new(("action", icon, word)), Sense::click());
+    let resp = ui.interact(rect, Id::unique(("action", icon, word)), Sense::click());
     let (fill, color) = match (ready, resp.hovered()) {
         (true, true) => (ink.accent, ink.dial),
         (true, false) => (mix(ink.face, ink.mark, 0.36), ink.mark),

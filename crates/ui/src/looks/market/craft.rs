@@ -8,6 +8,7 @@ use egui::{
 use egui_phosphor::fill as ph;
 use trade_api::Affix;
 
+use super::super::common::dropdown;
 use super::kit::{
     self, bar_at, caps, dim, elided, entry, fitted_lines, icon_button, mix, plain, put_galley,
     runs, strip, tip, tip_beside, well_at, write, Entry, Glow, IconButton, ASH, CREAM, SOOT, TAN,
@@ -144,7 +145,7 @@ impl Screens<'_> {
             .interact(r, id.with("tier"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         let list = id.with("tiers");
-        let open = ui.memory(|m| m.is_popup_open(list));
+        let open = egui::Popup::is_id_open(ui.ctx(), list);
         let hot = resp.hovered() || open;
         well_at(ui.painter(), r, hot);
         let tag = tier_tag(choice.affix, &choice.tiers[current]);
@@ -161,23 +162,17 @@ impl Screens<'_> {
             tip(&resp, "Choose another tier");
         }
         if resp.clicked() {
-            ui.memory_mut(|m| m.toggle_popup(list));
+            egui::Popup::toggle_id(ui.ctx(), list);
         }
         let mut picked = None;
-        egui::popup::popup_below_widget(
-            ui,
-            list,
-            &resp,
-            egui::PopupCloseBehavior::CloseOnClick,
-            |ui| {
-                ui.spacing_mut().item_spacing = Vec2::ZERO;
-                for (i, tier) in choice.tiers.iter().enumerate() {
-                    if tier_line(ui, tier, i == current) {
-                        picked = Some(i);
-                    }
+        dropdown::below(ui, list, &resp, |ui| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            for (i, tier) in choice.tiers.iter().enumerate() {
+                if tier_line(ui, tier, i == current) {
+                    picked = Some(i);
                 }
-            },
-        );
+            }
+        });
         picked
             .filter(|tier| *tier != current)
             .map(|tier| Act::Tier(at, tier))
@@ -213,7 +208,7 @@ impl Screens<'_> {
             let left = area.left() + i as f32 * (w + gap);
             let r = Rect::from_min_size(pos2(left, area.top()), vec2(w, ADD_H - 1.0));
             let resp = ui
-                .interact(r, Id::new(("add-mod", affix)), Sense::click())
+                .interact(r, Id::unique(("add-mod", affix)), Sense::click())
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             let slot = Slot::Free(affix);
             let hot = resp.hovered() || open == Some(slot);
@@ -265,13 +260,13 @@ impl Screens<'_> {
         let tall = HEAD_H + lines_of(&row) as f32 * ENTRY_H + list + 2.0 * PADDING;
         let top = anchor.bottom().min(LOWEST - tall);
         let (mut picked, mut act) = (None, None);
-        let area = egui::Area::new(Id::new("mod-picker"))
+        let area = egui::Area::new(Id::unique("mod-picker"))
             .order(egui::Order::Foreground)
             .fixed_pos(pos2(anchor.left(), top))
             .show(&ctx, |ui| {
                 let back = ui.painter().add(egui::Shape::Noop);
                 let inner = anchor.width() - 2.0 * PADDING;
-                let frame = egui::Frame::none().inner_margin(PADDING).show(ui, |ui| {
+                let frame = egui::Frame::NONE.inner_margin(PADDING).show(ui, |ui| {
                     ui.set_width(inner);
                     ui.spacing_mut().item_spacing = Vec2::ZERO;
                     let chosen = self.picker_head(ui, slot, &row, &mut act);
@@ -311,6 +306,7 @@ impl Screens<'_> {
                         r.shrink(0.5),
                         0.0,
                         egui::Stroke::new(1.0_f32, dim(IMAGINED, 0.55)),
+                        egui::StrokeKind::Middle,
                     ),
                 ];
                 ui.painter().set(back, egui::Shape::Vec(fill));
@@ -401,7 +397,7 @@ impl Screens<'_> {
 
     fn imagined_line(&self, ui: &mut Ui, at: usize) -> Option<Act> {
         let (current, choice) = self.app.imagined_tiers(at)?;
-        let id = Id::new(("shared-mod", at));
+        let id = Id::unique(("shared-mod", at));
         let line = TierLine {
             id,
             choice,
@@ -428,7 +424,13 @@ impl Screens<'_> {
         ui.painter().rect_filled(mark, 0.0, IMAGINED);
         let button = vec2(112.0, 27.0);
         let button = Rect::from_min_size(r.right_center() - vec2(button.x + 4.0, 13.5), button);
-        let back = kit::button_at(ui, button, Id::new("real-item"), "Real Item", Glow::Amber);
+        let back = kit::button_at(
+            ui,
+            button,
+            Id::unique("real-item"),
+            "Real Item",
+            Glow::Amber,
+        );
         tip(&back, "Take every imagined mod off again");
 
         let with = if prices.now.is_some() {
@@ -499,7 +501,7 @@ impl Screens<'_> {
             x += apart;
         }
         if prices.minutes.is_some() {
-            let resp = ui.interact(now, Id::new("now-price"), Sense::hover());
+            let resp = ui.interact(now, Id::unique("now-price"), Sense::hover());
             tip(&resp, "Press Search on the real item to refresh this price");
         }
         if prices.now.is_some() {
@@ -514,7 +516,7 @@ impl Screens<'_> {
 fn search_field(ui: &mut Ui, search: &mut String, focus: bool) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), SEARCH_H), Sense::hover());
     let field = Entry {
-        id: Id::new("mod-search"),
+        id: Id::unique("mod-search"),
         hint: "Search mods, for example: life",
         center: false,
         password: false,
@@ -582,7 +584,7 @@ fn choice_list(
     let mut picked = None;
     egui::ScrollArea::vertical()
         .id_salt("mod-list")
-        .drag_to_scroll(false)
+        .scroll_source(dropdown::NO_DRAG)
         .max_height(LIST_H)
         .min_scrolled_height(LIST_H)
         .auto_shrink([false, true])
@@ -600,7 +602,7 @@ fn choice_list(
                     continue;
                 };
                 let line = TierLine {
-                    id: Id::new(("mod-tier", index)),
+                    id: Id::unique(("mod-tier", index)),
                     choice,
                     current,
                     marked: n == *at,

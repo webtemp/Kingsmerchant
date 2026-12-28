@@ -134,7 +134,7 @@ type Key = (Option<u64>, u64);
 
 impl Screens<'_> {
     pub(super) fn origins(&self, ctx: &egui::Context) -> Arc<Origins> {
-        let id = egui::Id::new("mod-origins");
+        let id = egui::Id::unique("mod-origins");
         let key = (self.app.last_query_hash, self.app.craft.version());
         if let Some((have, origins)) = ctx.data(|d| d.get_temp::<(Key, Arc<Origins>)>(id)) {
             if have == key {

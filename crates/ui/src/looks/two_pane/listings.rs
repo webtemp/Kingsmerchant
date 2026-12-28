@@ -122,8 +122,7 @@ pub(super) fn listing_rows(listings: &[&ResultEntry]) -> Vec<RowData> {
                     .indexed
                     .as_deref()
                     .and_then(epoch_secs)
-                    .map(|at| fmt_age(now - at))
-                    .unwrap_or_default(),
+                    .map_or_default(|at| fmt_age(now - at)),
                 whisper: l.whisper.clone(),
                 character: l.account.last_character_name.clone(),
                 hideout_token: l.hideout_token.clone(),
@@ -221,7 +220,7 @@ fn paint_row(ui: &Ui, rect: Rect, index: usize, row: &RowData, look: &RowLook) {
     let end = centred_y(painter, after + 5.0, y + 1.0, unit);
     if cut {
         let cell = Rect::from_x_y_ranges(after + 5.0..=end, rect.y_range());
-        let id = Id::new(("currency", index));
+        let id = Id::unique(("currency", index));
         tip(ui.interact(cell, id, Sense::hover()), &row.currency);
     }
 
@@ -299,7 +298,7 @@ fn actions_width(row: &RowData) -> f32 {
 
 fn actions(ui: &Ui, rect: Rect, index: usize, row: &RowData, picked: &mut Picked) {
     let mut left = rect.right() - PAD + 6.0 - actions_width(row);
-    let base = Id::new("listing").with(index);
+    let base = Id::unique("listing").with(index);
     let mut next = |glyph: &str, help: &str, enabled: bool| {
         let slot = Rect::from_center_size(
             pos2(left + ACTION_W / 2.0, rect.center().y),

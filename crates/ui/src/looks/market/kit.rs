@@ -1,15 +1,14 @@
 #![allow(clippy::many_single_char_names)]
 
-use std::sync::Arc;
-
 use egui::epaint::{Mesh, TextShape, Vertex, WHITE_UV};
 use egui::{
     pos2, vec2, Align2, Color32, FontFamily, FontId, Galley, Id, Painter, Pos2, Rect, Response,
     Sense, Shape, Stroke, Ui, Vec2,
 };
 use egui_phosphor::fill as ph;
+use std::sync::Arc;
 
-use super::super::common::coins;
+use super::super::common::{coins, dropdown, field, icons};
 use super::art::{blit, flipped, mirrored, tile, Art, FULL};
 use super::theme::{accent_gold, header_bg, overlay_fill, overlay_stroke};
 use crate::pages::Pager;
@@ -221,6 +220,7 @@ fn window(p: &Painter, r: Rect, fill: Color32, stroke: Color32) -> Vec<Shape> {
             r.shrink(inset),
             0.0,
             Stroke::new(width, color),
+            egui::StrokeKind::Middle,
         ));
     }
     let s = 30.0;
@@ -483,7 +483,7 @@ pub(super) fn disc(ui: &mut Ui, center: Pos2, kind: Disc, help: &str) -> bool {
     let art = Art::get(ui.ctx());
     let r = Rect::from_center_size(center, Vec2::splat(30.0));
     let resp = ui
-        .interact(r, ui.id().with(("disc", kind as u8)), Sense::click())
+        .interact(r, ui.scope_id().with(("disc", kind as u8)), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     let p = ui.painter();
     let k = if resp.hovered() { 255 } else { 205 };
@@ -591,7 +591,12 @@ pub(super) fn nameplate(p: &Painter, r: Rect, metal: Metal) {
         mirrored(FULL),
         tint,
     );
-    p.rect_stroke(r.shrink(0.5), 0.0, Stroke::new(1.0_f32, dim(tint, trim)));
+    p.rect_stroke(
+        r.shrink(0.5),
+        0.0,
+        Stroke::new(1.0_f32, dim(tint, trim)),
+        egui::StrokeKind::Middle,
+    );
 }
 
 pub(super) fn bar(ui: &mut Ui, title: &str, note: &str) -> Response {
@@ -737,7 +742,12 @@ pub(super) fn well_at(p: &Painter, r: Rect, hot: bool) {
     } else {
         dim(edge, 0.86)
     };
-    p.rect_stroke(r.shrink(1.0), 0.0, Stroke::new(1.0_f32, line));
+    p.rect_stroke(
+        r.shrink(1.0),
+        0.0,
+        Stroke::new(1.0_f32, line),
+        egui::StrokeKind::Middle,
+    );
     grade(
         p,
         Rect::from_min_max(r.min + vec2(2.0, 2.0), pos2(r.right() - 2.0, r.top() + 5.0)),
@@ -766,24 +776,21 @@ pub(super) fn entry(ui: &mut Ui, r: Rect, text: &mut String, e: &Entry) -> Respo
     well_at(ui.painter(), r, hot);
     let font = plain(14.5);
     let color = if e.live { VALUE } else { SOOT };
-    let hint = egui::RichText::new(e.hint).font(caps(13.0)).color(SOOT);
-    let row = ui.fonts(|f| f.row_height(&font));
-    let pad = ((r.height() - row) * 0.5).max(0.0);
+    let hint = field::hint(e.hint, caps(13.0), SOOT);
     let inner = r.shrink2(vec2(2.0, 0.0));
     let edit = egui::TextEdit::singleline(text)
         .id(e.id)
-        .frame(false)
+        .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(5, 0)))
         .font(font)
         .text_color(color)
         .hint_text(hint)
         .password(e.password)
-        .margin(egui::Margin::symmetric(5.0, pad))
         .min_size(inner.size())
         .desired_width(inner.width() - 10.0)
-        .horizontal_align(if e.center {
-            egui::Align::Center
+        .align(if e.center {
+            Align2::CENTER_CENTER
         } else {
-            egui::Align::Min
+            Align2::LEFT_CENTER
         });
     place(ui, inner, e.id, |ui| ui.add(edit))
 }
@@ -804,7 +811,12 @@ pub(super) fn tick(ui: &mut Ui, r: Rect, id: Id, on: &mut bool) -> Response {
         mix(edge, CREAM, 0.1)
     };
     p.rect_filled(r, 0.0, Color32::BLACK);
-    p.rect_stroke(r.shrink(0.5), 0.0, Stroke::new(1.0_f32, line));
+    p.rect_stroke(
+        r.shrink(0.5),
+        0.0,
+        Stroke::new(1.0_f32, line),
+        egui::StrokeKind::Middle,
+    );
     p.rect_filled(r.shrink(2.0), 0.0, dim(edge, 0.24));
     if *on {
         let at = |x: f32, y: f32| r.min + vec2(x * r.width(), y * r.height());
@@ -877,6 +889,7 @@ pub(super) fn slider(
         track.shrink(0.5),
         5.5,
         Stroke::new(1.0_f32, mix(edge, CREAM, 0.12)),
+        egui::StrokeKind::Middle,
     );
     let c = pos2(x, track.center().y);
     let (w, h) = if resp.hovered() || resp.dragged() {
@@ -938,7 +951,7 @@ pub(super) fn dropdown<T: PartialEq + Clone>(
         .interact(r, id, Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     let popup = id.with("list");
-    let open = ui.memory(|m| m.is_popup_open(popup));
+    let open = egui::Popup::is_id_open(ui.ctx(), popup);
     let p = ui.painter();
     well_at(p, r, resp.hovered() || open);
     let arrow = mix(
@@ -955,46 +968,40 @@ pub(super) fn dropdown<T: PartialEq + Clone>(
         g,
     );
     if resp.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(popup));
+        egui::Popup::toggle_id(ui.ctx(), popup);
     }
     let mut picked = None;
-    egui::popup::popup_below_widget(
-        ui,
-        popup,
-        &resp,
-        egui::PopupCloseBehavior::CloseOnClick,
-        |ui| {
-            ui.spacing_mut().item_spacing = Vec2::ZERO;
-            let widest = choices
-                .iter()
-                .map(|c| galley(ui.painter(), c.label, plain(14.5), CREAM).size().x + 16.0)
-                .fold(ui.available_width(), f32::max)
-                .min(surface(ui.ctx()).right() - 12.0 - r.left());
-            for c in choices {
-                let (row, hit) = ui.allocate_exact_size(vec2(widest, 25.0), Sense::click());
-                let p = ui.painter();
-                if hit.hovered() {
-                    p.rect_filled(row, 0.0, dim(brass(), 0.62));
-                }
-                let color = if hit.hovered() || c.value == *current {
-                    CREAM
-                } else {
-                    ASH
-                };
-                let g = elided(p, c.label, plain(14.5), color, row.width() - 14.0);
-                put_galley(
-                    p,
-                    pos2(row.left() + 8.0, row.center().y),
-                    Align2::LEFT_CENTER,
-                    g,
-                );
-                tip_beside(&hit, c.help);
-                if hit.clicked() {
-                    picked = Some(c.value.clone());
-                }
+    dropdown::below(ui, popup, &resp, |ui| {
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        let widest = choices
+            .iter()
+            .map(|c| galley(ui.painter(), c.label, plain(14.5), CREAM).size().x + 16.0)
+            .fold(ui.available_width(), f32::max)
+            .min(surface(ui.ctx()).right() - 12.0 - r.left());
+        for c in choices {
+            let (row, hit) = ui.allocate_exact_size(vec2(widest, 25.0), Sense::click());
+            let p = ui.painter();
+            if hit.hovered() {
+                p.rect_filled(row, 0.0, dim(brass(), 0.62));
             }
-        },
-    );
+            let color = if hit.hovered() || c.value == *current {
+                CREAM
+            } else {
+                ASH
+            };
+            let g = elided(p, c.label, plain(14.5), color, row.width() - 14.0);
+            put_galley(
+                p,
+                pos2(row.left() + 8.0, row.center().y),
+                Align2::LEFT_CENTER,
+                g,
+            );
+            tip_beside(&hit, c.help);
+            if hit.clicked() {
+                picked = Some(c.value.clone());
+            }
+        }
+    });
     picked.filter(|v| v != current)
 }
 
@@ -1036,7 +1043,7 @@ pub(super) fn tabs<T: PartialEq + Copy>(
         let resp = ui
             .interact(
                 r.shrink2(vec2(lap * 0.5, 0.0)),
-                ui.id().with(("tab", label)),
+                ui.scope_id().with(("tab", label)),
                 Sense::click(),
             )
             .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -1389,7 +1396,7 @@ fn tip_at(resp: &Response, text: &str, beside: bool) {
         return;
     }
     let ctx = &resp.ctx;
-    let key = Id::new("tip");
+    let key = Id::unique("tip");
     let open = ctx.data(|d| d.get_temp::<Id>(key)) == Some(resp.id);
     let behind_menu = resp.layer_id.order < egui::Order::Foreground && open_menus_bottom(ctx) > 0.0;
     if behind_menu || !resp.contains_pointer() || ctx.input(|i| i.pointer.any_down()) {
@@ -1399,7 +1406,7 @@ fn tip_at(resp: &Response, text: &str, beside: bool) {
         return;
     }
     if !open {
-        let delay = ctx.style().interaction.tooltip_delay;
+        let delay = ctx.global_style().interaction.tooltip_delay;
         let still = ctx.input(|i| i.pointer.time_since_last_movement());
         if still < delay {
             ctx.request_repaint_after_secs(delay - still);
@@ -1438,8 +1445,18 @@ fn tip_at(resp: &Response, text: &str, beside: bool) {
     };
     let r = Rect::from_min_size(at, size);
     p.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(3, 3, 4, 246));
-    p.rect_stroke(r.shrink(0.5), 0.0, Stroke::new(1.0_f32, brass()));
-    p.rect_stroke(r.shrink(2.5), 0.0, Stroke::new(1.0_f32, dim(brass(), 0.35)));
+    p.rect_stroke(
+        r.shrink(0.5),
+        0.0,
+        Stroke::new(1.0_f32, brass()),
+        egui::StrokeKind::Middle,
+    );
+    p.rect_stroke(
+        r.shrink(2.5),
+        0.0,
+        Stroke::new(1.0_f32, dim(brass(), 0.35)),
+        egui::StrokeKind::Middle,
+    );
     p.galley(r.min + vec2(10.0, 6.0), g, VALUE);
 }
 
@@ -1454,30 +1471,28 @@ pub(crate) fn surface_frame(
 ) {
     let ctx = ui.ctx().clone();
     let back = ui.painter().add(Shape::Noop);
-    egui::Frame::none()
-        .inner_margin(egui::Margin::same(EDGE))
-        .show(ui, |ui| {
-            ui.set_width(width - 2.0 * EDGE);
-            render(ui);
-            let menus = open_menus_bottom(&ctx) + 4.0;
-            ui.expand_to_include_y(menus.max(ui.min_rect().bottom()));
-        });
+    egui::Frame::NONE.inner_margin(EDGE).show(ui, |ui| {
+        ui.set_width(width - 2.0 * EDGE);
+        render(ui);
+        let menus = open_menus_bottom(&ctx) + 4.0;
+        ui.expand_to_include_y(menus.max(ui.min_rect().bottom()));
+    });
     let rect = ui.min_rect();
-    ctx.data_mut(|d| d.insert_temp(Id::new(SURFACE), rect));
+    ctx.data_mut(|d| d.insert_temp(Id::unique(SURFACE), rect));
     let frame = window(ui.painter(), rect, fill, stroke);
     ui.painter().set(back, Shape::Vec(frame));
 }
 
 pub(crate) fn configure_style(ctx: &egui::Context) {
     ctx.set_fonts(fonts());
-    let mut look = (*ctx.style()).clone();
+    let mut look = (*ctx.global_style()).clone();
     style(&mut look);
-    ctx.set_style(look);
+    ctx.set_global_style(look);
 }
 
 pub(super) fn surface(ctx: &egui::Context) -> Rect {
-    ctx.data(|d| d.get_temp(Id::new(SURFACE)))
-        .unwrap_or_else(|| ctx.screen_rect())
+    ctx.data(|d| d.get_temp(Id::unique(SURFACE)))
+        .unwrap_or_else(|| ctx.content_rect())
 }
 
 fn open_menus_bottom(ctx: &egui::Context) -> f32 {
@@ -1494,7 +1509,7 @@ fn open_menus_bottom(ctx: &egui::Context) -> f32 {
 pub(super) fn fonts() -> egui::FontDefinitions {
     use egui::FontData;
     let mut fonts = egui::FontDefinitions::default();
-    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Fill);
+    icons::add_font(&mut fonts, egui_phosphor::Variant::Fill, 0.107);
     let fallback = fonts.families[&FontFamily::Proportional].clone();
     let faces: [(&str, &'static [u8], FontFamily); 3] = [
         (
@@ -1516,7 +1531,7 @@ pub(super) fn fonts() -> egui::FontDefinitions {
     for (name, bytes, family) in faces {
         fonts
             .font_data
-            .insert(name.to_owned(), FontData::from_static(bytes));
+            .insert(name.to_owned(), FontData::from_static(bytes).into());
         let mut chain = vec![name.to_owned()];
         chain.extend(fallback.iter().cloned());
         fonts.families.insert(family, chain);
@@ -1536,15 +1551,15 @@ fn style(style: &mut egui::Style) {
     .into();
     style.spacing.item_spacing = vec2(6.0, 0.0);
     style.spacing.button_padding = vec2(8.0, 4.0);
-    style.spacing.menu_margin = egui::Margin::same(2.0);
+    style.spacing.menu_margin = egui::Margin::same(2);
     style.interaction.selectable_labels = false;
     style.interaction.tooltip_delay = 0.35;
     let v = &mut style.visuals;
     *v = egui::Visuals::dark();
     let line = Stroke::new(1.0_f32, Color32::from_rgb(0x6a, 0x60, 0x4c));
     v.override_text_color = None;
-    v.window_rounding = 0.0.into();
-    v.menu_rounding = 0.0.into();
+    v.window_corner_radius = 0.0.into();
+    v.menu_corner_radius = 0.0.into();
     v.window_fill = Color32::from_rgb(4, 4, 5);
     v.window_stroke = line;
     v.popup_shadow = egui::Shadow::NONE;
@@ -1576,7 +1591,7 @@ fn style(style: &mut egui::Style) {
             Color32::from_rgb(0x2c, 0x26, 0x1c),
         ),
     ] {
-        w.rounding = 0.0.into();
+        w.corner_radius = 0.0.into();
         w.expansion = 0.0;
         w.fg_stroke = Stroke::new(1.0_f32, fg);
         w.bg_fill = bg;

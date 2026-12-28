@@ -12,11 +12,13 @@ mod toast;
 use std::time::Instant;
 
 use egui::{
-    pos2, vec2, Align, Color32, Context, CursorIcon, Id, Rect, Rounding, Sense, Shape, Stroke, Ui,
+    pos2, vec2, Align, Color32, Context, CornerRadius, CursorIcon, Id, Rect, Sense, Shape, Stroke,
+    Ui,
 };
 use egui_phosphor::regular as ph;
 use trade_api::MiscState;
 
+use crate::looks::common::dropdown;
 use crate::looks::{surface_area, Design, SurfaceFrame, LOOK_TIP};
 use crate::model::{ExchangePhase, Phase, PriceMode, ScoutPhase, SessionCheck, View};
 use crate::{CopyStatus, QuickModeApp, Surface, FILTER_DEBOUNCE};
@@ -115,7 +117,7 @@ impl Screens<'_> {
         if self.app.item.is_some() {
             self.tabs(ui);
         }
-        if ui.memory(egui::Memory::any_popup_open) {
+        if egui::Popup::is_any_open(ui.ctx()) {
             let needed = paper::BAR_H + menu_height(self.app.leagues.len());
             let drawn = ui.cursor().min.y - top.y;
             ui.add_space((needed - drawn).max(0.0));
@@ -181,7 +183,7 @@ impl Screens<'_> {
         let close = paper::icon(
             ui,
             pos2(r.right() - 20.0, mid),
-            Id::new("close"),
+            Id::unique("close"),
             ph::X,
             15.0,
             on,
@@ -194,7 +196,7 @@ impl Screens<'_> {
         let gear = paper::icon(
             ui,
             pos2(r.right() - 47.0, mid),
-            Id::new("gear"),
+            Id::unique("gear"),
             ph::GEAR_SIX,
             17.0,
             on,
@@ -207,7 +209,7 @@ impl Screens<'_> {
         let palette = paper::icon(
             ui,
             pos2(r.right() - 74.0, mid),
-            Id::new("look"),
+            Id::unique("look"),
             ph::PALETTE,
             17.0,
             on,
@@ -243,7 +245,7 @@ impl Screens<'_> {
             pos2(at.x + 8.0, at.y + 8.0),
         );
         let response = ui
-            .interact(hit, Id::new("league"), Sense::click())
+            .interact(hit, Id::unique("league"), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand);
         let hot = response.hovered();
         if hot {
@@ -276,13 +278,13 @@ impl Screens<'_> {
     fn notices(&mut self, ui: &mut Ui) {
         if self.app.config_file.invalid().is_some() {
             let text = "config.json is invalid, so changes aren't being saved. Open Settings.";
-            if notice(ui, "Invalid", text, Id::new("invalid-note")) {
+            if notice(ui, "Invalid", text, Id::unique("invalid-note")) {
                 self.app.settings_requested = true;
             }
         }
         if self.app.item.is_some() {
             if let Some(hint) = &self.app.hint {
-                notice(ui, "No copy", hint, Id::new("hint-note"));
+                notice(ui, "No copy", hint, Id::unique("hint-note"));
             }
         }
     }
@@ -303,7 +305,7 @@ impl Screens<'_> {
             Align::Min,
             "Read clipboard",
             false,
-            Id::new("read-clipboard"),
+            Id::unique("read-clipboard"),
         );
         if first.clicked() {
             self.app.read_clipboard(ctx);
@@ -316,17 +318,34 @@ impl Screens<'_> {
                 Align::Min,
                 "Price this text",
                 false,
-                Id::new("price"),
+                Id::unique("price"),
             );
             if price.clicked() {
                 self.app.view = View::Item;
                 self.app.start_price_check(ctx);
             }
             let at = pos2(price.rect.right() + 18.0, y);
-            if paper::link(ui, at, Align::Min, "Cancel", false, Id::new("cancel-text")).clicked() {
+            if paper::link(
+                ui,
+                at,
+                Align::Min,
+                "Cancel",
+                false,
+                Id::unique("cancel-text"),
+            )
+            .clicked()
+            {
                 self.app.view = View::Item;
             }
-        } else if paper::link(ui, at, Align::Min, "Edit as text", false, Id::new("edit")).clicked()
+        } else if paper::link(
+            ui,
+            at,
+            Align::Min,
+            "Edit as text",
+            false,
+            Id::unique("edit"),
+        )
+        .clicked()
         {
             self.app.view = View::Text;
         }
@@ -378,7 +397,7 @@ impl Screens<'_> {
                 Align::Max,
                 "Craft of Exile",
                 true,
-                Id::new("craft"),
+                Id::unique("craft"),
             );
             paper::tip(
                 ui,
@@ -396,7 +415,7 @@ impl Screens<'_> {
             Align::Max,
             "Trade site",
             true,
-            Id::new("trade"),
+            Id::unique("trade"),
         );
         let hint = match self.app.mode {
             PriceMode::Item => "Open the trade site with this exact search",
@@ -444,7 +463,7 @@ impl Screens<'_> {
             Sheet::Mods | Sheet::More => {
                 let width = paper::button_width(ui, "Apply now");
                 let button = Rect::from_min_size(pos2(r.left(), r.top() + 9.0), vec2(width, 28.0));
-                let id = Id::new("apply");
+                let id = Id::unique("apply");
                 if paper::button(ui, button, id, "Apply now", self.app.filter_dirty).clicked() {
                     self.app.rerun_query(ctx);
                 }
@@ -504,7 +523,7 @@ impl Screens<'_> {
         let response = ui
             .interact(
                 Rect::from_min_max(pos2(r.left(), r.top() + 6.0), r.max),
-                Id::new("sign"),
+                Id::unique("sign"),
                 Sense::click(),
             )
             .on_hover_cursor(CursorIcon::PointingHand);
@@ -577,13 +596,13 @@ impl Screens<'_> {
             let depth = if front { TABS_H } else { TABS_H - 4.0 };
             let tab = Rect::from_min_size(pos2(x, r.top()), vec2(width + pad, depth));
             let response = ui
-                .interact(tab, Id::new(("tab", *sheet as usize)), Sense::click())
+                .interact(tab, Id::unique(("tab", *sheet as usize)), Sense::click())
                 .on_hover_cursor(CursorIcon::PointingHand);
-            let rounding = Rounding {
-                nw: 0.0,
-                ne: 0.0,
-                sw: 4.0,
-                se: 4.0,
+            let rounding = CornerRadius {
+                nw: 0,
+                ne: 0,
+                sw: 4,
+                se: 4,
             };
             let painter = ui.painter();
             painter.rect_filled(tab, rounding, t.sheets[*sheet as usize]);
@@ -669,12 +688,11 @@ fn menu(
 ) -> Option<String> {
     let id = anchor.id.with("menu");
     if anchor.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(id));
+        egui::Popup::toggle_id(ui.ctx(), id);
     }
-    let close = egui::PopupCloseBehavior::CloseOnClick;
     let t = active();
     let mut chosen = None;
-    egui::popup_below_widget(ui, id, anchor, close, |ui| {
+    dropdown::below(ui, id, anchor, |ui| {
         for (value, label) in options {
             let width = paper::wide(ui, label, paper::form(13.0)) + 30.0;
             let size = vec2(width.max(ui.available_width()), MENU_ROW_H);

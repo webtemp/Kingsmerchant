@@ -203,7 +203,11 @@ impl Screens<'_> {
         }
         let g = runs(ui.painter(), &parts, rect.width() - 16.0);
         let kind = put(ui.painter(), pos2(mid, rect.top() + 38.0), Align::Center, g);
-        let resp = ui.interact(name.union(kind), ui.id().with("nameplate"), Sense::hover());
+        let resp = ui.interact(
+            name.union(kind),
+            ui.scope_id().with("nameplate"),
+            Sense::hover(),
+        );
         if resp.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::Help);
         }
@@ -646,7 +650,7 @@ impl Scale {
             let spot = Rect::from_center_size(pos2(place(*amount), y), Vec2::splat(18.0));
             let resp = ui.interact(
                 spot,
-                ui.id().with(("mark", amount.to_bits())),
+                ui.scope_id().with(("mark", amount.to_bits())),
                 Sense::hover(),
             );
             let noun = if *count == 1 { "listing" } else { "listings" };
@@ -669,10 +673,7 @@ fn estimate_line(ui: &Ui, at: Pos2, estimate: Option<&PriceEstimate>) {
         fmt_amount(est.max),
         est.currency
     );
-    let sure = est
-        .confidence
-        .map(|c| format!(", {c:.0}% sure"))
-        .unwrap_or_default();
+    let sure = est.confidence.map_or_default(|c| format!(", {c:.0}% sure"));
     let blue = mix(ESTIMATE_BLUE, ink(), 0.15);
     let parts = [
         ("poeprices guesses ", font(), muted()),
@@ -681,7 +682,7 @@ fn estimate_line(ui: &Ui, at: Pos2, estimate: Option<&PriceEstimate>) {
     ];
     let g = runs(ui.painter(), &parts, 440.0);
     let spot = put(ui.painter(), at, Align::Center, g);
-    let resp = ui.interact(spot, ui.id().with("estimate"), Sense::hover());
+    let resp = ui.interact(spot, ui.scope_id().with("estimate"), Sense::hover());
     tip(
         ui,
         &resp,

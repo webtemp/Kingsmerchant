@@ -8,29 +8,30 @@ use super::paint::{
     band, body, caps, diamond, fade_line, galley, glow, paragraph, plate, put, socket, text, Socket,
 };
 use super::theme::{accent_gold, bronze, faint, ground, header_bg, ink, mix, muted};
+use crate::looks::common::{dropdown, field};
 use crate::pages::Pager;
 
 pub(super) const ROW: f32 = 24.0;
 const TIP_DELAY: f64 = 0.3;
 
 pub(super) fn surface_rect(ctx: &egui::Context) -> Rect {
-    ctx.data(|d| d.get_temp::<Rect>(Id::new("surface-rect")))
-        .unwrap_or_else(|| ctx.screen_rect())
+    ctx.data(|d| d.get_temp::<Rect>(Id::unique("surface-rect")))
+        .unwrap_or_else(|| ctx.content_rect())
 }
 
 pub(crate) fn set_surface_rect(ctx: &egui::Context, rect: Rect) {
-    ctx.data_mut(|d| d.insert_temp(Id::new("surface-rect"), rect));
+    ctx.data_mut(|d| d.insert_temp(Id::unique("surface-rect"), rect));
 }
 
 pub(super) fn lingering(ui: &Ui, resp: &Response) -> bool {
-    let quiet = ui.input(|i| i.pointer.any_down()) || ui.memory(egui::Memory::any_popup_open);
+    let quiet = ui.input(|i| i.pointer.any_down()) || egui::Popup::is_any_open(ui.ctx());
     if quiet || !ui.is_enabled() || !resp.contains_pointer() {
         return false;
     }
     let ctx = ui.ctx();
     let now = ui.input(|i| i.time);
     let since = ctx.data_mut(|d| {
-        let slot = d.get_temp_mut_or_insert_with(Id::new("tip-since"), || (resp.id, now));
+        let slot = d.get_temp_mut_or_insert_with(Id::unique("tip-since"), || (resp.id, now));
         if slot.0 != resp.id {
             *slot = (resp.id, now);
         }
@@ -49,7 +50,7 @@ pub(super) fn tip(ui: &Ui, resp: &Response, words: &str) {
     }
     let ctx = ui.ctx();
     let bounds = surface_rect(ctx).shrink(8.0);
-    let painter = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("tip")));
+    let painter = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::unique("tip")));
     let galley = paragraph(&painter, words, body(14.0), ink(), 300.0, Align::Min);
     let size = galley.size() + vec2(22.0, 14.0);
     let x = (resp.rect.center().x - size.x / 2.0)
@@ -115,7 +116,7 @@ pub(super) fn pager(ui: &Ui, rect: Rect, pager: &Pager, asked: &mut Option<usize
         } else {
             Sense::hover()
         };
-        let resp = ui.interact(cell, ui.id().with(icon), sense);
+        let resp = ui.interact(cell, ui.scope_id().with(icon), sense);
         let color = if to.is_some() {
             pressable(ui, &resp)
         } else {
@@ -199,7 +200,7 @@ pub(super) fn segments<T: PartialEq + Clone>(
     for ((option, word), g) in options.iter().zip(words) {
         let cell = Rect::from_min_size(pos2(x, rect.top()), vec2(g.size().x + 2.0 * PAD, ROW));
         x = cell.right();
-        let resp = ui.interact(cell, ui.id().with((salt, word)), Sense::click());
+        let resp = ui.interact(cell, ui.scope_id().with((salt, word)), Sense::click());
         if resp.clicked() && *value != *option {
             *value = option.clone();
             changed = true;
@@ -289,21 +290,19 @@ impl Field<'_> {
             rect.size(),
             TextEdit::singleline(buf)
                 .id(id)
-                .frame(false)
+                .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(6, 1)))
                 .password(self.password)
                 .font(body(15.0))
                 .text_color(ink())
-                .hint_text(egui::RichText::new(self.hint).color(faint()))
-                .margin(vec2(6.0, 1.0))
-                .horizontal_align(self.align)
-                .vertical_align(Align::Center)
+                .hint_text(field::hint(self.hint, body(15.0), faint()))
+                .align(egui::Align2([self.align, egui::Align::Center]))
                 .desired_width(rect.width()),
         )
     }
 
     pub(super) fn sized(&self, ui: &mut Ui, width: f32, salt: &str, buf: &mut String) -> Response {
         let (rect, _) = ui.allocate_exact_size(vec2(width, ROW - 2.0), Sense::hover());
-        let id = ui.id().with(salt);
+        let id = ui.scope_id().with(salt);
         self.show(ui, rect, id, buf)
     }
 }
@@ -315,7 +314,7 @@ pub(super) fn dropdown(
     value: &mut String,
     max_width: f32,
 ) -> (bool, Response) {
-    let id = Id::new(("dropdown", salt));
+    let id = Id::unique(("dropdown", salt));
     let label = entries
         .iter()
         .find(|(key, _)| key == value || value.is_empty())
@@ -324,7 +323,7 @@ pub(super) fn dropdown(
     let g = galley(ui.painter(), &label, caps(15.0), ink(), max_width - 20.0);
     let size = vec2(g.size().x + 20.0, ROW);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let open = ui.memory(|m| m.is_popup_open(id));
+    let open = egui::Popup::is_id_open(ui.ctx(), id);
     let color = if open {
         accent_gold()
     } else {
@@ -337,14 +336,15 @@ pub(super) fn dropdown(
     let at = pos2(rect.right() - 1.0, base);
     text(ui.painter(), at, Align::Max, icon, body(12.0), color);
     if resp.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(id));
+        egui::Popup::toggle_id(ui.ctx(), id);
     }
+    dropdown::keep_open(ui.ctx(), id);
     if !open {
         return (false, resp);
     }
     let picked = dropdown_list(ui, id, rect, entries, value);
     if resp.clicked_elsewhere() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        ui.memory_mut(egui::Memory::close_popup);
+        egui::Popup::close_all(ui.ctx());
     }
     let changed = picked.as_ref().is_some_and(|p| p != value);
     if let Some(picked) = picked {
@@ -397,7 +397,7 @@ fn dropdown_list(
             let mut list = ui.new_child(UiBuilder::new().max_rect(inner));
             list.spacing_mut().item_spacing = Vec2::ZERO;
             egui::ScrollArea::vertical()
-                .drag_to_scroll(false)
+                .scroll_source(dropdown::NO_DRAG)
                 .max_height(inner.height())
                 .auto_shrink([false, true])
                 .show(&mut list, |ui| {

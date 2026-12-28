@@ -6,10 +6,7 @@ use std::thread;
 use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
-use evdev::{
-    uinput::{VirtualDevice, VirtualDeviceBuilder},
-    AttributeSet, EventType, InputEvent, Key,
-};
+use evdev::{uinput::VirtualDevice, AttributeSet, KeyCode, KeyEvent};
 
 use crate::clipboard::{read_clipboard_text, write_clipboard_text};
 use crate::turns::{chat_turn, ChatTurn};
@@ -113,18 +110,18 @@ fn paste_chat(turn: &ChatTurn, desk: &impl Desk, command: &str) -> Result<()> {
 fn paste_and_send(device: &mut VirtualDevice, command: &str) -> Result<()> {
     // Fire the sequence with no gaps so POE2 drains it in one input tick and
     // closes chat before drawing a frame with it open; no pacing sleeps.
-    tap(device, Key::KEY_ENTER)?;
+    tap(device, KeyCode::KEY_ENTER)?;
     if !auto_clears(command) {
-        ctrl_tap(device, Key::KEY_A)?;
+        ctrl_tap(device, KeyCode::KEY_A)?;
     }
-    ctrl_tap(device, Key::KEY_V)?;
-    tap(device, Key::KEY_ENTER)
+    ctrl_tap(device, KeyCode::KEY_V)?;
+    tap(device, KeyCode::KEY_ENTER)
 }
 
 /// Synthesize Ctrl+C into the focused window so POE2 copies the item under the
 /// cursor; needed when the price-check hotkey is rebound off Ctrl+C.
 pub fn copy_item_under_cursor() -> Result<()> {
-    ctrl_tap(&mut *lock_device()?, Key::KEY_C)
+    ctrl_tap(&mut *lock_device()?, KeyCode::KEY_C)
 }
 
 fn lock_device() -> Result<MutexGuard<'static, VirtualDevice>> {
@@ -143,17 +140,17 @@ fn device() -> Result<&'static Mutex<VirtualDevice>> {
     if let Some(d) = DEVICE.get() {
         return Ok(d);
     }
-    let mut keys = AttributeSet::<Key>::new();
+    let mut keys = AttributeSet::<KeyCode>::new();
     for k in [
-        Key::KEY_ENTER,
-        Key::KEY_LEFTCTRL,
-        Key::KEY_A,
-        Key::KEY_V,
-        Key::KEY_C,
+        KeyCode::KEY_ENTER,
+        KeyCode::KEY_LEFTCTRL,
+        KeyCode::KEY_A,
+        KeyCode::KEY_V,
+        KeyCode::KEY_C,
     ] {
         keys.insert(k);
     }
-    let device = VirtualDeviceBuilder::new()
+    let device = VirtualDevice::builder()
         .context("open /dev/uinput (in the `input` group?)")?
         .name("kingsmerchant-virtual-kbd")
         .with_keys(&keys)
@@ -165,22 +162,22 @@ fn device() -> Result<&'static Mutex<VirtualDevice>> {
     Ok(DEVICE.get_or_init(|| Mutex::new(device)))
 }
 
-fn emit(device: &mut VirtualDevice, key: Key, value: i32) -> Result<()> {
+fn emit(device: &mut VirtualDevice, key: KeyCode, value: i32) -> Result<()> {
     device
-        .emit(&[InputEvent::new(EventType::KEY, key.code(), value)])
+        .emit(&[*KeyEvent::new(key, value)])
         .context("emit key event")
 }
 
-fn tap(device: &mut VirtualDevice, key: Key) -> Result<()> {
+fn tap(device: &mut VirtualDevice, key: KeyCode) -> Result<()> {
     emit(device, key, 1)?;
     emit(device, key, 0)
 }
 
-fn ctrl_tap(device: &mut VirtualDevice, key: Key) -> Result<()> {
-    emit(device, Key::KEY_LEFTCTRL, 1)?;
+fn ctrl_tap(device: &mut VirtualDevice, key: KeyCode) -> Result<()> {
+    emit(device, KeyCode::KEY_LEFTCTRL, 1)?;
     let tapped = emit(device, key, 1).and_then(|()| emit(device, key, 0));
     // Always release Ctrl even if the tap failed, so it's never left stuck down.
-    let released = emit(device, Key::KEY_LEFTCTRL, 0);
+    let released = emit(device, KeyCode::KEY_LEFTCTRL, 0);
     tapped.and(released)
 }
 

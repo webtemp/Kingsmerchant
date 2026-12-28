@@ -709,7 +709,7 @@ impl QuickModeApp {
                 id: mapped.id,
                 label: mapped.template,
                 enabled: true,
-                min: level.map(fmt_amount).unwrap_or_default(),
+                min: level.map_or_default(fmt_amount),
                 max: String::new(),
                 is_implicit: false,
                 origin: ModOrigin::plain(format!("Grants {}", prop.value)),

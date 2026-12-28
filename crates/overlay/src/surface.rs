@@ -1,6 +1,6 @@
 //! The EGL/egui/glutin rendering layer: one [`WinSurface`] per overlay surface.
 
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroUsize};
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -260,6 +260,8 @@ impl WinSurface {
         label: &'static str,
         width: u32,
     ) -> Self {
+        // `draw` can only lay a frame out once.
+        egui_ctx.options_mut(|o| o.max_passes = NonZeroUsize::MIN);
         let surface = compositor.create_surface(qh);
         let layer =
             layer_shell.create_layer_surface(qh, surface, Layer::Overlay, Some(namespace), None);
@@ -481,7 +483,9 @@ impl WinSurface {
         let mut painter = egui_glow::Painter::new(Arc::new(glow), "", None, false)
             .map_err(|e| anyhow!("egui_glow painter: {e}"))?;
         if self.gl_lost {
-            let atlas = self.egui_ctx.fonts(egui::epaint::Fonts::image);
+            let atlas = self
+                .egui_ctx
+                .fonts(|fonts| egui::ImageData::from(fonts.image()));
             painter.set_texture(
                 egui::TextureId::default(),
                 &egui::epaint::ImageDelta::full(atlas, egui::TextureOptions::LINEAR),
@@ -521,6 +525,11 @@ impl WinSurface {
             self.dragging = false;
         }
 
+        if self.egui_ctx.input(|i| i.modifiers) != shared.kbd_modifiers {
+            let changed = egui::Event::ModifiersChanged(shared.kbd_modifiers);
+            self.events.insert(0, changed);
+        }
+
         // Lay content out in a tall space to measure natural height, then shrink.
         let width = want_width as f32;
         let raw_input = egui::RawInput {
@@ -530,7 +539,6 @@ impl WinSurface {
             )),
             events: std::mem::take(&mut self.events),
             focused: self.kbd_focus,
-            modifiers: shared.kbd_modifiers,
             // Real wall-clock time, else double/triple-click never registers.
             time: Some(elapsed_seconds()),
             ..Default::default()
@@ -544,16 +552,16 @@ impl WinSurface {
         }
         let mut measured = 0.0_f32;
         let mut grabbed = false;
-        // `ctx.run` wants `FnMut` but `render` is `FnOnce`; `take` hands it out once.
+        // `ctx.run_pass` wants `FnMut` but `render` is `FnOnce`; `take` hands it out once.
         let mut render = Some(render);
         self.wake.clear_due(shared.wake_cutoff);
-        let full = ctx.run(raw_input, |c| {
+        let mut full = ctx.run_pass(raw_input, |c| {
             if !shown {
                 return;
             }
             // Pre-warm the font atlas in a throwaway transparent Area.
             if warm {
-                egui::Area::new(egui::Id::new("atlas-warmup"))
+                egui::Area::new(egui::Id::unique("atlas-warmup"))
                     .fixed_pos(egui::pos2(0.0, 0.0))
                     .interactable(false)
                     .show(c, |ui| {
@@ -576,9 +584,11 @@ impl WinSurface {
         self.dragging |= grabbed;
 
         // Bridge egui's copy/cut out to the system clipboard.
-        if !full.platform_output.copied_text.is_empty() {
-            if let Err(e) = platform::write_clipboard_text(&full.platform_output.copied_text) {
-                tracing::warn!(error = %e, "clipboard write (copy/cut) failed");
+        for command in &full.platform_output.commands {
+            if let egui::OutputCommand::CopyText(text) = command {
+                if let Err(e) = platform::write_clipboard_text(text) {
+                    tracing::warn!(error = %e, "clipboard write (copy/cut) failed");
+                }
             }
         }
 
@@ -640,7 +650,7 @@ impl WinSurface {
             .context("make_current in draw")?;
         gl.painter.clear(size, [0.0, 0.0, 0.0, 0.0]);
         gl.painter
-            .paint_and_update_textures(size, ppp, &primitives, &full.textures_delta);
+            .paint_and_update_textures(size, ppp, &primitives, &mut full.textures_delta);
         gl.gl_surface
             .swap_buffers(&gl.context)
             .context("swap_buffers")?;
@@ -686,22 +696,24 @@ impl WinSurface {
             ..Default::default()
         };
         self.wake.clear_due(shared.wake_cutoff);
-        let full = self.egui_ctx.run(raw_input, |_| {});
+        let mut full = self.egui_ctx.run_pass(raw_input, |_| {});
         if self.closed {
             self.gl_lost |= !full.textures_delta.set.is_empty();
+            full.textures_delta.clear();
             return Ok(());
         }
         if full.textures_delta.is_empty() {
             return Ok(());
         }
-        let res = self.upload_textures(shared, &full);
+        let res = self.upload_textures(shared, &mut full);
         if res.is_err() {
             self.gl_lost |= !full.textures_delta.set.is_empty();
+            full.textures_delta.clear();
         }
         res
     }
 
-    fn upload_textures(&mut self, shared: &mut Shared, full: &egui::FullOutput) -> Result<()> {
+    fn upload_textures(&mut self, shared: &mut Shared, full: &mut egui::FullOutput) -> Result<()> {
         if self.gl.is_none() {
             self.init_gl(shared)?;
         }
@@ -713,7 +725,7 @@ impl WinSurface {
             [self.width, self.height],
             full.pixels_per_point,
             &[],
-            &full.textures_delta,
+            &mut full.textures_delta,
         );
         Ok(())
     }
