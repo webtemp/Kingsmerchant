@@ -13,7 +13,7 @@ Built for KDE Plasma 6 on Wayland — no Electron, no browser, no stolen focus.
 ![Wayland](https://img.shields.io/badge/Wayland-wlr--layer--shell-44cc11)
 ![Rust 1.96+](https://img.shields.io/badge/Rust-1.96%2B-dea584?logo=rust&logoColor=white)
 
-<img src="assets/screenshots/market.png" width="480" alt="Price check in the Market look: median price, stat filters and the cheapest listings" />
+<img src="assets/screenshots/demo.gif" width="760" alt="A belt is priced at 5 divine with Ctrl+C, then at 25 divine with one more mod added" />
 
 </div>
 
@@ -52,6 +52,10 @@ whole time, and the overlay stays hidden until your first copy.
   `wlr-layer-shell` surface. Takes no keyboard focus, hidden until first copy.
 
 ## 📸 Screenshots
+
+<div align="center">
+<img src="assets/screenshots/market.png" width="480" alt="Price check in the Market look: median price, stat filters and the cheapest listings" /><br/><sub><b>Market</b>, the default look</sub>
+</div>
 
 One item in the other looks, with sample data. Switch between them in game.
 
