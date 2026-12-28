@@ -741,14 +741,14 @@ impl QuickModeApp {
             ));
         }
 
-        // Unrevealed desecrated mods: searchable by the count of hidden slots, exact.
+        // Unrevealed desecrated mods: searchable by the count of hidden slots, off by default.
         let (unrev_prefix, unrev_suffix) = trade_api::unrevealed_affix_counts(item);
         if unrev_prefix > 0 {
             rows.push(count_row(
                 UNREVEALED_PREFIX_STAT,
                 "# Unrevealed Prefix Modifiers",
                 unrev_prefix.to_string(),
-                true,
+                false,
             ));
         }
         if unrev_suffix > 0 {
@@ -756,7 +756,7 @@ impl QuickModeApp {
                 UNREVEALED_SUFFIX_STAT,
                 "# Unrevealed Suffix Modifiers",
                 unrev_suffix.to_string(),
-                true,
+                false,
             ));
         }
 

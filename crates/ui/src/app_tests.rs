@@ -789,3 +789,18 @@ fn mods_are_searched_from_any_source_until_one_is_picked() {
     let typed = ("fractured.stat_1".to_string(), Some(200.0));
     assert_eq!(searched(&site)[0], typed);
 }
+
+#[test]
+fn unrevealed_mods_are_offered_but_not_searched() {
+    let mut site = Site::with("", sword_stats());
+    site.app.item_text = "Item Class: Two Hand Swords\nRarity: Rare\nTempest Needle\nGreatsword\n\
+        --------\nItem Level: 81\n--------\n\
+        { Desecrated Prefix Modifier \"\" }\nDesecrated Prefix\n\
+        { Desecrated Suffix Modifier \"\" }\nDesecrated Suffix\n"
+        .to_string();
+    site.app.start_price_check(&site.ctx);
+    let rows = site.app.filters.iter();
+    let unrevealed: Vec<_> = rows.filter(|r| r.id.contains("unrevealed")).collect();
+    assert_eq!(unrevealed.len(), 2);
+    assert!(unrevealed.iter().all(|r| !r.enabled && r.min == "1"));
+}
