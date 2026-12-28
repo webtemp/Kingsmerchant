@@ -448,7 +448,7 @@ impl Supervisor {
                     if !self.fail(node, now) {
                         debug!(device = %path.display(), %err, "keyboard still unopenable");
                     } else if is_permission_denied(&err) {
-                        warn!(device = %path.display(), %err, "permission denied opening keyboard; add your user to the `input` group and re-login");
+                        warn!(device = %path.display(), %err, "permission denied opening keyboard; add your user to the `input` group and restart the computer");
                     } else {
                         warn!(device = %path.display(), %err, "could not open keyboard");
                     }

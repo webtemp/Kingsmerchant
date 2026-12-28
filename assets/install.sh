@@ -46,4 +46,4 @@ case ":$PATH:" in
     *) echo "note: add ~/.local/bin to your PATH to run 'kingsmerchant' directly." ;;
 esac
 echo "If global hotkeys don't work, add yourself to the 'input' group:"
-echo "  sudo usermod -aG input \"\$USER\"   (then log out and back in)"
+echo "  sudo usermod -aG input \"\$USER\"   (then restart your computer)"

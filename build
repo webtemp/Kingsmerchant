@@ -51,7 +51,7 @@ arch)
 
     One-time setup (skip whatever you've already done):
       1.  sudo usermod -aG input "$USER"     # global hotkey + chat buttons
-          …then LOG OUT and back in.
+          …then RESTART your computer.
       2.  Use a KDE Plasma 6 *Wayland* session (the overlay needs wlr-layer-shell).
 
     Launch from the menu, or run:  kingsmerchant

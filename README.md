@@ -76,7 +76,22 @@ One item in the other looks, with sample data. Switch between them in game.
 
 ## ⚡ Install
 
-### Arch Linux (and Arch-based: Manjaro, EndeavourOS, CachyOS, Garuda)
+### 1. Do this first: let it read your keyboard
+
+```sh
+sudo usermod -aG input "$USER"
+```
+
+Then **restart your computer**. Logging out is often not enough.
+
+> [!IMPORTANT]
+> Without this, **Ctrl+C silently does nothing**: no error, no popup. It is the
+> #1 "it doesn't work" cause. The hotkeys (evdev read) and the Whisper/Invite
+> buttons (uinput write) need your user in the `input` group.
+
+### 2. Install
+
+#### Arch Linux (and Arch-based: Manjaro, EndeavourOS, CachyOS, Garuda)
 
 One command builds and installs the package — it pulls the build deps, compiles,
 installs via `pacman`, and adds a **launcher + icon to your app menu**:
@@ -93,7 +108,7 @@ prints the one-time setup reminders. Update later with `git pull && ./build arch
 The full walkthrough (and AUR notes) is in
 [`assets/INSTALL.md`](assets/INSTALL.md).
 
-### From source
+#### From source
 
 ```sh
 cargo run --release
@@ -117,22 +132,10 @@ run; `RUST_LOG=debug` turns on detailed logging.
   focused POE2 window. Without `xdotool` the Ctrl+C gate never fires.
 - **`wl-clipboard`** (`wl-paste`) to paste from your browser into Settings.
 - **`xdg-utils`** (`xdg-open`) for the trade-site / Craft of Exile links.
-- Membership in the **`input`** group (see below).
+- Membership in the **`input`** group (step 1 above).
 - The Rust toolchain (**1.96+**), plus **`cmake`**, **`clang`**, `git` and a C toolchain, to build
   from source (BoringSSL is built for the Cloudflare-bypass transport). On Arch,
   `./build arch` pulls these in automatically.
-
-> [!IMPORTANT]
-> **Input access is required.** Both the global **Ctrl+C** hotkey (evdev read)
-> and chat injection for the Whisper/Invite buttons (uinput write) need your
-> user in the `input` group:
->
-> ```sh
-> sudo usermod -aG input "$USER"   # then log out and back in
-> ```
->
-> Without this the hotkey **silently does nothing** — no error, no popup. This
-> is the #1 "it doesn't work" cause.
 
 ## ⌨️ Usage
 

@@ -9,7 +9,7 @@ _loud_input_notice() {
 
           sudo usermod -aG input "$USER"
 
-  2.  LOG OUT and back in (or reboot) for it to take effect.
+  2.  RESTART your computer. Logging out is often not enough.
 
   ┌─────────────────────────────────────────────────────────────────────────┐
   │  WITHOUT THIS, THE Ctrl+C HOTKEY SILENTLY DOES NOTHING — no error, no    │
@@ -30,7 +30,8 @@ EOF
 _already_ok_notice() {
     cat <<'EOF'
 
-==> kingsmerchant: your user is already in the "input" group — you're set.
+==> kingsmerchant: your user is in the "input" group. If you added it since the
+    last restart, RESTART your computer or Ctrl+C will do nothing.
     (Reminder: this needs a KDE Plasma 6 *Wayland* session to show the popup.)
 
 EOF
