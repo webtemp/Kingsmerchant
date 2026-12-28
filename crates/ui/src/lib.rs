@@ -175,6 +175,7 @@ pub struct QuickModeApp {
     query_gen: u64,
     /// When the loaded item was last queried (cache freshness).
     last_query_at: Option<Instant>,
+    search_took: Option<Duration>,
     /// Polling the clipboard after a detected Ctrl+C; drives the "reading…" spinner.
     awaiting_copy: bool,
     /// `None` if the tray failed to start (no SNI host).
@@ -289,6 +290,7 @@ impl QuickModeApp {
             last_query_hash: None,
             query_gen: 0,
             last_query_at: None,
+            search_took: None,
             awaiting_copy: false,
             tray,
             settings_requested: false,
@@ -701,6 +703,7 @@ impl QuickModeApp {
                     }
                     match *result {
                         Ok(pc) => {
+                            self.search_took = self.last_query_at.map(|at| at.elapsed());
                             self.remember_answer(&pc);
                             self.show_found(pc, ctx);
                         }
@@ -732,6 +735,7 @@ impl QuickModeApp {
                     }
                     self.scout_phase = match *result {
                         Ok(Some(price)) => {
+                            self.search_took = self.last_query_at.map(|at| at.elapsed());
                             self.offer_icon(ctx, price.icon_url.clone());
                             let keep: Vec<&str> = self.icon_url.as_deref().into_iter().collect();
                             looks::retain_icons(ctx, &keep);
@@ -758,7 +762,10 @@ impl QuickModeApp {
                         continue;
                     }
                     self.exchange_phase = match *result {
-                        Ok(ex) => ExchangePhase::Done(ex),
+                        Ok(ex) => {
+                            self.search_took = self.last_query_at.map(|at| at.elapsed());
+                            ExchangePhase::Done(ex)
+                        }
                         Err(e) => ExchangePhase::Failed(e),
                     };
                     self.refresh_rates(ctx);

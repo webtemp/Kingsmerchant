@@ -135,6 +135,7 @@ impl QuickModeApp {
         self.results_anonymous = answer.anonymous;
         self.check_covers_results = answer.awaits_verdict;
         self.last_query_at = Some(answer.at);
+        self.search_took = None;
         self.pages.bring_back(answer.pages);
         self.show_found(answer.found, ctx);
         self.refresh_rates(ctx);

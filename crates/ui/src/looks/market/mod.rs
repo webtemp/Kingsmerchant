@@ -10,7 +10,7 @@ mod settings;
 mod theme;
 mod toast;
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use egui::{pos2, vec2, Align2, Context, Id, Rect, Sense, Ui};
 use egui_phosphor::fill as ph;
@@ -44,6 +44,7 @@ struct Headline {
     amount: Option<f64>,
     lit: bool,
     busy: bool,
+    waited: Option<Duration>,
 }
 
 impl Headline {
@@ -55,6 +56,7 @@ impl Headline {
             amount: None,
             lit: false,
             busy: false,
+            waited: None,
         }
     }
 
@@ -152,6 +154,9 @@ impl Screens<'_> {
                     (false, false) => 0.0,
                 },
                 busy: headline.busy,
+                waited: headline
+                    .waited
+                    .or(self.app.search_took.filter(|_| headline.lit)),
                 height: CROWN_H,
                 plaque: PLAQUE,
                 well: true,
@@ -232,10 +237,17 @@ impl Screens<'_> {
                         )
                     },
                 ),
-                Phase::Loading => Headline::busy("Searching"),
+                Phase::Loading => self.searching(),
                 _ => Headline::quiet("Kingsmerchant"),
             },
             PriceMode::Exchange => self.exchange_headline(),
+        }
+    }
+
+    fn searching(&self) -> Headline {
+        Headline {
+            waited: self.app.last_query_at.map(|at| at.elapsed()),
+            ..Headline::busy("Searching")
         }
     }
 
@@ -244,7 +256,7 @@ impl Screens<'_> {
             (ScoutPhase::Done(price), _) => {
                 Headline::price("exalted", price.exalted, "Exalted", String::new())
             }
-            (ScoutPhase::Loading, _) | (_, ExchangePhase::Loading) => Headline::busy("Searching"),
+            (ScoutPhase::Loading, _) | (_, ExchangePhase::Loading) => self.searching(),
             (_, ExchangePhase::Done(ex)) => ex.median_unit_price().map_or_else(
                 || Headline::quiet("No Offers"),
                 |m| {

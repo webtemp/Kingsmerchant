@@ -352,6 +352,7 @@ impl QuickModeApp {
         self.phase = Phase::Idle;
         self.scout_phase = ScoutPhase::Loading;
         self.last_query_at = Some(Instant::now());
+        self.search_took = None;
         // poe2scout keys on the exchange id; the name is the search-fallback hint.
         let exchange_id = self.exchange_want_id.clone();
         let name = self
@@ -387,6 +388,7 @@ impl QuickModeApp {
         self.reset_exchange();
         self.exchange_phase = ExchangePhase::Loading;
         self.last_query_at = Some(Instant::now());
+        self.search_took = None;
         let client = Arc::clone(&self.client);
         let tx = self.tx.clone();
         let ctx = ctx.clone();
@@ -579,6 +581,7 @@ impl QuickModeApp {
         self.check_covers_results = true;
         self.search_session_gen = self.session_gen;
         self.last_query_at = Some(Instant::now());
+        self.search_took = None;
         let client = Arc::clone(&self.client);
         let tx = self.tx.clone();
         let ctx = ctx.clone();

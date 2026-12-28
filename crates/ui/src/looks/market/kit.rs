@@ -1,12 +1,14 @@
 #![allow(clippy::many_single_char_names)]
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use egui::epaint::{Mesh, TextShape, Vertex, WHITE_UV};
 use egui::{
     pos2, vec2, Align2, Color32, FontFamily, FontId, Galley, Id, Painter, Pos2, Rect, Response,
     Sense, Shape, Stroke, Ui, Vec2,
 };
 use egui_phosphor::fill as ph;
-use std::sync::Arc;
 
 use super::super::common::{coins, dropdown, field, icons};
 use super::art::{blit, flipped, mirrored, tile, Art, FULL};
@@ -247,6 +249,7 @@ pub(super) struct Crown<'a> {
     pub coin: Option<egui::TextureId>,
     pub lit: f32,
     pub busy: bool,
+    pub waited: Option<Duration>,
     pub height: f32,
     pub plaque: Vec2,
     /// Bright title in a dark well, instead of one engraved in the gold.
@@ -300,6 +303,7 @@ fn plaque_at(p: &Painter, art: &Art, r: Rect, crown: &Crown, lit: f32) {
         title,
         coin,
         busy,
+        waited,
         well,
         ..
     } = crown;
@@ -384,6 +388,15 @@ fn plaque_at(p: &Painter, art: &Art, r: Rect, crown: &Crown, lit: f32) {
         lit_title(p, gold, title, coin, r.width() - 72.0, lit);
     } else {
         engraved_title(p, gold, title, r.width() - 96.0, lit);
+    }
+    if let Some(waited) = waited {
+        p.text(
+            pos2(r.right() + 44.0, r.bottom() - 3.0),
+            Align2::RIGHT_BOTTOM,
+            format!("{:.1} s", waited.as_secs_f32()),
+            plain(14.0),
+            mix(accent_gold(), CREAM, 0.35),
+        );
     }
 }
 

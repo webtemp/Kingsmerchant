@@ -127,6 +127,7 @@ impl Screens<'_> {
                 coin: None,
                 lit: 1.0,
                 busy: false,
+                waited: None,
                 height: 82.0,
                 plaque: vec2(320.0, 54.0),
                 well: false,
