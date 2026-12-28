@@ -15,6 +15,7 @@ const PSEUDO_TOTAL_ELE: &str = "pseudo.pseudo_total_elemental_resistance";
 fn sel(id: &str, min: f64) -> StatSelection {
     StatSelection {
         id: id.to_string(),
+        twins: Vec::new(),
         enabled: true,
         min: Some(min),
         max: None,
@@ -199,12 +200,14 @@ fn detailed_query_emits_selections_with_disabled_reflecting_the_toggle() {
     let selections = vec![
         StatSelection {
             id: "implicit.stat_1671376347".to_string(),
+            twins: Vec::new(),
             enabled: true,
             min: Some(25.0),
             max: None,
         },
         StatSelection {
             id: "explicit.stat_2144192055".to_string(),
+            twins: Vec::new(),
             enabled: false,
             min: None,
             max: None,
@@ -492,6 +495,7 @@ fn detailed_query_snapshot() {
     let item = parse_item(RARE_RING).unwrap();
     let selections = vec![StatSelection {
         id: "implicit.stat_1671376347".to_string(),
+        twins: Vec::new(),
         enabled: true,
         min: Some(25.0),
         max: Some(30.0),
@@ -630,4 +634,43 @@ fn a_resistance_wanted_from_one_source_stays_its_own_filter() {
     assert_eq!(req.query.stats.len(), 1);
     assert_eq!(req.query.stats[0].type_, "and");
     assert_eq!(req.query.stats[0].filters[0].id, only);
+}
+
+#[test]
+fn a_mod_the_site_lists_twice_is_found_under_either_id() {
+    let stats = StatDefinitions::from_json(
+        r##"{"result":[{"entries":[
+            {"id":"explicit.stat_3984865854","text":"#% increased Spirit","type":"explicit"},
+            {"id":"explicit.stat_1416406066","text":"#% increased Spirit","type":"explicit"},
+            {"id":"fractured.stat_1416406066","text":"#% increased Spirit","type":"fractured"}
+        ]}]}"##,
+    )
+    .unwrap();
+    let (first, second) = ("explicit.stat_3984865854", "explicit.stat_1416406066");
+    assert_eq!(stats.twins(first), [second]);
+    assert_eq!(stats.twins(second), [first]);
+    assert!(stats.twins("fractured.stat_1416406066").is_empty());
+
+    let spirit = |enabled| StatSelection {
+        twins: stats.twins(first).to_vec(),
+        enabled,
+        ..sel(first, 13.0)
+    };
+    let req = fungible_query(vec![sel("explicit.stat_1", 64.0), spirit(true)]);
+    let [and, either] = req.query.stats.as_slice() else {
+        panic!("{:?}", req.query.stats);
+    };
+    assert_eq!((and.type_.as_str(), and.filters.len()), ("and", 1));
+    assert_eq!(either.type_, "count");
+    assert_eq!(min_i64(either.value.as_ref()), Some(1));
+    let ids: Vec<&str> = either.filters.iter().map(|f| f.id.as_str()).collect();
+    assert_eq!(ids, [first, second]);
+    assert!(either
+        .filters
+        .iter()
+        .all(|f| min_i64(f.value.as_ref()) == Some(13)));
+
+    let off = fungible_query(vec![spirit(false)]);
+    assert_eq!(off.query.stats.len(), 1);
+    assert!(off.query.stats[0].filters[0].disabled);
 }

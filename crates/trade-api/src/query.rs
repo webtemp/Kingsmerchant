@@ -162,6 +162,8 @@ pub fn build_search_query(
 #[derive(Debug, Clone, PartialEq)]
 pub struct StatSelection {
     pub id: String,
+    /// Other ids the site may have filed the same mod under.
+    pub twins: Vec<String>,
     pub enabled: bool,
     pub min: Option<f64>,
     pub max: Option<f64>,
@@ -312,6 +314,7 @@ fn build_stat_groups(selections: &[StatSelection], mode: ResistanceMode) -> Vec<
     // Sum fungible resistances by element; everything else stays an `and` filter.
     let mut res = [0f64; 3];
     let mut others: Vec<StatFilter> = Vec::new();
+    let mut either: Vec<StatGroup> = Vec::new();
     for s in selections {
         if mode != ResistanceMode::Specific && s.enabled && !one_source_only(&s.id) {
             if let (Some(el), Some(min)) = (res_element(&s.id), s.min) {
@@ -319,7 +322,17 @@ fn build_stat_groups(selections: &[StatSelection], mode: ResistanceMode) -> Vec<
                 continue;
             }
         }
-        others.push(s.to_filter());
+        let filter = s.to_filter();
+        if s.enabled && !s.twins.is_empty() {
+            let twins = s.twins.iter().map(|id| StatFilter {
+                id: id.clone(),
+                ..filter.clone()
+            });
+            let any = std::iter::once(filter.clone()).chain(twins).collect();
+            either.push(StatGroup::count(any, 1));
+            continue;
+        }
+        others.push(filter);
     }
 
     let mut groups = Vec::new();
@@ -335,6 +348,7 @@ fn build_stat_groups(selections: &[StatSelection], mode: ResistanceMode) -> Vec<
     if !others.is_empty() {
         groups.push(StatGroup::and(others));
     }
+    groups.extend(either);
     groups
 }
 

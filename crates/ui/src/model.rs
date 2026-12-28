@@ -290,6 +290,7 @@ impl StatFilterRow {
                 .only
                 .and_then(|source| source_only_id(&self.id, source))
                 .unwrap_or_else(|| self.id.clone()),
+            twins: Vec::new(),
             enabled: self.enabled,
             min: parse_num(&self.min),
             max: parse_num(&self.max),

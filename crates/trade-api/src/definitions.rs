@@ -106,6 +106,8 @@ pub struct StatDefinitions {
     by_type_text: HashMap<(String, String), String>,
     by_text: HashMap<String, String>,
     ids: HashSet<String>,
+    /// Stats the site lists more than once with the same text, by each of their ids.
+    twins: HashMap<String, Vec<String>>,
     wordings: Wordings,
 }
 
@@ -132,6 +134,7 @@ impl StatDefinitions {
         let doc: RawDoc<RawStat> =
             serde_json::from_str(json).map_err(|e| Error::decode("data/stats", e))?;
         let mut defs = StatDefinitions::default();
+        let mut same_text: HashMap<(&str, String), Vec<&str>> = HashMap::new();
         // Pass 1: index each stat by its exact (canonical) text. First wins.
         for group in &doc.result {
             for stat in &group.entries {
@@ -141,10 +144,21 @@ impl StatDefinitions {
                 if stat.text.contains("-#") {
                     continue;
                 }
+                let ids = same_text.entry((&stat.stat_type, key.clone())).or_default();
+                if !ids.contains(&stat.id.as_str()) {
+                    ids.push(&stat.id);
+                }
                 defs.by_type_text
                     .entry((stat.stat_type.clone(), key.clone()))
                     .or_insert_with(|| stat.id.clone());
                 defs.by_text.entry(key).or_insert_with(|| stat.id.clone());
+            }
+        }
+        for ids in same_text.values().filter(|ids| ids.len() > 1) {
+            for id in ids {
+                let others = ids.iter().filter(|other| *other != id);
+                let twins = defs.twins.entry((*id).to_string()).or_default();
+                twins.extend(others.map(|other| (*other).to_string()));
             }
         }
         // Pass 2: index a qualifier-stripped alias for stats whose trade text ends
@@ -196,6 +210,11 @@ impl StatDefinitions {
 
     pub fn lists(&self, id: &str) -> bool {
         self.ids.contains(id)
+    }
+
+    /// The other ids of a stat; an item carries only one of them.
+    pub fn twins(&self, id: &str) -> &[String] {
+        self.twins.get(id).map_or(&[], Vec::as_slice)
     }
 
     pub fn is_empty(&self) -> bool {

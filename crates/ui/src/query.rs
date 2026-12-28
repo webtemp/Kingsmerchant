@@ -8,7 +8,7 @@ use parser::{Item, ModSource, Modifier, Rarity};
 use tokio::task::AbortHandle;
 use trade_api::{
     source_only_id, DetailedFilters, EquipmentSelection, LocalContext, MappedStat, MiscSelection,
-    StatDefinitions,
+    StatDefinitions, StatSelection,
 };
 
 use crate::answers::Answers;
@@ -454,10 +454,18 @@ impl QuickModeApp {
         self.detailed_with(&self.filters, &self.equipment)
     }
 
+    fn selection_of(&self, row: &StatFilterRow) -> StatSelection {
+        let picked = row.selection();
+        StatSelection {
+            twins: self.client.stats().twins(&picked.id).to_vec(),
+            ..picked
+        }
+    }
+
     fn detailed_with(&self, rows: &[StatFilterRow], equipment: &[EquipmentRow]) -> DetailedFilters {
         DetailedFilters {
             status: parse_status(&self.config.trade_status),
-            stats: rows.iter().map(StatFilterRow::selection).collect(),
+            stats: rows.iter().map(|row| self.selection_of(row)).collect(),
             equipment: equipment.iter().map(EquipmentRow::selection).collect(),
             misc: self
                 .misc
