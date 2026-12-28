@@ -293,6 +293,31 @@ fn run_watch<C>(
     }
 }
 
+// The socket file in /tmp can vanish while the X server runs on; its abstract name can't.
+fn connect_abstract(
+    display: Option<&str>,
+) -> anyhow::Result<(x11rb::rust_connection::RustConnection, usize)> {
+    use std::os::linux::net::SocketAddrExt;
+    use std::os::unix::net::{SocketAddr, UnixStream};
+    use x11rb::rust_connection::{DefaultStream, RustConnection};
+
+    let parsed = x11rb_protocol::parse_display::parse_display(display)?;
+    anyhow::ensure!(
+        matches!(parsed.host.as_str(), "" | "unix"),
+        "not a local display"
+    );
+    let name = format!("/tmp/.X11-unix/X{}", parsed.display);
+    let stream = UnixStream::connect_addr(&SocketAddr::from_abstract_name(name)?)?;
+    let (stream, (family, address)) = DefaultStream::from_unix_stream(stream)?;
+    let (auth_name, auth_data) = x11rb_protocol::xauth::get_auth(family, &address, parsed.display)
+        .unwrap_or(None)
+        .unwrap_or_default();
+    let screen = usize::from(parsed.screen);
+    let conn =
+        RustConnection::connect_to_stream_with_auth_info(stream, screen, auth_name, auth_data)?;
+    Ok((conn, screen))
+}
+
 fn connect_owner_watch(
     display: Option<&str>,
 ) -> anyhow::Result<x11rb::rust_connection::RustConnection> {
@@ -300,7 +325,9 @@ fn connect_owner_watch(
     use x11rb::protocol::xfixes::{ConnectionExt as _, SelectionEventMask};
     use x11rb::protocol::xproto::ConnectionExt as _;
 
-    let (conn, screen) = x11rb::connect(display).context("X11 connect")?;
+    let (conn, screen) = x11rb::connect(display)
+        .or_else(|e| connect_abstract(display).map_err(|_| e))
+        .context("X11 connect")?;
     conn.xfixes_query_version(5, 0)?.reply().context("XFixes")?;
     let root = conn.setup().roots[screen].root;
     let atom = conn.intern_atom(false, b"CLIPBOARD")?.reply()?.atom;
@@ -550,6 +577,20 @@ mod tests {
             .write_all(text.as_bytes())
             .unwrap();
         assert!(child.wait().unwrap().success());
+    }
+
+    #[test]
+    fn owner_watch_connects_without_the_socket_file() {
+        if !on_path("Xvfb") {
+            eprintln!("skipping: Xvfb not installed");
+            return;
+        }
+        let (xvfb, display) = start_xvfb(None);
+        let file = format!("/tmp/.X11-unix/X{}", &display[1..]);
+        std::fs::remove_file(file).unwrap();
+        let connected = connect_owner_watch(Some(&display)).is_ok();
+        stop_xvfb(xvfb);
+        assert!(connected);
     }
 
     #[test]

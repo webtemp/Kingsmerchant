@@ -1959,6 +1959,7 @@ dependencies = [
  "nix 0.32.0",
  "tracing",
  "x11rb",
+ "x11rb-protocol",
 ]
 
 [[package]]
