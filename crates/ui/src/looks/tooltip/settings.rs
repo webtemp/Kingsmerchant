@@ -108,8 +108,17 @@ impl Screens<'_> {
             None => ("Changes are saved as you make them", muted()),
         };
         let (rect, _) = ui.allocate_exact_size(vec2(size.x, 24.0), Sense::hover());
-        let g = galley(ui.painter(), words, body(14.5), color, size.x);
         let at = pos2(rect.center().x, rect.center().y + 5.0);
+        let version = galley(
+            ui.painter(),
+            concat!("v", env!("APP_VERSION")),
+            body(14.5),
+            muted(),
+            size.x,
+        );
+        let version = put(ui.painter(), pos2(rect.right(), at.y), Align::Max, version);
+        let room = size.x - 2.0 * (version.width() + 12.0);
+        let g = galley(ui.painter(), words, body(14.5), color, room);
         let elided = g.elided;
         put(ui.painter(), at, Align::Center, g);
         if elided {
@@ -619,9 +628,6 @@ impl Screens<'_> {
         );
         edits.changed |= perf.changed();
         ui.add_space(8.0);
-        setting(ui, "Version", "", |ui| {
-            ui.label(env!("CARGO_PKG_VERSION"));
-        });
         setting(ui, "Config file", "", |ui| {
             ui.label(Config::path().display().to_string());
         });

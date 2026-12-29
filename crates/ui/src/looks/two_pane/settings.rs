@@ -66,7 +66,7 @@ const CONTROL_W: f32 = 170.0;
 const NAV_W: f32 = 186.0;
 const PAD: f32 = 26.0;
 const HEAD_H: f32 = 62.0;
-const PAGE_H: f32 = 452.0;
+const PAGE_H: f32 = 476.0;
 
 #[derive(Default)]
 struct Edits {
@@ -117,8 +117,16 @@ impl Screens<'_> {
 
         let body = Rect::from_min_max(
             pos2(page.left() + PAD, page.top() + HEAD_H),
-            pos2(page.right() - PAD, page.bottom() - 10.0),
+            pos2(page.right() - PAD, page.bottom() - 34.0),
         );
+        let version = line(
+            &pane,
+            concat!("v", env!("APP_VERSION")),
+            regular(12.0),
+            tone.ink3,
+            100.0,
+        );
+        right_aligned(pane.painter(), body.right(), page.bottom() - 21.0, version);
         super::scroll(
             &mut pane,
             body,
@@ -223,10 +231,6 @@ impl Screens<'_> {
 
         let left = rect.left() + 20.0;
         let room = rect.width() - 34.0;
-        let version = concat!("Version ", env!("CARGO_PKG_VERSION"));
-        let version = line(&nav, version, regular(12.0), tone.ink3, room);
-        let bottom = rect.bottom() - 22.0;
-        centred_y(nav.painter(), left, bottom, version);
         let (note, ink) = match &self.app.settings_note {
             Some(note) => (note.clone(), tone.ink),
             None if self.app.config_file.invalid().is_some() => {
@@ -235,7 +239,7 @@ impl Screens<'_> {
             None => ("Changes save as you make them.".to_string(), tone.ink3),
         };
         let note = para(&nav, note, regular(12.0), ink, room);
-        let at = pos2(left, bottom - 16.0 - note.size().y);
+        let at = pos2(left, rect.bottom() - 14.0 - note.size().y);
         nav.painter().galley(at, note, ink);
     }
 

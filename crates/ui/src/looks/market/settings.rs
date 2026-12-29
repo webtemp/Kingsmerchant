@@ -191,7 +191,16 @@ impl Screens<'_> {
                     Some(note) => (note.as_str(), WARN),
                     None => ("Changes save by themselves.", SOOT),
                 };
-                let g = kit::elided(ui.painter(), note, plain(13.5), color, r.width());
+                let version = write(
+                    ui.painter(),
+                    r.right_center() - vec2(14.0, 0.0),
+                    Align2::RIGHT_CENTER,
+                    concat!("v", env!("APP_VERSION")),
+                    plain(13.5),
+                    SOOT,
+                );
+                let room = r.width() - 2.0 * (version.width() + 26.0);
+                let g = kit::elided(ui.painter(), note, plain(13.5), color, room);
                 kit::put_galley(ui.painter(), r.center(), Align2::CENTER_CENTER, g);
                 ui.add_space(3.0);
             });
@@ -640,15 +649,6 @@ impl Screens<'_> {
         );
         e.changed |= toggle(ui, r, &mut self.app.config.perf_metrics);
 
-        let r = option_row(ui, "Version", "", "");
-        write(
-            ui.painter(),
-            r.right_center(),
-            Align2::RIGHT_CENTER,
-            env!("CARGO_PKG_VERSION"),
-            plain(14.5),
-            VALUE,
-        );
         help(ui, &format!("Settings file: {}", Config::path().display()));
     }
 }

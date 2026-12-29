@@ -656,7 +656,7 @@ impl Screens<'_> {
             ui.painter(),
             row.center() + vec2(0.0, 4.0),
             Align2::CENTER_CENTER,
-            concat!("v", env!("CARGO_PKG_VERSION")),
+            concat!("v", env!("APP_VERSION")),
             plain(13.0),
             SOOT,
         );

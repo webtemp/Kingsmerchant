@@ -41,7 +41,7 @@ const BASE_URL: &str = "https://www.pathofexile.com";
 // token reads as a bot and draws Cloudflare challenges sooner.
 const USER_AGENT: &str = concat!(
     "kingsmerchant/",
-    env!("CARGO_PKG_VERSION"),
+    env!("APP_VERSION"),
     " (+https://github.com/webtemp/Kingsmerchant)"
 );
 pub(crate) const SAMPLE: usize = 10;

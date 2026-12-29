@@ -49,7 +49,7 @@ pub(super) fn app_identity(ui: &mut Ui, at: Pos2) {
     paint_icon(ui, Rect::from_min_size(at, vec2(40.0, 40.0)));
     let name = line(ui, "Kingsmerchant", semibold(17.0), tone.ink, 220.0);
     centred_y(ui.painter(), at.x + 50.0, at.y + 11.0, name);
-    let version = concat!("Version ", env!("CARGO_PKG_VERSION"));
+    let version = concat!("Version ", env!("APP_VERSION"));
     let version = line(ui, version, regular(13.0), tone.ink3, 220.0);
     centred_y(ui.painter(), at.x + 50.0, at.y + 32.0, version);
 }

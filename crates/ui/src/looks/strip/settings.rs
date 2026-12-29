@@ -220,7 +220,7 @@ impl Screens<'_> {
                 ui,
                 rect.right_center(),
                 Align2::RIGHT_CENTER,
-                concat!("Kingsmerchant ", env!("CARGO_PKG_VERSION")),
+                concat!("Kingsmerchant ", env!("APP_VERSION")),
                 body(13.5),
                 theme.dim,
             );

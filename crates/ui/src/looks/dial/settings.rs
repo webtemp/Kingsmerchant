@@ -291,7 +291,20 @@ impl Screens<'_> {
                 ink.dim,
             ),
         };
-        let foot = fit(ui, words.clone(), regular(12.5), color, sheet.right - x);
+        let version = line(
+            ui,
+            concat!("v", env!("APP_VERSION")),
+            regular(12.5),
+            ink.dim,
+        );
+        let version = put(
+            ui.painter(),
+            Align2::RIGHT_CENTER,
+            pos2(sheet.right, y),
+            version,
+        );
+        let room = version.left() - 14.0 - x;
+        let foot = fit(ui, words.clone(), regular(12.5), color, room);
         let foot = put(ui.painter(), Align2::LEFT_CENTER, pos2(x, y), foot);
         let resp = ui.interact(foot, Id::unique("foot"), Sense::hover());
         tip(ui, &resp, words);

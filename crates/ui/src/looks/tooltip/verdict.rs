@@ -111,7 +111,7 @@ impl Screens<'_> {
                 let end = words(ui.painter(), rect, title, under, *color);
                 let fresh = self.app.item.is_none() && self.app.hint.is_none();
                 if fresh && matches!(self.app.phase, Phase::Idle) {
-                    let version = concat!("version ", env!("CARGO_PKG_VERSION"));
+                    let version = concat!("version ", env!("APP_VERSION"));
                     let at = pos2(mid, end + 18.0);
                     text(
                         ui.painter(),

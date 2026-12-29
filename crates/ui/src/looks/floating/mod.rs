@@ -891,7 +891,7 @@ fn left_header(ui: &mut Ui, wings: &Wings, sheet: Option<&Sheet>) {
     let runs = [
         ("Kingsmerchant", bold(17.0), theme::accent()),
         ("  ", medium(14.0), theme::dim()),
-        (env!("CARGO_PKG_VERSION"), medium(14.0), theme::dim()),
+        (env!("APP_VERSION"), medium(14.0), theme::dim()),
     ];
     let galley = kit::line(ui, &runs, rect.width());
     kit::left(ui.painter(), rect, galley);

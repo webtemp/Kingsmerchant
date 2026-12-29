@@ -279,10 +279,7 @@ impl Screens<'_> {
         let blade = wings.header(ui, Side::Right);
         blade.paint(ui.painter(), theme::ink(), theme::rim());
         let rect = blade.inner();
-        let runs = [
-            ("Kingsmerchant ", medium(15.0), theme::text()),
-            (env!("CARGO_PKG_VERSION"), medium(15.0), theme::dim()),
-        ];
+        let runs = [("Kingsmerchant", medium(15.0), theme::text())];
         let name = kit::line(ui, &runs, rect.width());
         kit::left(ui.painter(), rect, name);
         let spot = Rect::from_min_max(
@@ -311,7 +308,15 @@ impl Screens<'_> {
         blade.paint(ui.painter(), theme::ink(), theme::rim());
         let rect = blade.inner();
         let path = Config::path().display().to_string();
-        let path = kit::shrink(ui, &path, 14.0, rect.width(), theme::dim());
+        let version = [(
+            concat!("v", env!("APP_VERSION")),
+            medium(14.0),
+            theme::dim(),
+        )];
+        let version = kit::line(ui, &version, rect.width());
+        let version = kit::right(ui.painter(), rect, version);
+        let room = version.left() - rect.left() - 14.0;
+        let path = kit::shrink(ui, &path, 14.0, room, theme::dim());
         kit::left(ui.painter(), rect, path);
     }
 

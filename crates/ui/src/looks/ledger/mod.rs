@@ -174,7 +174,7 @@ impl Screens<'_> {
                 ui,
                 pos2(brand.right() + 7.0, line),
                 Align::Min,
-                env!("CARGO_PKG_VERSION"),
+                env!("APP_VERSION"),
                 paper::form(11.0),
                 mix(on, t.bar, 0.3),
             );

@@ -223,7 +223,15 @@ impl Screens<'_> {
         let r = line(ui, 30.0);
         rule(ui, r.left()..=r.right(), r.top(), 1.0);
         let at = pos2(r.left() + MARGIN, r.top() + 20.0);
-        let width = r.width() - 2.0 * MARGIN;
+        let version = set(
+            ui,
+            pos2(r.right() - MARGIN, at.y),
+            Align::Max,
+            concat!("v", env!("APP_VERSION")),
+            form(11.5),
+            t.soft,
+        );
+        let width = version.left() - at.x - 14.0;
         if let Some(note) = &self.app.settings_note {
             set_cut(ui, at, note, bold(12.0), t.ink, width);
         } else {
