@@ -674,3 +674,35 @@ fn a_mod_the_site_lists_twice_is_found_under_either_id() {
     assert_eq!(off.query.stats.len(), 1);
     assert!(off.query.stats[0].filters[0].disabled);
 }
+
+#[test]
+fn every_shield_and_talisman_class_is_known() {
+    for (class, category) in [
+        ("Tower Shields", "armour.towershield"),
+        ("Targes", "armour.targe"),
+        ("Crest Shields", "armour.crestshield"),
+        ("Bucklers", "armour.buckler"),
+        ("Talismans", "weapon.talisman"),
+        ("Traps", "weapon.trap"),
+        ("Fishing Rods", "weapon.rod"),
+    ] {
+        assert_eq!(category_for(class), Some(category), "{class}");
+    }
+}
+
+#[test]
+fn a_shield_searches_for_its_own_armour() {
+    let stats = StatDefinitions::from_json(
+        r##"{"result":[{"entries":[
+        {"id":"explicit.global","text":"#% increased Armour","type":"explicit"},
+        {"id":"explicit.local","text":"#% increased Armour (Local)","type":"explicit"}
+        ]}]}"##,
+    )
+    .unwrap();
+    let text = include_str!("../../parser/tests/items/unique_tower_shield.txt");
+    for class in ["Tower Shields", "Targes", "Crest Shields"] {
+        let item = parse_item(&text.replace("Tower Shields", class)).unwrap();
+        let ids: Vec<_> = stats.map_item(&item).into_iter().map(|s| s.id).collect();
+        assert_eq!(ids, ["explicit.local"], "{class}");
+    }
+}

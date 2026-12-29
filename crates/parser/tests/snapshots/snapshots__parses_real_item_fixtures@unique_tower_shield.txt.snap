@@ -1,0 +1,116 @@
+---
+source: crates/parser/tests/snapshots.rs
+expression: item
+input_file: crates/parser/tests/items/unique_tower_shield.txt
+---
+Item {
+    item_class: "Tower Shields",
+    rarity: Unique,
+    name: Some(
+        "Chernobog's Pillar",
+    ),
+    base_type: Some(
+        "Blacksteel Tower Shield",
+    ),
+    item_level: Some(
+        81,
+    ),
+    quality: None,
+    requirements: Requirements {
+        level: Some(
+            61,
+        ),
+        strength: Some(
+            86,
+        ),
+        dexterity: None,
+        intelligence: None,
+    },
+    sockets: None,
+    stack_size: None,
+    properties: [
+        Property {
+            name: "Block chance",
+            value: "26%",
+        },
+        Property {
+            name: "Armour",
+            value: "440 (augmented)",
+        },
+        Property {
+            name: "Grants Skill",
+            value: "Raise Shield",
+        },
+    ],
+    rune_mods: [],
+    modifiers: [
+        Modifier {
+            kind: Unique,
+            source: None,
+            name: None,
+            tier: None,
+            tags: [
+                "Armour",
+            ],
+            stats: [
+                "129(100-150)% increased Armour",
+            ],
+        },
+        Modifier {
+            kind: Unique,
+            source: None,
+            name: None,
+            tier: None,
+            tags: [],
+            stats: [
+                "Gain 1% of damage as Fire damage per 1% Chance to Block",
+            ],
+        },
+        Modifier {
+            kind: Unique,
+            source: None,
+            name: None,
+            tier: None,
+            tags: [
+                "Elemental",
+                "Fire",
+                "Resistance",
+            ],
+            stats: [
+                "+31(30-40)% to Fire Resistance",
+            ],
+        },
+        Modifier {
+            kind: Unique,
+            source: None,
+            name: None,
+            tier: None,
+            tags: [
+                "Chaos",
+                "Resistance",
+            ],
+            stats: [
+                "+29(23-29)% to Chaos Resistance",
+            ],
+        },
+        Modifier {
+            kind: Unique,
+            source: None,
+            name: None,
+            tier: None,
+            tags: [],
+            stats: [
+                "+161(150-200) to Stun Threshold",
+            ],
+        },
+    ],
+    flavour_text: [],
+    description: [],
+    notes: [],
+    corrupted: false,
+    mirrored: false,
+    unidentified: false,
+    fractured: false,
+    flags: [],
+    basic_format: false,
+}

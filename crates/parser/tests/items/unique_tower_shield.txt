@@ -1,0 +1,29 @@
+Item Class: Tower Shields
+Rarity: Unique
+Chernobog's Pillar
+Blacksteel Tower Shield
+--------
+Block chance: 26%
+Armour: 440 (augmented)
+--------
+Requires: Level 61, 86 Str
+--------
+Item Level: 81
+--------
+Grants Skill: Raise Shield
+--------
+{ Unique Modifier — Armour }
+129(100-150)% increased Armour
+{ Unique Modifier }
+Gain 1% of damage as Fire damage per 1% Chance to Block
+{ Unique Modifier — Elemental, Fire, Resistance }
++31(30-40)% to Fire Resistance
+{ Unique Modifier — Chaos, Resistance }
++29(23-29)% to Chaos Resistance
+{ Unique Modifier }
++161(150-200) to Stun Threshold
+--------
+Fire dances with those who doubt
+Licks the skin and flesh from the fearful
+Where there is no fear
+There is no flame
