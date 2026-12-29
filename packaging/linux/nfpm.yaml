@@ -1,0 +1,54 @@
+name: kingsmerchant
+version: ${VERSION}
+release: 1
+arch: amd64
+section: games
+maintainer: Deyan Danailov <webtemp@gmail.com>
+description: Native POE2 price-check overlay for KDE Plasma on Wayland
+homepage: https://github.com/webtemp/Kingsmerchant
+license: MIT AND GPL-3.0-only AND OFL-1.1
+
+contents:
+  - src: /build/root
+    dst: /
+    type: tree
+  - src: packaging/linux/80-kingsmerchant-uinput.rules
+    dst: /usr/lib/udev/rules.d/80-kingsmerchant-uinput.rules
+
+scripts:
+  postinstall: packaging/linux/postinstall.sh
+
+deb:
+  compression: zstd
+rpm:
+  compression: zstd
+
+overrides:
+  deb:
+    depends:
+      - libc6 (>= ${GLIBC})
+      - libgcc-s1
+      - libstdc++6
+      - libxkbcommon0
+      - libwayland-client0
+      - libegl1
+      - ca-certificates
+      - xclip
+      - xdotool
+      - wl-clipboard
+      - xdg-utils
+      - hicolor-icon-theme
+  rpm:
+    depends:
+      - libc.so.6(GLIBC_${GLIBC})(64bit)
+      - libgcc_s.so.1()(64bit)
+      - libstdc++.so.6()(64bit)
+      - libxkbcommon.so.0()(64bit)
+      - libwayland-client.so.0()(64bit)
+      - libEGL.so.1()(64bit)
+      - ca-certificates
+      - xclip
+      - xdotool
+      - wl-clipboard
+      - xdg-utils
+      - hicolor-icon-theme

@@ -3,14 +3,14 @@ name: Release
 on:
   push:
     tags: ["v*"]
-  # Builds the package without publishing it.
+  # Builds the packages without publishing them.
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  package:
+  arch:
     name: Arch package
     runs-on: ubuntu-latest
     container: archlinux:base-devel
@@ -46,8 +46,6 @@ jobs:
           runuser -u builder -- makepkg --skipchecksums
           mkdir "$GITHUB_WORKSPACE/dist"
           cp ./*.pkg.tar.zst "$GITHUB_WORKSPACE/dist"
-          cd "$GITHUB_WORKSPACE/dist"
-          sha256sum -- * > SHA256SUMS
 
       - name: Try installing it
         run: |
@@ -63,18 +61,54 @@ jobs:
           path: dist
           if-no-files-found: error
 
+  linux:
+    name: deb, rpm and AppImage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: docker run --rm -v "$PWD":/src ubuntu:24.04 /src/packaging/linux/build.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: dist
+          if-no-files-found: error
+
+  try:
+    name: Try on ${{ matrix.image }}
+    needs: linux
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:24.04", "ubuntu:latest", "debian:13", "fedora:latest", "opensuse/tumbleweed"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-packages
+          path: dist
+
+      - name: Install, start and remove
+        run: |
+          docker run --rm --cap-add SYS_ADMIN -v "$PWD":/src:ro ${{ matrix.image }} \
+            /src/packaging/linux/test.sh
+
   publish:
     name: GitHub release
     if: github.ref_type == 'tag'
-    needs: package
+    needs: [arch, linux, try]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: arch-package
           path: dist
+          merge-multiple: true
 
       - name: Publish
         env:
@@ -82,14 +116,48 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          package=$(cd dist && ls ./*.pkg.tar.zst)
-          url="https://github.com/$GH_REPO/releases/download/$TAG/${package#./}"
-          {
-            echo "Install or update on Arch, CachyOS, EndeavourOS and other Arch-based systems:"
-            echo
-            echo '```sh'
-            echo "sudo pacman -U $url"
-            echo '```'
-          } > notes.md
-          gh release create "$TAG" dist/* --verify-tag --title "$TAG" \
-            --notes-file notes.md --generate-notes
+          cd dist
+          sha256sum -- * > SHA256SUMS
+          arch=$(ls -- *.pkg.tar.zst)
+          deb=$(ls -- *.deb)
+          rpm=$(ls -- *.rpm)
+          appimage=$(ls -- *.AppImage)
+          url="https://github.com/$GH_REPO/releases/download/$TAG"
+          cat > ../notes.md <<EOF
+          Needs KDE Plasma 6 on Wayland. GNOME (stock Ubuntu and Fedora) and Cinnamon (Mint) are not supported yet.
+
+          Install or update on Arch, CachyOS, EndeavourOS and other Arch-based systems:
+
+          \`\`\`sh
+          sudo pacman -U $url/$arch
+          \`\`\`
+
+          Fedora KDE:
+
+          \`\`\`sh
+          sudo dnf install $url/$rpm
+          \`\`\`
+
+          openSUSE Tumbleweed:
+
+          \`\`\`sh
+          sudo zypper install --allow-unsigned-rpm $url/$rpm
+          \`\`\`
+
+          Debian 13+ and Kubuntu 26.04+: download [$deb]($url/$deb), then run this in the download folder:
+
+          \`\`\`sh
+          sudo apt install ./$deb
+          \`\`\`
+
+          Bazzite and other distros: download [$appimage]($url/$appimage), then run this in the download folder:
+
+          \`\`\`sh
+          chmod +x $appimage
+          ./$appimage
+          \`\`\`
+
+          **First install:** your user must be in the \`input\` group, see the [README](https://github.com/$GH_REPO#-install).
+          EOF
+          gh release create "$TAG" ./* --verify-tag --title "$TAG" \
+            --notes-file ../notes.md --generate-notes

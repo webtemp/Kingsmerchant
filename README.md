@@ -20,13 +20,13 @@ Built for KDE Plasma 6 on Wayland — no Electron, no browser, no stolen focus.
 ---
 
 Hover an item in game, press **Ctrl+C**, and a translucent popup shows the
-median asking price and the cheapest live listings — each with one-click
+price estimate and the cheapest live listings — each with one-click
 **Whisper / Invite / Hideout / Trade** actions. POE2 keeps keyboard focus the
 whole time, and the overlay stays hidden until your first copy.
 
 ## ✨ Features
 
-- ⚡ **Instant price check** — Ctrl+C on a hovered item shows the median price
+- ⚡ **Instant price check** — Ctrl+C on a hovered item shows a price estimate
   and cheapest listings, sampled live from the official trade API.
 - 🖱️ **One-click trade actions** — Whisper, Invite, Hideout, and Trade per
   listing (copied to your clipboard, since Wayland blocks typing into POE2).
@@ -38,7 +38,9 @@ whole time, and the overlay stays hidden until your first copy.
 - 💱 **Bulk currency exchange** — stackables are priced through the bulk
   exchange, backed by poe2scout with the official exchange as fallback.
 - 🤖 **ML price estimate** — a poeprices.info machine-learning badge for rares,
-  alongside the live-listings median.
+  alongside the estimate from live listings.
+- 🧮 **Your kind of price** — P25 of the 10 cheapest listings by default, or the
+  median of the cheapest 3, 5 or 10, or a trimmed average. Pick it in Settings.
 - 🖼️ **Seven looks** — pick the layout you like in game; it changes at once and
   keeps your item loaded (see [Looks](#️-looks)).
 - 🎨 **Theme manager** — accent colours + popup opacity from Settings or
@@ -54,14 +56,14 @@ whole time, and the overlay stays hidden until your first copy.
 ## 📸 Screenshots
 
 <div align="center">
-<img src="assets/screenshots/market.png" width="480" alt="Price check in the Market look: median price, stat filters and the cheapest listings" /><br/><sub><b>Market</b>, the default look</sub>
+<img src="assets/screenshots/market.png" width="480" alt="Price check in the Market look: price estimate, stat filters and the cheapest listings" /><br/><sub><b>Market</b>, the default look</sub>
 </div>
 
 One item in the other looks, with sample data. Switch between them in game.
 
 <table>
   <tr>
-    <td align="center"><img src="assets/screenshots/tooltip.png" height="440" alt="Tooltip look" /><br/><sub><b>Tooltip</b></sub></td>
+    <td align="center"><img src="assets/screenshots/trade-site.png" height="440" alt="Trade Site look" /><br/><sub><b>Trade Site</b></sub></td>
     <td align="center"><img src="assets/screenshots/ledger.png" height="440" alt="Ledger look" /><br/><sub><b>Ledger</b></sub></td>
   </tr>
   <tr>
@@ -86,6 +88,8 @@ One item in the other looks, with sample data. Switch between them in game.
 sudo usermod -aG input "$USER"
 ```
 
+On Bazzite, run `ujust add-user-to-input-group add` instead.
+
 Then **restart your computer**. Logging out is often not enough.
 
 > [!IMPORTANT]
@@ -94,6 +98,39 @@ Then **restart your computer**. Logging out is often not enough.
 > buttons (uinput write) need your user in the `input` group.
 
 ### 2. Install
+
+You need **KDE Plasma 6 on Wayland**. GNOME (stock Ubuntu and Fedora) and
+Cinnamon (Linux Mint) are **not supported yet**.
+
+#### Debian, Kubuntu, Fedora KDE, openSUSE
+
+Download the `.deb` or `.rpm` from the
+[latest release](https://github.com/webtemp/Kingsmerchant/releases/latest), then
+run the line for your distro in the download folder:
+
+```sh
+# Debian 13+, Kubuntu 26.04+
+sudo apt install ./kingsmerchant_*_amd64.deb
+
+# Fedora KDE
+sudo dnf install ./kingsmerchant-*.x86_64.rpm
+
+# openSUSE Tumbleweed
+sudo zypper install --allow-unsigned-rpm ./kingsmerchant-*.x86_64.rpm
+```
+
+#### Bazzite and other distros (AppImage)
+
+Download the `.AppImage` from the
+[latest release](https://github.com/webtemp/Kingsmerchant/releases/latest), then:
+
+```sh
+chmod +x kingsmerchant-*.AppImage
+./kingsmerchant-*.AppImage
+```
+
+If the Whisper and Invite buttons do nothing, do the
+[`/dev/uinput` step](assets/INSTALL.md#access-to-devuinput).
 
 #### Arch Linux (and Arch-based: Manjaro, EndeavourOS, CachyOS, Garuda)
 
@@ -137,6 +174,8 @@ run; `RUST_LOG=debug` turns on detailed logging.
 - **`wl-clipboard`** (`wl-paste`) to paste from your browser into Settings.
 - **`xdg-utils`** (`xdg-open`) for the trade-site / Craft of Exile links.
 - Membership in the **`input`** group (step 1 above).
+- **glibc 2.39+** on x86_64 for the `.deb`, `.rpm` and AppImage. The packages
+  install the tools above for you; the AppImage brings all but `xdg-open`.
 - The Rust toolchain (**1.98+**), plus **`cmake`**, **`clang`**, `git` and a C toolchain, to build
   from source (BoringSSL is built for the Cloudflare-bypass transport). On Arch,
   `./build arch` pulls these in automatically.
@@ -160,15 +199,15 @@ hijacked.
 Click the palette icon at the top of the popup, or the **Look** button in
 Settings, then click a card. The look changes at once and is saved.
 
-| Look         | What it is                                                         |
-| ------------ | ------------------------------------------------------------------ |
-| **Market**   | Dressed like the game's own trade window. The default.             |
-| **Tooltip**  | Reads like an item tooltip, price first. For quick checks.         |
-| **Two-Pane** | Prices on the left, filters on the right. For frequent traders.    |
-| **Strip**    | A slim price bar with sections that fold away. For a tidy screen. |
-| **Ledger**   | A bright paper sales form with big figures. For easy reading.      |
-| **Dial**     | Every listing on one price dial. For judging the market by eye.    |
-| **Floating** | Loose panels, game showing between them. If you dislike windows.   |
+| Look           | What it is                                                          |
+| -------------- | ------------------------------------------------------------------- |
+| **Market**     | Dressed like the game's own trade window. The default.              |
+| **Trade Site** | Laid out like the official trade site. If you know its search page. |
+| **Two-Pane**   | Prices on the left, filters on the right. For frequent traders.     |
+| **Strip**      | A slim price bar with sections that fold away. For a tidy screen.   |
+| **Ledger**     | A bright paper sales form with big figures. For easy reading.       |
+| **Dial**       | Every listing on one price dial. For judging the market by eye.     |
+| **Floating**   | Loose panels, game showing between them. If you dislike windows.    |
 
 ## ⚙️ Configuration
 
@@ -184,9 +223,11 @@ panel, and **hot-reloaded** on disk change — hand edits apply live.
 | `league` / `league_pinned` | Trade league; empty + unpinned = auto-resolve at startup     |
 | `trade_status`             | Which listings to search (`securable` / `online` / …)        |
 | `filter_min_percent`       | How tightly per-mod filter minimums are seeded from the roll |
+| `pricing`                  | How the big price is worked out: `p25`, `median` or `trimmed` |
+| `median_size`              | How many of the cheapest listings `median` uses: 3, 5 or 10 |
 | `hotkey_*`                 | Rebindable hotkeys (e.g. `"Ctrl+C"`, `"F5"`, `"Escape"`)     |
 | `poesessid`                | Trade-site session cookie — only for the Teleport button     |
-| `look`                     | `market`, `tooltip`, `two-pane`, `strip`, `ledger`, `dial` or `floating` |
+| `look`                     | `market`, `trade-site`, `two-pane`, `strip`, `ledger`, `dial` or `floating` |
 | `unfold`                   | What the Strip look opens with: `listings`, `filters`, `item` or `price` |
 | `theme`                    | The current look's accent colours + popup opacity (see below) |
 | `look_themes`              | The colours of the looks not in use                          |

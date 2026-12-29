@@ -1,7 +1,11 @@
 # Installing kingsmerchant (KDE Plasma 6 Wayland)
 
-This installs the binary, the launcher entry, and the icon into your user
-prefix (`~/.local`). Run from the repo root.
+There are ready-made packages for Arch, Debian, Kubuntu, Fedora KDE, openSUSE and
+Bazzite: see the [README](../README.md#-install). GNOME (stock Ubuntu and Fedora)
+and Cinnamon (Linux Mint) are not supported yet.
+
+The steps below build from source and install the binary, the launcher entry, and
+the icon into your user prefix (`~/.local`). Run from the repo root.
 
 ## 1. First: input group (global hotkeys)
 
@@ -13,6 +17,17 @@ sudo usermod -aG input "$USER"
 ```
 
 Then **restart your computer**. Logging out is often not enough.
+
+### Access to `/dev/uinput`
+
+The Whisper and Invite buttons type through `/dev/uinput`. The `.deb` and `.rpm`
+set this up, and so do most Steam packages. With the AppImage or a source build,
+if the buttons do nothing, run this once and restart:
+
+```sh
+echo 'KERNEL=="uinput", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"' |
+  sudo tee /etc/udev/rules.d/80-kingsmerchant-uinput.rules
+```
 
 ## 2. Build the release binary
 

@@ -1,0 +1,7 @@
+#!/bin/sh
+here=$(dirname "$(readlink -f "$0")")
+# Set by the AppImage runtime; it would rename every command a host zsh runs.
+unset ARGV0
+# Last, so the host's own tools win.
+export PATH="$PATH:$here/usr/bin"
+exec "$here/usr/bin/kingsmerchant" "$@"
