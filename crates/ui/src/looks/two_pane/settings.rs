@@ -8,9 +8,11 @@ use egui_phosphor::regular as ph;
 
 use super::Screens;
 use super::SURFACE_ROUNDING;
+use crate::asking::{MEDIAN_SIZES, PRICINGS};
 use crate::config::{Config, ThemeConfig};
 use crate::looks::common::colors::{parse_hex, presets, to_hex};
 use crate::looks::common::dropdown;
+use crate::looks::common::tips;
 use crate::looks::common::{copy_session_id, field, session_help};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
@@ -272,7 +274,7 @@ impl Screens<'_> {
     }
 
     fn general_page(&mut self, ui: &mut Ui, edits: &mut Edits) {
-        row(ui, "League", "", |ui| {
+        explained(ui, "League", tips::LEAGUE, "", |ui| {
             if self.app.leagues.is_empty() {
                 let tone = Tone::of(ui);
                 ui.label(egui::RichText::new(&self.app.config.league).color(tone.ink3));
@@ -301,7 +303,7 @@ impl Screens<'_> {
                 }
             }
         });
-        row(ui, "Realm", "Applies after a restart", |ui| {
+        explained(ui, "Realm", tips::REALM, "Applies after a restart", |ui| {
             let realm = self.app.config.realm.as_deref().unwrap_or("pc");
             let current = REALMS.iter().position(|r| *r == realm).unwrap_or(0);
             let options = [("PC", ""), ("PlayStation", ""), ("Xbox", "")];
@@ -313,32 +315,32 @@ impl Screens<'_> {
                 }
             }
         });
-        row(ui, "Listings", "Which sellers a search includes", |ui| {
+        let help = "Which sellers a search includes";
+        explained(ui, "Listings", tips::SELLERS, help, |ui| {
             if pick(
                 ui,
                 "status",
                 TRADE_STATUSES,
                 &mut self.app.config.trade_status,
+                tips::sellers,
             ) {
                 edits.changed = true;
                 edits.requery = true;
             }
         });
-        row(
-            ui,
-            "Popup position",
-            "Drag any empty part of the popup to fix it in place",
-            |ui| {
-                edits.changed |= pick(
-                    ui,
-                    "position",
-                    POSITION_MODES,
-                    &mut self.app.config.position_mode,
-                );
-            },
-        );
+        let help = "Drag any empty part of the popup to fix it in place";
+        explained(ui, "Popup position", tips::POSITION, help, |ui| {
+            edits.changed |= pick(
+                ui,
+                "position",
+                POSITION_MODES,
+                &mut self.app.config.position_mode,
+                tips::position,
+            );
+        });
         if self.app.config.position_mode == "fixed" {
-            row(ui, "Fixed at", "Pixels from the top left", |ui| {
+            let help = "Pixels from the top left";
+            explained(ui, "Fixed at", tips::FIXED, help, |ui| {
                 for (prefix, value) in [
                     ("y ", &mut self.app.config.fixed_y),
                     ("x ", &mut self.app.config.fixed_x),
@@ -350,7 +352,7 @@ impl Screens<'_> {
             });
         }
         let help = "How far below your roll each minimum starts";
-        row(ui, "Roll tolerance", help, |ui| {
+        explained(ui, "Roll tolerance", tips::TOLERANCE, help, |ui| {
             let mut tolerance = 100u32.saturating_sub(self.app.config.filter_min_percent);
             let resp = slider(ui, &mut tolerance, 0..=20, |v| format!("{v}%"));
             self.app.config.filter_min_percent = 100 - tolerance.min(100);
@@ -360,8 +362,33 @@ impl Screens<'_> {
                 edits.reseed = true;
             }
         });
+        explained(
+            ui,
+            "Price estimate",
+            tips::PRICING,
+            self.app.config.pricing_help(),
+            |ui| {
+                let value = &mut self.app.config.pricing;
+                edits.changed |= pick(ui, "pricing", PRICINGS, value, tips::pricing);
+            },
+        );
+        if self.app.config.pricing == "median" {
+            explained(ui, "Median of", tips::MEDIAN, "", |ui| {
+                let mut size = self.app.config.median_size.to_string();
+                if pick(
+                    ui,
+                    "median-size",
+                    MEDIAN_SIZES,
+                    &mut size,
+                    tips::median_size,
+                ) {
+                    self.app.config.median_size = size.parse().unwrap_or_default();
+                    edits.changed = true;
+                }
+            });
+        }
         let help = "How long a repeat check reuses its result";
-        row(ui, "Cache lifetime", help, |ui| {
+        explained(ui, "Cache lifetime", tips::REUSE, help, |ui| {
             let range = 0..=crate::config::MAX_CACHE_TTL_SECS;
             let resp = slider(
                 ui,
@@ -374,25 +401,33 @@ impl Screens<'_> {
             );
             edits.changed |= settled(&resp);
         });
-        row(ui, "Leave implicit modifiers unticked", "", |ui| {
+        let label = "Leave implicit modifiers unticked";
+        explained(ui, label, tips::IMPLICITS, "", |ui| {
             if switch(ui, &mut self.app.config.implicits_off_by_default).changed() {
                 edits.changed = true;
                 edits.reseed = true;
             }
         });
         let help = "Logs frame rate and resizes once a second, for diagnosing lag";
-        row(ui, "Performance metrics", help, |ui| {
+        explained(ui, "Performance metrics", tips::PERF, help, |ui| {
             edits.changed |= switch(ui, &mut self.app.config.perf_metrics).changed();
         });
-        row(ui, "Log level", "Applies after a restart", |ui| {
-            if pick(ui, "log-level", LOG_LEVELS, &mut self.app.config.log_level) {
+        let help = "Applies after a restart";
+        explained(ui, "Log level", tips::LOG_LEVEL, help, |ui| {
+            if pick(
+                ui,
+                "log-level",
+                LOG_LEVELS,
+                &mut self.app.config.log_level,
+                tips::log_level,
+            ) {
                 edits.changed = true;
                 edits.restart = true;
             }
         });
         ui.add_space(8.0);
         let path = format!("Saved in {}", Config::path().display());
-        fine_print(ui, &path);
+        kit::tip(fine_print(ui, &path), tips::CONFIG_FILE);
         ui.add_space(8.0);
     }
 
@@ -401,6 +436,7 @@ impl Screens<'_> {
         let title = line(ui, "POESESSID", semibold(14.0), tone.ink, 200.0);
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
         let after = centred_y(ui.painter(), rect.left(), rect.center().y, title);
+        name_tip(ui, rect.with_max_x(after), "POESESSID", tips::SESSION);
         let has_session = self.app.config.poesessid.is_some();
         if let Some((glyph, color, text)) = session_state(&self.app.session_status, has_session) {
             let y = rect.center().y;
@@ -415,11 +451,11 @@ impl Screens<'_> {
         ui.add_space(14.0);
         rule(ui);
         let help = "Passes the trade site's bot check by posing as Chrome";
-        let mut bypass = row(ui, "Cloudflare bypass", help, |ui| {
+        let mut bypass = explained(ui, "Cloudflare bypass", tips::CLOUDFLARE, help, |ui| {
             switch(ui, &mut self.app.config.impersonate).changed()
         });
         if self.app.config.impersonate {
-            row(ui, "cf_clearance", "", |ui| {
+            explained(ui, "cf_clearance", tips::CLEARANCE, "", |ui| {
                 let mut value = self.app.config.cf_clearance.clone().unwrap_or_default();
                 if secret_field(ui, "cf", &mut value, "Cookie value", 260.0, false).changed() {
                     let trimmed = value.trim().to_string();
@@ -513,7 +549,9 @@ impl Screens<'_> {
                 "Works from any window",
             ),
         ] {
-            row(ui, label, help, |ui| self.binding(ui, slot));
+            explained(ui, label, tips::hotkey(slot), help, |ui| {
+                self.binding(ui, slot);
+            });
         }
         ui.add_space(6.0);
         rule(ui);
@@ -521,7 +559,8 @@ impl Screens<'_> {
             (HotkeySlot::Macro, "Hideout macro", "/hideout"),
             (HotkeySlot::Macro2, "Exit macro", "/exit"),
         ] {
-            row(ui, label, "Sends this line to chat", |ui| {
+            let help = "Sends this line to chat";
+            explained(ui, label, tips::hotkey(slot), help, |ui| {
                 self.binding(ui, slot);
                 ui.add_space(10.0);
                 let command = if slot == HotkeySlot::Macro {
@@ -530,11 +569,12 @@ impl Screens<'_> {
                     &mut self.app.config.macro2_command
                 };
                 if let Some(command) = command {
-                    edits.changed |= field(ui, command, "", 118.0).changed();
+                    let resp = field(ui, command, "", 118.0);
+                    edits.changed |= kit::tip(resp, tips::MACRO).changed();
                     ui.add_space(10.0);
                 }
                 let mut enabled = command.is_some();
-                if switch(ui, &mut enabled).changed() {
+                if kit::tip(switch(ui, &mut enabled), tips::MACRO).changed() {
                     *command = enabled.then(|| default.to_string());
                     edits.changed = true;
                 }
@@ -543,7 +583,7 @@ impl Screens<'_> {
         ui.add_space(6.0);
         rule(ui);
         let help = "Leaves these keys alone in every other window";
-        row(ui, "Only while POE2 is focused", help, |ui| {
+        explained(ui, "Only while POE2 is focused", tips::FOCUS, help, |ui| {
             if switch(ui, &mut self.app.config.require_poe2_focus).changed() {
                 edits.changed = true;
                 self.app.hotkeys.apply_config(&self.app.config);
@@ -581,10 +621,8 @@ impl Screens<'_> {
         let text = line(ui, text, semibold(12.5), ink, 108.0);
         let x = cap.center().x - text.size().x / 2.0;
         centred_y(ui.painter(), x, cap.center().y, text);
-        if resp
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .clicked()
-        {
+        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        if kit::tip(resp, "Click, then press the new keys").clicked() {
             self.app.recording_hotkey = if recording { None } else { Some(slot) };
         }
     }
@@ -605,7 +643,7 @@ impl Screens<'_> {
         });
         ui.add_space(14.0);
         let help = "Lower lets the game show through; text stays solid";
-        row(ui, "Background opacity", help, |ui| {
+        explained(ui, "Background opacity", tips::OPACITY, help, |ui| {
             let mut percent =
                 (self.app.config.theme.opacity.clamp(0.0, 1.0) * 100.0).round() as u32;
             let resp = slider(ui, &mut percent, 30..=100, |v| format!("{v}%"));
@@ -617,20 +655,45 @@ impl Screens<'_> {
         ui.add_space(4.0);
         let theme = &mut self.app.config.theme;
         let colours = [
-            ("Price and accents", &mut theme.accent_gold),
-            ("Modifier text", &mut theme.affix_blue),
-            ("Online sellers", &mut theme.online_dot),
-            ("Price pane", &mut theme.header_bg),
-            ("Search pane", &mut theme.overlay_fill),
-            ("Border", &mut theme.overlay_stroke),
+            (
+                "Price and accents",
+                "The big price, and highlights such as buttons, switches, tabs and the price chart.",
+                &mut theme.accent_gold,
+            ),
+            (
+                "Modifier text",
+                "The text of ordinary mods on items, and the poeprices estimate.",
+                &mut theme.affix_blue,
+            ),
+            (
+                "Online sellers",
+                "The dot that marks a seller as online, and the ticks that show something worked.",
+                &mut theme.online_dot,
+            ),
+            (
+                "Price pane",
+                "The background of the left pane with the price and listings, and of this page list.",
+                &mut theme.header_bg,
+            ),
+            (
+                "Search pane",
+                "The background of the right pane with the filters, these settings, menus and \
+                 tooltips.",
+                &mut theme.overlay_fill,
+            ),
+            (
+                "Border",
+                "The thin line around the edge of the popup.",
+                &mut theme.overlay_stroke,
+            ),
         ];
         let area = ui.available_rect_before_wrap();
         let half = (area.width() - 24.0) / 2.0;
         let mut touched = false;
-        for (i, (label, hex)) in colours.into_iter().enumerate() {
+        for (i, (label, about, hex)) in colours.into_iter().enumerate() {
             let at = vec2((i % 2) as f32 * (half + 24.0), (i / 2) as f32 * 38.0);
             let slot = Rect::from_min_size(area.min + at, vec2(half, 38.0));
-            touched |= colour_cell(ui, slot, label, hex);
+            touched |= colour_cell(ui, slot, label, about, hex);
         }
         ui.allocate_exact_size(vec2(area.width(), 3.0 * 38.0), Sense::hover());
         ui.add_space(8.0);
@@ -704,22 +767,56 @@ fn row<R>(ui: &mut Ui, label: &str, help: &str, add: impl FnOnce(&mut Ui) -> R) 
     add(&mut child)
 }
 
+fn name_tip(ui: &Ui, words: Rect, label: &str, text: &str) {
+    let resp = ui.interact(words, Id::unique(("about", label)), Sense::hover());
+    kit::tip(resp, text);
+}
+
+fn explained<R>(
+    ui: &mut Ui,
+    label: &str,
+    text: &str,
+    help: &str,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let start = ui.cursor().min;
+    let mut controls = start.x;
+    let shown = row(ui, label, help, |ui| {
+        let shown = add(ui);
+        controls = ui.min_rect().left();
+        shown
+    });
+    let end = pos2(controls - 8.0, ui.min_rect().bottom());
+    name_tip(ui, Rect::from_min_max(start, end), label, text);
+    shown
+}
+
 fn rule(ui: &mut Ui) {
     let rect = ui.available_rect_before_wrap();
     kit::hairline(ui, rect.x_range().into(), rect.top());
     ui.add_space(6.0);
 }
 
-fn fine_print(ui: &mut Ui, text: &str) {
+fn fine_print(ui: &mut Ui, text: &str) -> egui::Response {
     let tone = Tone::of(ui);
     let text = para(ui, text, regular(12.5), tone.ink3, ui.available_width());
-    let (rect, _) = ui.allocate_exact_size(text.size(), Sense::hover());
+    let (rect, resp) = ui.allocate_exact_size(text.size(), Sense::hover());
     ui.painter().galley(rect.min, text, tone.ink3);
+    resp
 }
 
-fn pick(ui: &mut Ui, salt: &str, options: &[(&str, &str)], value: &mut String) -> bool {
+fn pick(
+    ui: &mut Ui,
+    salt: &str,
+    options: &[(&str, &str)],
+    value: &mut String,
+    about: fn(&str) -> &'static str,
+) -> bool {
     let current = options.iter().position(|(id, _)| id == value).unwrap_or(0);
-    let labels: Vec<_> = options.iter().map(|(_, label)| (*label, "")).collect();
+    let labels: Vec<_> = options
+        .iter()
+        .map(|(id, label)| (*label, about(id)))
+        .collect();
     match select(ui, salt, current, &labels, Some(CONTROL_W)) {
         Some(i) if i != current => {
             *value = options[i].0.to_string();
@@ -878,11 +975,11 @@ fn preset_tile(ui: &mut Ui, width: f32, name: &str, theme: &ThemeConfig, active:
     let ink = if active { tone.ink } else { tone.ink2 };
     let name = line(ui, name, medium(12.5), ink, width);
     centred_y(painter, rect.left() + 1.0, rect.bottom() - 11.0, name);
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    kit::tip(resp, tips::PRESETS).clicked()
 }
 
-fn colour_cell(ui: &Ui, rect: Rect, label: &str, hex: &mut String) -> bool {
+fn colour_cell(ui: &Ui, rect: Rect, label: &str, about: &str, hex: &mut String) -> bool {
     let tone = Tone::of(ui);
     let id = Id::unique("theme-colour").with(label);
     let resp = ui.interact(rect, id, Sense::click());
@@ -901,8 +998,7 @@ fn colour_cell(ui: &Ui, rect: Rect, label: &str, hex: &mut String) -> bool {
     centred_y(ui.painter(), rect.left() + 32.0, y, label);
     let code = line(ui, hex.as_str(), regular(12.5), tone.ink3, 70.0);
     right_aligned(ui.painter(), rect.right(), y, code);
-    if resp
-        .clone()
+    if kit::tip(resp.clone(), about)
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
     {

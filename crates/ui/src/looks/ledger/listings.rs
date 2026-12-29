@@ -111,7 +111,7 @@ pub(super) struct Hovered {
 impl Screens<'_> {
     pub(super) fn listings_sheet(&self, ui: &mut Ui, r: Rect, asked: &mut Asked) {
         let median = match &self.app.phase {
-            Phase::Done(pc) => pc.median_price(),
+            Phase::Done(pc) => self.app.asking_price(pc),
             _ => None,
         };
         let pager = self.app.pager();
@@ -160,7 +160,12 @@ impl Screens<'_> {
         };
         // The slip can cover the big figure, so it repeats it.
         let median = median.map_or(String::new(), |p| {
-            format!("median {} {}", fmt_amount(p.amount), p.currency)
+            format!(
+                "{} {} {}",
+                self.app.pricing_name(),
+                fmt_amount(p.amount),
+                p.currency
+            )
         });
         let figure = r.top() - UNDER_FIGURE;
         let row = hovered.row;

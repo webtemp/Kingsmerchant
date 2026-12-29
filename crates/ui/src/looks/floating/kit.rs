@@ -366,7 +366,7 @@ fn select_all_on_first_click(ui: &Ui, response: &Response, value: &str) {
     }
 }
 
-pub(super) fn switch(ui: &Ui, rect: Rect, id: Id, on: &mut bool) -> bool {
+pub(super) fn switch(ui: &Ui, rect: Rect, id: Id, on: &mut bool) -> Response {
     let response = hit(ui, rect, id);
     if response.clicked() {
         *on = !*on;
@@ -391,7 +391,7 @@ pub(super) fn switch(ui: &Ui, rect: Rect, id: Id, on: &mut bool) -> bool {
     };
     ui.painter()
         .circle_filled(pos2(x, track.center().y), 6.0, knob);
-    response.clicked()
+    response
 }
 
 pub(super) struct Slid {

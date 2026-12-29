@@ -1,10 +1,12 @@
 use egui::ecolor::Hsva;
-use egui::{pos2, vec2, Align, Color32, Id, Painter, Pos2, Rect, Ui};
+use egui::{pos2, vec2, Align, Color32, Id, Painter, Pos2, Rect, Response, Ui};
 use egui_phosphor::regular as ph;
 
 use super::Screens;
+use crate::asking::{MEDIAN_SIZES, PRICINGS};
 use crate::config::{Config, MAX_CACHE_TTL_SECS};
 use crate::looks::common::colors::{parse_hex, presets, to_hex};
+use crate::looks::common::tips;
 use crate::looks::common::{copy_session_id, session_help, SESSION_REFUSED};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
@@ -41,41 +43,57 @@ const REALMS: &[(&str, &str, &str)] = &[
     ("xbox", "Xbox", ""),
 ];
 
-const TRADE_STATUSES: &[(&str, &str, &str)] = &[
-    ("securable", "Instant Buyout", ""),
-    ("online", "Online", "Online sellers, traded in person"),
-    ("available", "Online + Buyout", ""),
-    ("any", "Any", "Includes offline sellers"),
+const TRADE_STATUSES: &[(&str, &str)] = &[
+    ("securable", "Instant Buyout"),
+    ("online", "Online"),
+    ("available", "Online + Buyout"),
+    ("any", "Any"),
 ];
 
-const POSITION_MODES: &[(&str, &str, &str)] = &[
-    ("center", "Center", "The middle of the game's monitor"),
-    ("fixed", "Fixed", "Where you last dragged it"),
-];
+const POSITION_MODES: &[(&str, &str)] = &[("center", "Center"), ("fixed", "Fixed")];
 
 /// `auto` = error in release, debug in dev; the rest map to tracing levels.
-const LOG_LEVELS: &[(&str, &str, &str)] = &[
-    ("auto", "Auto", ""),
-    ("off", "Off", ""),
-    ("error", "Error", ""),
-    ("warn", "Warn", ""),
-    ("info", "Info", ""),
-    ("debug", "Debug", ""),
-    ("trace", "Trace", ""),
+const LOG_LEVELS: &[(&str, &str)] = &[
+    ("auto", "Auto"),
+    ("off", "Off"),
+    ("error", "Error"),
+    ("warn", "Warn"),
+    ("info", "Info"),
+    ("debug", "Debug"),
+    ("trace", "Trace"),
 ];
 
-const COLOURS: &[&str] = &[
-    "Price dial",
-    "Mod text",
-    "Online dot",
-    "Highlight",
-    "Background",
-    "Border",
+const COLOURS: &[(&str, &str)] = &[
+    (
+        "Price dial",
+        "The big price dial, and highlights such as titles, chosen options, switches and sliders.",
+    ),
+    (
+        "Mod text",
+        "The text of ordinary mods, on the item and in the search filters.",
+    ),
+    (
+        "Online dot",
+        "The dot beside sellers who are online, and the ticks that show something worked.",
+    ),
+    (
+        "Highlight",
+        "The fill of what you point at, the current page's button and switches that are off.",
+    ),
+    (
+        "Background",
+        "The fill of the bars and the ring round the dial; text turns light or dark to suit it.",
+    ),
+    (
+        "Border",
+        "The thin outline round every bar and round the price dial.",
+    ),
 ];
+
+const SHADES: [&str; 3] = ["Hue", "Saturation", "Brightness"];
 
 const SESSION_HELP: &str = "Optional, for the hideout teleport. Hover here to see how to get it.";
 const CLEARANCE_HELP: &str = "From the same cookies. Expires in a few hours, then paste a new one.";
-const CLEARANCE_MORE: &str = "It is tied to your IP address and browser.";
 
 #[derive(Default)]
 struct Edits {
@@ -118,6 +136,12 @@ impl Rows<'_> {
         rect.with_min_x(start)
     }
 
+    fn explained(&mut self, ui: &mut Ui, label: &str, help: &str) -> Rect {
+        let rect = self.labelled(ui, label, "");
+        explain(ui, rect, label, help);
+        rect
+    }
+
     fn prose(&mut self, ui: &mut Ui, text: &str, more: &str) {
         let rect = self.plain(ui);
         let galley = kit::shrink(ui, text, 14.0, rect.width(), theme::dim());
@@ -129,14 +153,14 @@ impl Rows<'_> {
     fn switch(&mut self, ui: &mut Ui, label: &str, help: &str, on: &mut bool) -> bool {
         let blade = self.blade(ui);
         let id = Id::unique("switch").with(label);
-        let whole = ui.interact(blade.rect(), id.with("row"), egui::Sense::hover());
         blade.paint(ui.painter(), theme::ink(), theme::rim());
         self.wings.content(ui);
         let rect = blade.inner();
         let galley = kit::line(ui, &[(label, medium(15.0), theme::text())], rect.width());
         kit::left(ui.painter(), rect, galley);
-        kit::tip(ui, &whole, help);
-        kit::switch(ui, blade.rect().with_max_x(rect.max.x), id, on)
+        let row = kit::switch(ui, blade.rect().with_max_x(rect.max.x), id, on);
+        kit::tip(ui, &row, help);
+        row.clicked()
     }
 }
 
@@ -317,7 +341,9 @@ impl Screens<'_> {
         let version = kit::right(ui.painter(), rect, version);
         let room = version.left() - rect.left() - 14.0;
         let path = kit::shrink(ui, &path, 14.0, room, theme::dim());
-        kit::left(ui.painter(), rect, path);
+        let path = kit::left(ui.painter(), rect, path);
+        let about = ui.interact(path, Id::unique("config-path"), egui::Sense::hover());
+        kit::tip(ui, &about, tips::CONFIG_FILE);
     }
 
     fn settings_notices(&mut self, ui: &mut Ui, bottom: f32) {
@@ -403,9 +429,9 @@ impl Screens<'_> {
         rows: &mut Rows,
         edits: &mut Edits,
     ) {
-        let rect = rows.labelled(ui, "League", "");
+        let rect = rows.explained(ui, "League", tips::LEAGUE);
         let label = format!("{}  {}", self.app.config.league, ph::CARET_DOWN);
-        if text_button(ui, rect, Id::unique("pick-league"), &label, false)
+        if text_button(ui, rect, Id::unique("pick-league"), &label, false).clicked()
             && !self.app.leagues.is_empty()
         {
             self.app.looks.floating.picking_league = true;
@@ -413,6 +439,7 @@ impl Screens<'_> {
 
         // Realm is read into the request URL at startup.
         let rect = rows.labelled(ui, "Realm", "  after a restart");
+        explain(ui, rect, "Realm", tips::REALM);
         let current = self.app.config.realm.clone().unwrap_or_else(|| "pc".into());
         if let Some(realm) = kit::options(ui, rect, Id::unique("realm"), REALMS, current.as_str()) {
             self.app.config.realm = (realm != "pc").then(|| realm.to_string());
@@ -420,14 +447,15 @@ impl Screens<'_> {
             edits.restart = true;
         }
 
-        let rect = rows.labelled(ui, "Sellers", "");
+        let rect = rows.explained(ui, "Sellers", tips::SELLERS);
         let current = match self.app.config.trade_status.as_str() {
-            status if TRADE_STATUSES.iter().any(|(id, ..)| *id == status) => status,
+            status if TRADE_STATUSES.iter().any(|(id, _)| *id == status) => status,
             _ => "securable",
         }
         .to_string();
         let id = Id::unique("trade-status");
-        if let Some(status) = kit::options(ui, rect, id, TRADE_STATUSES, current.as_str()) {
+        let options = with_help(TRADE_STATUSES, tips::sellers);
+        if let Some(status) = kit::options(ui, rect, id, &options, current.as_str()) {
             self.app.config.trade_status = status.to_string();
             edits.changed = true;
             edits.requery = true;
@@ -437,13 +465,15 @@ impl Screens<'_> {
         rows.prose(ui, SESSION_HELP, &session_help());
 
         let mut bypass = self.app.config.impersonate;
-        let help = "Sends requests with a Chrome TLS fingerprint to pass Cloudflare's bot check. \
-                    Needs a cf_clearance cookie.";
-        let mut bypass_changed =
-            rows.switch(ui, "Cloudflare bypass (pose as Chrome)", help, &mut bypass);
+        let mut bypass_changed = rows.switch(
+            ui,
+            "Cloudflare bypass (pose as Chrome)",
+            tips::CLOUDFLARE,
+            &mut bypass,
+        );
         self.app.config.impersonate = bypass;
         if bypass && !bypass_changed {
-            let rect = rows.labelled(ui, "cf_clearance", "");
+            let rect = rows.explained(ui, "cf_clearance", tips::CLEARANCE);
             let mut value = self.app.config.cf_clearance.clone().unwrap_or_default();
             let field = Field {
                 id: Id::unique("cf-clearance"),
@@ -457,7 +487,7 @@ impl Screens<'_> {
                 self.app.config.cf_clearance = (!trimmed.is_empty()).then_some(trimmed);
                 bypass_changed = true;
             }
-            rows.prose(ui, CLEARANCE_HELP, CLEARANCE_MORE);
+            rows.prose(ui, CLEARANCE_HELP, tips::CLEARANCE);
         }
         if bypass_changed {
             edits.changed = true;
@@ -473,7 +503,7 @@ impl Screens<'_> {
         rows: &mut Rows,
         edits: &mut Edits,
     ) {
-        let rect = rows.labelled(ui, "POESESSID", "");
+        let rect = rows.explained(ui, "POESESSID", tips::SESSION);
         let mut sid = self.app.config.poesessid.clone().unwrap_or_default();
         let shown_id = Id::unique("show-poesessid");
         let shown = ui.data(|d| d.get_temp::<bool>(shown_id).unwrap_or(false));
@@ -526,7 +556,8 @@ impl Screens<'_> {
         let tolerance = 100u32.saturating_sub(self.app.config.filter_min_percent);
         let shown = format!("{tolerance}%");
         let mut value = tolerance as f32;
-        let slid = slider_row(ui, rows, "Roll tolerance", &shown, &mut value, 20.0);
+        let help = tips::TOLERANCE;
+        let slid = slider_row(ui, rows, "Roll tolerance", help, &shown, &mut value, 20.0);
         self.app.config.filter_min_percent = 100 - (value.round() as u32).min(100);
         // Commit only when adjusting finishes, so a drag fires one query.
         if slid {
@@ -539,10 +570,32 @@ impl Screens<'_> {
             "",
         );
 
+        let rect = rows.explained(ui, "Price estimate", tips::PRICING);
+        let options = with_help(PRICINGS, tips::pricing);
+        let current = self.app.config.pricing.clone();
+        let id = Id::unique("pricing");
+        if let Some(chosen) = kit::options(ui, rect, id, &options, current.as_str()) {
+            self.app.config.pricing = chosen.to_string();
+            edits.changed = true;
+        }
+        if self.app.config.pricing == "median" {
+            let rect = rows.explained(ui, "Median of", tips::MEDIAN);
+            let options = with_help(MEDIAN_SIZES, tips::median_size);
+            let size = self.app.config.median_size.to_string();
+            let id = Id::unique("median-size");
+            if let Some(chosen) = kit::options(ui, rect, id, &options, size.as_str()) {
+                self.app.config.median_size = chosen.parse().unwrap_or_default();
+                edits.changed = true;
+            }
+        } else {
+            rows.prose(ui, self.app.config.pricing_help(), "");
+        }
+
         let shown = format!("{} s", self.app.config.cache_ttl_secs);
         let mut value = self.app.config.cache_ttl_secs as f32;
         let most = MAX_CACHE_TTL_SECS as f32;
-        edits.changed |= slider_row(ui, rows, "Keep results for", &shown, &mut value, most);
+        let label = "Keep results for";
+        edits.changed |= slider_row(ui, rows, label, tips::REUSE, &shown, &mut value, most);
         self.app.config.cache_ttl_secs = value.round() as u32;
         rows.prose(
             ui,
@@ -551,7 +604,8 @@ impl Screens<'_> {
         );
 
         let mut off = self.app.config.implicits_off_by_default;
-        if rows.switch(ui, "Leave implicit mods unticked", "", &mut off) {
+        let label = "Leave implicit mods unticked";
+        if rows.switch(ui, label, tips::IMPLICITS, &mut off) {
             self.app.config.implicits_off_by_default = off;
             edits.changed = true;
             edits.reseed = true;
@@ -588,12 +642,19 @@ impl Screens<'_> {
             ),
         ];
         for (slot, label, current) in table {
-            let rect = rows.labelled(ui, label, "");
+            let rect = rows.explained(ui, label, tips::hotkey(slot));
             let cap = rect.with_min_x(rect.max.x - KEYCAP);
             let recording = self.app.recording_hotkey == Some(slot);
             let text = if recording { "Press keys…" } else { &current };
             let id = Id::unique("hotkey").with(label);
-            if text_button(ui, cap, id, text, recording) {
+            let key = text_button(ui, cap, id, text, recording);
+            let help = if recording {
+                "Press the new keys, or Esc to cancel"
+            } else {
+                "Click, then press the new keys"
+            };
+            kit::tip(ui, &key, help);
+            if key.clicked() {
                 // Clicking the active row cancels, else (re)starts recording.
                 self.app.recording_hotkey = (!recording).then_some(slot);
             }
@@ -609,7 +670,7 @@ impl Screens<'_> {
         }
         let mut focused = self.app.config.require_poe2_focus;
         let label = "Only listen while PoE2 is focused";
-        if rows.switch(ui, label, "", &mut focused) {
+        if rows.switch(ui, label, tips::FOCUS, &mut focused) {
             self.app.config.require_poe2_focus = focused;
             edits.changed = true;
             self.app.hotkeys.apply_config(&self.app.config);
@@ -642,7 +703,7 @@ impl Screens<'_> {
         // 30% floor so the blades can't vanish.
         let mut percent = (self.app.config.theme.opacity.clamp(0.0, 1.0) * 100.0).round();
         let shown = format!("{percent}%");
-        let rect = rows.labelled(ui, "Opacity", "");
+        let rect = rows.explained(ui, "Opacity", tips::OPACITY);
         let (track, value) = slider_parts(rect);
         let at = (percent - 30.0) / 70.0;
         let id = Id::unique("opacity");
@@ -678,7 +739,8 @@ impl Screens<'_> {
         });
         for (row, names) in COLOURS.chunks(2).enumerate() {
             let blade = rows.blade(ui);
-            for (col, (piece, name)) in blade.split(&[1.0, 1.0]).iter().zip(names).enumerate() {
+            let pieces = blade.split(&[1.0, 1.0]);
+            for (col, (piece, (name, help))) in pieces.iter().zip(names).enumerate() {
                 let i = row * 2 + col;
                 let active = editing.is_some_and(|(open, _)| open == i);
                 if swatch_key(
@@ -686,6 +748,7 @@ impl Screens<'_> {
                     piece,
                     Id::unique("colour").with(i),
                     name,
+                    help,
                     current[i],
                     active,
                 ) {
@@ -697,8 +760,8 @@ impl Screens<'_> {
             let id = Id::unique("colour-slider").with(*i);
             let hue = *hsva;
             let mut moved = false;
-            for (part, name) in ["Hue", "Saturation", "Brightness"].into_iter().enumerate() {
-                let rect = rows.labelled(ui, name, "");
+            for (part, name) in SHADES.into_iter().enumerate() {
+                let rect = rows.explained(ui, name, tips::SHADES[part]);
                 let value = match part {
                     0 => &mut hsva.h,
                     1 => &mut hsva.s,
@@ -720,7 +783,7 @@ impl Screens<'_> {
                 edits.changed |= slid.settled;
             }
             let mut hex = to_hex(current[*i]);
-            let rect = rows.labelled(ui, "Hex", "");
+            let rect = rows.explained(ui, "Hex", tips::HEX);
             let field = Field {
                 id: id.with("hex"),
                 hint: "#rrggbb",
@@ -764,15 +827,16 @@ impl Screens<'_> {
     }
 
     fn system_settings(&mut self, ui: &mut Ui, rows: &mut Rows, edits: &mut Edits) {
-        let rect = rows.labelled(ui, "Popup position", "");
+        let rect = rows.explained(ui, "Popup position", tips::POSITION);
         let fixed = self.app.config.position_mode == "fixed";
         let current = if fixed { "fixed" } else { "center" };
         let id = Id::unique("position-mode");
-        if let Some(mode) = kit::options(ui, rect, id, POSITION_MODES, current) {
+        let options = with_help(POSITION_MODES, tips::position);
+        if let Some(mode) = kit::options(ui, rect, id, &options, current) {
             self.app.config.position_mode = mode.to_string();
             edits.changed = true;
         } else if fixed {
-            let rect = rows.labelled(ui, "Top left corner", "");
+            let rect = rows.explained(ui, "Top left corner", tips::FIXED);
             let mut x = rect.max.x;
             for (name, value) in [
                 ("y", &mut self.app.config.fixed_y),
@@ -792,27 +856,44 @@ impl Screens<'_> {
         }
 
         let mut metrics = self.app.config.perf_metrics;
-        let help = "Logs frame rate, longest frame and resizes once a second to the `perf` \
-                    tracing target. For diagnosing lag.";
-        if rows.switch(ui, "Log performance", help, &mut metrics) {
+        if rows.switch(ui, "Log performance", tips::PERF, &mut metrics) {
             self.app.config.perf_metrics = metrics;
             edits.changed = true;
         }
 
-        let rect = rows.labelled(ui, "Log level", "");
+        let rect = rows.explained(ui, "Log level", tips::LOG_LEVEL);
         let current = match self.app.config.log_level.as_str() {
-            level if LOG_LEVELS.iter().any(|(id, ..)| *id == level) => level,
+            level if LOG_LEVELS.iter().any(|(id, _)| *id == level) => level,
             _ => "auto",
         }
         .to_string();
         let id = Id::unique("log-level");
-        if let Some(level) = kit::options(ui, rect, id, LOG_LEVELS, current.as_str()) {
+        let options = with_help(LOG_LEVELS, tips::log_level);
+        if let Some(level) = kit::options(ui, rect, id, &options, current.as_str()) {
             self.app.config.log_level = level.to_string();
             edits.changed = true;
             edits.restart = true;
         }
         rows.prose(ui, "The log level applies after a restart.", "");
     }
+}
+
+fn explain(ui: &Ui, control: Rect, label: &str, help: &str) {
+    let name = control
+        .with_min_x(control.min.x - LABEL)
+        .with_max_x(control.min.x);
+    let about = ui.interact(name, Id::unique("about").with(label), egui::Sense::hover());
+    kit::tip(ui, &about, help);
+}
+
+fn with_help<'a>(
+    choices: &[(&'a str, &'a str)],
+    help: fn(&str) -> &'static str,
+) -> Vec<(&'a str, &'a str, &'static str)> {
+    choices
+        .iter()
+        .map(|(id, label)| (*id, *label, help(id)))
+        .collect()
 }
 
 fn editing_colour_id() -> Id {
@@ -863,7 +944,7 @@ fn session_status(ui: &Ui, rect: Rect, status: &SessionCheck, has_session: bool)
     kit::tip(ui, &response, &help);
 }
 
-fn text_button(ui: &Ui, rect: Rect, id: Id, text: &str, active: bool) -> bool {
+fn text_button(ui: &Ui, rect: Rect, id: Id, text: &str, active: bool) -> Response {
     let galley = kit::line(
         ui,
         &[(text, medium(15.0), Color32::PLACEHOLDER)],
@@ -883,7 +964,7 @@ fn text_button(ui: &Ui, rect: Rect, id: Id, text: &str, active: bool) -> bool {
     ui.painter().rect_filled(button, size.y / 2.0, fill);
     let pos = button.center() - galley.size() / 2.0;
     ui.painter().galley(pos, galley, color);
-    response.clicked()
+    response
 }
 
 fn macro_command(
@@ -896,7 +977,9 @@ fn macro_command(
     let mut enabled = command.is_some();
     let toggle = rect.with_max_x(rect.min.x + 38.0);
     let mut changed = false;
-    if kit::switch(ui, toggle, id.with("enabled"), &mut enabled) {
+    let switch = kit::switch(ui, toggle, id.with("enabled"), &mut enabled);
+    kit::tip(ui, &switch, tips::MACRO);
+    if switch.clicked() {
         *command = enabled.then(|| default.to_string());
         changed = true;
     }
@@ -909,7 +992,9 @@ fn macro_command(
             secret: false,
         };
         let spot = rect.with_min_x(toggle.max.x + 10.0);
-        changed |= kit::field(ui, spot, text, &field).changed();
+        let typed = kit::field(ui, spot, text, &field);
+        kit::tip(ui, &typed, tips::MACRO);
+        changed |= typed.changed();
     }
     changed
 }
@@ -928,11 +1013,12 @@ fn slider_row(
     ui: &mut Ui,
     rows: &mut Rows,
     label: &str,
+    help: &str,
     shown: &str,
     value: &mut f32,
     most: f32,
 ) -> bool {
-    let rect = rows.labelled(ui, label, "");
+    let rect = rows.explained(ui, label, help);
     let (track, spot) = slider_parts(rect);
     let paint = kit::plain_track(*value / most);
     let slid = kit::slider(
@@ -1019,11 +1105,21 @@ fn preset_key(ui: &Ui, blade: &Blade, id: Id, name: &str, palette: &Theme) -> bo
     let rest = rect.with_min_x(rect.min.x + 14.0);
     let galley = kit::shrink(ui, name, 14.0, rest.width() + 4.0, text);
     kit::left(ui.painter(), rest, galley);
+    kit::tip(ui, &response, tips::PRESETS);
     response.clicked()
 }
 
-fn swatch_key(ui: &Ui, blade: &Blade, id: Id, name: &str, color: Color32, active: bool) -> bool {
+fn swatch_key(
+    ui: &Ui,
+    blade: &Blade,
+    id: Id,
+    name: &str,
+    help: &str,
+    color: Color32,
+    active: bool,
+) -> bool {
     let response = kit::hit(ui, blade.rect(), id);
+    kit::tip(ui, &response, help);
     let fill = if active || response.hovered() {
         theme::raised().gamma_multiply(kit::alpha())
     } else {

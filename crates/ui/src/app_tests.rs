@@ -16,6 +16,42 @@ const HELMET: &str = include_str!("../../parser/tests/items/rare_helmet_open_pre
 const BOW: &str = include_str!("../../parser/tests/items/rare_bow_fractured_mirrored.txt");
 const LINEAGE_GEM: &str = include_str!("../../parser/tests/items/lineage_gem.txt");
 const UNIQUE: &str = "Item Class: Belts\nRarity: Unique\nHeadhunter\nHeavy Belt";
+const CUIRASS: &str = r#"Item Class: Body Armours
+Rarity: Rare
+Sol Keep
+Warlord Cuirass
+--------
+Quality: +20% (augmented)
+Armour: 2249 (augmented)
+--------
+Requires: Level 80, 121 Str
+--------
+Sockets: S S S 
+--------
+Item Level: 82
+--------
++270 to maximum Life (rune)
+--------
+{ Implicit Modifier — Armour, Elemental }
++22(15-25)% of Armour also applies to Elemental Damage
+--------
+{ Prefix Modifier "Abating" (Tier: 3) — Armour }
++233(222-248) to Armour
+{ Desecrated Prefix Modifier "Hardened" (Tier: 1) — Armour }
++86(76-95) to Armour
+41(39-42)% increased Armour
+{ Prefix Modifier "Girded" (Tier: 3) — Armour }
+89(80-91)% increased Armour
+{ Fractured Suffix Modifier "of the Furnace" (Tier: 4) — Elemental, Fire, Resistance }
++28(26-30)% to Fire Resistance
+{ Suffix Modifier "of Padding" (Tier: 3) — Armour, Elemental }
++36(32-37)% of Armour also applies to Elemental Damage
+{ Suffix Modifier "of the Polar Bear" (Tier: 3) — Elemental, Cold, Resistance }
++33(31-35)% to Cold Resistance
+--------
+Corrupted
+--------
+Fractured Item"#;
 const COOLDOWN: &str = "X-Rate-Limit-Policy: p\r\nX-Rate-Limit-Rules: Ip\r\n\
                         X-Rate-Limit-Ip: 50:10:60\r\nX-Rate-Limit-Ip-State: 1:10:30\r\n";
 
@@ -591,14 +627,44 @@ fn a_page_costs_one_fetch_the_first_time_and_nothing_after() {
 }
 
 #[test]
-fn turning_pages_leaves_the_first_page_and_its_median_alone() {
+fn the_pricing_setting_changes_the_price_without_a_new_search() {
+    let mut site = Site::selling(34, 247);
+    let sent = site.requests();
+    for (pricing, size, amount, words) in [
+        ("p25", 5, 3.25, "P25 of the first 10"),
+        ("median", 3, 2.0, "median of the first 3"),
+        ("median", 5, 3.0, "median of the first 5"),
+        ("median", 10, 5.5, "median of the first 10"),
+        ("trimmed", 5, 4.5, "trimmed average of 8"),
+    ] {
+        site.app.config.pricing = pricing.to_string();
+        site.app.config.median_size = size;
+        site.app.pump(&site.ctx);
+        let Phase::Done(pc) = &site.app.phase else {
+            panic!("no results");
+        };
+        assert_eq!(site.app.asking_price(pc).unwrap().amount, amount);
+        assert_eq!(site.app.asking_words(pc), words);
+    }
+    assert_eq!(site.requests(), sent);
+}
+
+#[test]
+fn a_bad_pricing_in_the_config_falls_back() {
+    let json = br#"{"pricing": "cheapest", "median_size": 4}"#;
+    let config = Config::parse(std::path::Path::new("config.json"), json).unwrap();
+    assert_eq!((config.pricing.as_str(), config.median_size), ("p25", 5));
+}
+
+#[test]
+fn turning_pages_leaves_the_first_page_and_its_price_alone() {
     let mut site = Site::selling(34, 247);
     let first = |app: &QuickModeApp| {
         let Phase::Done(pc) = &app.phase else {
             panic!("no results");
         };
         let ids: Vec<String> = pc.listings.iter().map(|e| e.id.clone()).collect();
-        (ids, pc.median_price().map(|p| (p.amount, p.currency)))
+        (ids, app.asking_price(pc).map(|p| (p.amount, p.currency)))
     };
     let before = first(&site.app);
     assert_eq!(before.0.len(), 10);
@@ -803,4 +869,81 @@ fn unrevealed_mods_are_offered_but_not_searched() {
     let unrevealed: Vec<_> = rows.filter(|r| r.id.contains("unrevealed")).collect();
     assert_eq!(unrevealed.len(), 2);
     assert!(unrevealed.iter().all(|r| !r.enabled && r.min == "1"));
+}
+
+fn popup_texts(site: &mut Site, events: Vec<egui::Event>) -> Vec<(String, f32)> {
+    let mut events = Some(events);
+    let mut texts = Vec::new();
+    for _ in 0..30 {
+        site.app.dress(&site.ctx, Surface::Popup);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1024.0, 1300.0));
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            events: events.take().unwrap_or_default(),
+            ..Default::default()
+        };
+        let mut out = site.ctx.run_ui(input, |ctx| {
+            site.app.show(ctx, Surface::Popup, 1024.0);
+        });
+        out.textures_delta.clear();
+        texts = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some((t.galley.text().to_string(), t.pos.y)),
+                _ => None,
+            })
+            .collect();
+    }
+    texts
+}
+
+#[test]
+fn the_trade_site_look_shows_a_price_bar_and_no_card_of_your_own_item() {
+    let mut site = Site::selling(10, 10);
+    site.app.config.look = crate::looks::Look::TradeSite;
+    site.app.item_text = CUIRASS.to_string();
+    site.app.start_price_check(&site.ctx);
+    site.settle();
+    let heights = |texts: &[(String, f32)], want: &str| -> Vec<f32> {
+        let found = texts.iter().filter(|(words, _)| words == want);
+        found.map(|(_, y)| *y).collect()
+    };
+    let texts = popup_texts(&mut site, Vec::new());
+    for gone in [
+        "Your Item",
+        "Warlord Cuirass",
+        "+270 to maximum Life",
+        "Requires Level 80, 121 Str",
+    ] {
+        assert!(heights(&texts, gone).is_empty(), "{gone} in {texts:?}");
+    }
+    for shown in [
+        "Sol Keep Warlord Cuirass",
+        "Price Estimate:",
+        "3.25\u{d7}",
+        "P25 of the first 10, 1 to 10",
+    ] {
+        assert_eq!(heights(&texts, shown).len(), 1, "{shown} in {texts:?}");
+    }
+    let bar = heights(&texts, "Price Estimate:");
+    let listings = heights(&texts, "Exact Price:");
+    let count = heights(&texts, "Showing 10 results");
+    assert!(count[0] < bar[0] && bar[0] < listings[0], "{texts:?}");
+
+    let scrolled = popup_texts(
+        &mut site,
+        vec![
+            egui::Event::PointerMoved(egui::pos2(400.0, 800.0)),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -400.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    assert_eq!(heights(&scrolled, "Price Estimate:"), bar);
+    assert_ne!(heights(&scrolled, "Exact Price:"), listings);
 }

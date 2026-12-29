@@ -5,7 +5,7 @@ mod ledger;
 mod market;
 mod picker;
 mod strip;
-mod tooltip;
+mod trade_site;
 mod two_pane;
 
 pub(crate) use common::actions::run_chat_macro;
@@ -29,7 +29,7 @@ pub enum Surface {
 pub enum Look {
     #[default]
     Market,
-    Tooltip,
+    TradeSite,
     TwoPane,
     Strip,
     Ledger,
@@ -52,7 +52,7 @@ struct Design {
 impl Look {
     pub const ALL: [Look; 7] = [
         Look::Market,
-        Look::Tooltip,
+        Look::TradeSite,
         Look::TwoPane,
         Look::Strip,
         Look::Ledger,
@@ -63,7 +63,7 @@ impl Look {
     fn design(self) -> &'static Design {
         match self {
             Look::Market => &market::DESIGN,
-            Look::Tooltip => &tooltip::DESIGN,
+            Look::TradeSite => &trade_site::DESIGN,
             Look::TwoPane => &two_pane::DESIGN,
             Look::Strip => &strip::DESIGN,
             Look::Ledger => &ledger::DESIGN,
@@ -76,7 +76,14 @@ impl Look {
         self.design().id
     }
 
+    pub fn is_retired(id: &str) -> bool {
+        id.trim().eq_ignore_ascii_case("tooltip")
+    }
+
     pub fn from_id(id: &str) -> Option<Self> {
+        if Look::is_retired(id) {
+            return Some(Look::TradeSite);
+        }
         let id = id.trim();
         Look::ALL
             .into_iter()
@@ -119,7 +126,7 @@ pub(crate) struct States {
     ledger: ledger::State,
     market: market::State,
     strip: strip::State,
-    tooltip: tooltip::State,
+    trade_site: trade_site::State,
     two_pane: two_pane::State,
 }
 
@@ -257,6 +264,7 @@ mod tests {
             assert_eq!(Look::from_id(look.id()), Some(look));
         }
         assert_eq!(Look::from_id(" Two-Pane "), Some(Look::TwoPane));
+        assert_eq!(Look::from_id(" Tooltip "), Some(Look::TradeSite));
         assert_eq!(Look::from_id("d"), None);
         assert_eq!(Look::default(), Look::Market);
     }

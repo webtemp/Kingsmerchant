@@ -57,7 +57,7 @@ fn priced(text: &str) -> Site {
 }
 
 impl Site {
-    // The median of `ids` listings that cost 1, 2, 3 and so on.
+    // `ids` listings that cost 1, 2, 3 and so on.
     fn sells_for(&mut self, ids: usize) {
         let mut market = self.market.lock().unwrap();
         (market.ids, market.total) = (ids, ids as u64);
@@ -468,7 +468,7 @@ fn the_real_price_is_remembered_and_not_searched_again() {
     let both = Comparison {
         now: Some(price(1.0)),
         minutes: None,
-        then: Outcome::Price(price(5.0)),
+        then: Outcome::Price(price(3.0)),
     };
     assert_eq!(site.app.comparison(), Some(both));
 
@@ -477,7 +477,7 @@ fn the_real_price_is_remembered_and_not_searched_again() {
     let Phase::Done(found) = &site.app.phase else {
         panic!("the results are back");
     };
-    assert_eq!(found.median_price(), Some(price(1.0)));
+    assert_eq!(site.app.asking_price(found), Some(price(1.0)));
     assert_eq!(site.requests().0, 2);
 }
 
@@ -494,7 +494,7 @@ fn an_unfinished_imagined_search_does_not_replace_the_real_results() {
     let Phase::Done(found) = &site.app.phase else {
         panic!("still there");
     };
-    assert_eq!(found.median_price(), Some(price(1.0)));
+    assert_eq!(site.app.asking_price(found), Some(price(1.0)));
 }
 
 #[test]
@@ -1123,7 +1123,7 @@ fn whatever_is_tried_the_real_item_comes_back() {
             let Phase::Done(found) = &site.app.phase else {
                 panic!("no result");
             };
-            let now = found.median_price();
+            let now = site.app.asking_price(found);
             let sent = site.requests().0;
             for _ in 0..12 {
                 let count = site.app.item.as_ref().unwrap().modifiers.len();

@@ -26,6 +26,8 @@ use crate::{CopyStatus, QuickModeApp, Surface, FILTER_DEBOUNCE};
 
 use figures::{bound_of, figure, fmt_count};
 use gauge::{coarse, parked, Dial, Scale, Side};
+pub(super) use kit::{HEAVY_FACE, PLAIN_FACE};
+
 use kit::{
     block, bold, fit, icon_key, line, picker, picker_key, put, regular, tip, word_key, Opens,
 };
@@ -285,7 +287,7 @@ impl Screens<'_> {
             _ => Vec::new(),
         };
         let median = match &self.app.phase {
-            Phase::Done(pc) => pc.median_price(),
+            Phase::Done(pc) => self.app.asking_price(pc),
             _ => None,
         };
         let unit = median.as_ref().map_or("", |m| m.currency.as_str());
@@ -352,7 +354,7 @@ impl Screens<'_> {
                     let reading = Reading {
                         median: m.amount,
                         unit: &m.currency,
-                        count: pc.median_count(),
+                        basis: self.app.asking_words(pc),
                         scale,
                     };
                     self.reading(ui, plan, pc, &reading);
@@ -535,11 +537,7 @@ impl Screens<'_> {
         let small = regular(13.0);
         let listed = format!("{} listed", fmt_count(pc.total as f64));
         dial.paint_words(ui, -99.0, &listed, small.clone(), ink.dim);
-        let median = match r.count {
-            1 => "only price".to_string(),
-            n => format!("median of first {n}"),
-        };
-        dial.paint_words(ui, -78.0, &median, small.clone(), ink.mark);
+        dial.paint_words(ui, -78.0, &r.basis, small.clone(), ink.mark);
         dial.paint_figure(ui, -21.0, &figure(r.median), 92.0);
         dial.paint_unit(ui, r.unit);
         dial.paint_worth(ui, &self.app.equivalents(r.unit, r.median));
@@ -734,7 +732,7 @@ impl Screens<'_> {
                 "Drag a mod's marker left to accept lower rolls, or switch some mods off."
                     .to_string(),
             ),
-            Phase::Done(pc) if pc.median_price().is_none() => (
+            Phase::Done(pc) if self.app.asking_price(pc).is_none() => (
                 "None of the matches has a price",
                 "They are listed without one. The trade site shows them.".to_string(),
             ),
@@ -1027,7 +1025,7 @@ impl Screens<'_> {
 struct Reading<'a> {
     median: f64,
     unit: &'a str,
-    count: usize,
+    basis: String,
     scale: Scale,
 }
 

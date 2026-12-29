@@ -983,6 +983,10 @@ pub(super) fn dropdown<T: PartialEq + Clone>(
     if resp.clicked() {
         egui::Popup::toggle_id(ui.ctx(), popup);
     }
+    if !open {
+        let chosen = choices.iter().find(|c| c.value == *current);
+        tip(&resp, chosen.map_or("", |c| c.help));
+    }
     let mut picked = None;
     dropdown::below(ui, popup, &resp, |ui| {
         ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -1429,9 +1433,15 @@ fn tip_at(resp: &Response, text: &str, beside: bool) {
     }
     let layer = egui::LayerId::new(egui::Order::Tooltip, key);
     let p = ctx.layer_painter(layer);
-    let g = p.layout(text.to_owned(), plain(13.5), VALUE, TIP_WIDTH);
-    let size = g.size() + vec2(20.0, 13.0);
     let bounds = surface(ctx).shrink(4.0);
+    let room = (resp.rect.left() - bounds.left()).max(bounds.right() - resp.rect.right()) - 29.0;
+    let width = if beside && room >= 160.0 {
+        room.min(TIP_WIDTH)
+    } else {
+        TIP_WIDTH
+    };
+    let g = p.layout(text.to_owned(), plain(13.5), VALUE, width);
+    let size = g.size() + vec2(20.0, 13.0);
     let below = resp.rect.bottom() + 5.0;
     let above = resp.rect.top() - 5.0 - size.y;
     let y = if below + size.y <= bounds.bottom() || above < bounds.top() {
@@ -1519,22 +1529,17 @@ fn open_menus_bottom(ctx: &egui::Context) -> f32 {
     })
 }
 
+pub(in crate::looks) static TEXT_FACE: &[u8] = include_bytes!("assets/fonts/KingsmerchantText.ttf");
+pub(in crate::looks) static CAPS_FACE: &[u8] = include_bytes!("assets/fonts/KingsmerchantCaps.ttf");
+
 pub(super) fn fonts() -> egui::FontDefinitions {
     use egui::FontData;
     let mut fonts = egui::FontDefinitions::default();
     icons::add_font(&mut fonts, egui_phosphor::Variant::Fill, 0.107);
     let fallback = fonts.families[&FontFamily::Proportional].clone();
     let faces: [(&str, &'static [u8], FontFamily); 3] = [
-        (
-            "km-text",
-            include_bytes!("assets/fonts/KingsmerchantText.ttf"),
-            FontFamily::Proportional,
-        ),
-        (
-            "km-caps",
-            include_bytes!("assets/fonts/KingsmerchantCaps.ttf"),
-            FontFamily::Name("caps".into()),
-        ),
+        ("km-text", TEXT_FACE, FontFamily::Proportional),
+        ("km-caps", CAPS_FACE, FontFamily::Name("caps".into())),
         (
             "km-plate",
             include_bytes!("assets/fonts/KingsmerchantPlate.ttf"),

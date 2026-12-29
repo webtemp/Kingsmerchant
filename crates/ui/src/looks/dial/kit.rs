@@ -16,17 +16,19 @@ pub(super) const FRAME: f32 = 6.0;
 pub(super) const CORNER: f32 = 16.0;
 const TIP_DELAY: f64 = 0.35;
 
+pub(in crate::looks) static PLAIN_FACE: &[u8] = include_bytes!("fonts/B612-Regular.ttf");
+pub(in crate::looks) static HEAVY_FACE: &[u8] = include_bytes!("fonts/B612-Bold.ttf");
+
 fn fonts() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
     icons::add_font(&mut fonts, egui_phosphor::Variant::Regular, 0.08);
-    let regular = include_bytes!("fonts/B612-Regular.ttf");
-    let heavy = include_bytes!("fonts/B612-Bold.ttf");
-    fonts
-        .font_data
-        .insert("b612".into(), egui::FontData::from_static(regular).into());
+    fonts.font_data.insert(
+        "b612".into(),
+        egui::FontData::from_static(PLAIN_FACE).into(),
+    );
     fonts.font_data.insert(
         "b612-bold".into(),
-        egui::FontData::from_static(heavy).into(),
+        egui::FontData::from_static(HEAVY_FACE).into(),
     );
     let body = fonts.families.entry(FontFamily::Proportional).or_default();
     let mut bold = body.clone();
@@ -189,6 +191,10 @@ pub(crate) fn surface(
 }
 
 pub(super) fn tip(ui: &Ui, resp: &Response, text: impl Into<String>) {
+    tip_at(ui, resp, text, None);
+}
+
+fn tip_at(ui: &Ui, resp: &Response, text: impl Into<String>, beside: Option<Rect>) {
     if !resp.hovered() || resp.dragged() || resp.is_pointer_button_down_on() {
         return;
     }
@@ -207,7 +213,7 @@ pub(super) fn tip(ui: &Ui, resp: &Response, text: impl Into<String>) {
     }
     let ink = ink();
     let area = bounds(ui.ctx());
-    let galley = block(ui, text, regular(12.5), ink.dial, (290.0, 8));
+    let galley = block(ui, text, regular(12.5), ink.dial, (290.0, 12));
     let size = galley.size() + vec2(18.0, 12.0);
     let above = resp.rect.top() - size.y - 6.0;
     let y = if above >= area.top() + 2.0 {
@@ -217,6 +223,13 @@ pub(super) fn tip(ui: &Ui, resp: &Response, text: impl Into<String>) {
     };
     let x = (resp.rect.center().x - size.x / 2.0)
         .clamp(area.left() + 4.0, (area.right() - size.x - 4.0).max(4.0));
+    let (x, y) = match beside.map(|list| list.left() - size.x - 6.0) {
+        Some(left) if left >= area.left() + 4.0 => {
+            let lowest = area.bottom() - size.y - 2.0;
+            (left, resp.rect.top().min(lowest))
+        }
+        _ => (x, y),
+    };
     let rect = Rect::from_min_size(pos2(x.round(), y.round()), size);
     let p = ui
         .ctx()
@@ -481,7 +494,7 @@ pub(super) fn picker(
                             line(ui, label.clone(), regular(13.0), color),
                         );
                         if let Some(help) = help(i) {
-                            tip(ui, &resp, help);
+                            tip_at(ui, &resp, help, Some(rect));
                         }
                         if resp.clicked() {
                             picked = Some(i);

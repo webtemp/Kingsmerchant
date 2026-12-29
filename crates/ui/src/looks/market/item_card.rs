@@ -8,13 +8,13 @@ use super::kit::{
     caps, centered, centered_past, dim, elided, hairline, nameplate, plain, put_galley, tip,
     well_at, write, Metal, ASH, BAD, CREAM, TAN, VALUE,
 };
-use super::origin::{mod_rank, mod_title, without_roll_ranges};
+use super::origin::{mod_title, without_roll_ranges};
 use super::theme::affix_blue;
 use crate::looks::common::colors::{frame_color, rarity_color};
 use crate::looks::common::dropdown;
 use crate::looks::common::icons;
 use crate::looks::common::markup::{
-    clean_mod_markup, flagged_cat, json_pairs, mod_line_text, ModCat,
+    clean_mod_markup, flagged_cat, json_pairs, mod_line_text, mod_rank, mod_tier, ModCat,
 };
 use crate::looks::common::potential::at_quality;
 
@@ -423,15 +423,6 @@ pub(super) fn item_preview(item: &serde_json::Value) -> ItemPreview {
         sockets,
         mods,
     }
-}
-
-fn mod_tier(entry: &serde_json::Value) -> Option<String> {
-    let mods = entry.get("mods")?.as_array()?;
-    let [only] = &mods[..] else {
-        return None;
-    };
-    let tier = only.get("tier")?.as_str()?;
-    tier.starts_with(['P', 'S']).then(|| tier.to_string())
 }
 
 const PREVIEW_W: f32 = 372.0;

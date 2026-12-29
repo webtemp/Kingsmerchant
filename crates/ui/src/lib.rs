@@ -3,6 +3,7 @@
 pub mod config;
 
 mod answers;
+mod asking;
 mod craft;
 mod looks;
 mod model;
@@ -155,6 +156,7 @@ pub struct QuickModeApp {
     estimate_task: TaskSlot,
     rates_task: TaskSlot,
     rates: Option<PriceRates>,
+    rates_for: Option<String>,
     phase: Phase,
     pages: pages::Pages,
     tx: Sender<(u64, Msg)>,
@@ -276,6 +278,7 @@ impl QuickModeApp {
             estimate_task: TaskSlot::default(),
             rates_task: TaskSlot::default(),
             rates: None,
+            rates_for: None,
             phase: Phase::Idle,
             pages: pages::Pages::default(),
             tx,
@@ -618,6 +621,7 @@ impl QuickModeApp {
     pub fn pump(&mut self, ctx: &egui::Context) {
         self.fire_debounced_session_check(ctx);
         self.maybe_check_session(SESSION_REVALIDATE, ctx);
+        self.follow_price_currency(ctx);
         while let Ok(event) = self.hotkey_rx.try_recv() {
             match event {
                 Hotkey::CopyStarted => {

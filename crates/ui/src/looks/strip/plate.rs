@@ -6,7 +6,7 @@ use super::Screens;
 use super::SURFACE_ROUNDING;
 use crate::looks::common::coins;
 use crate::looks::LOOK_TIP;
-use crate::model::{fmt_amount, median_words, ExchangePhase, Phase, PriceMode, ScoutPhase, View};
+use crate::model::{fmt_amount, ExchangePhase, Phase, PriceMode, ScoutPhase, View};
 
 use super::item_card::title_color;
 use super::kit::{self, baseline, body, line, numerals, put, strong, write, Explain, Tone, PAD};
@@ -76,15 +76,18 @@ impl Screens<'_> {
         match &self.app.phase {
             Phase::Idle | Phase::Failed(_) => Answer::Idle,
             Phase::Loading => self.searching(),
-            Phase::Done(pc) => pc.median_price().map_or(Answer::NoMatch(pc.total), |p| {
-                Answer::Price(Price {
-                    worth: Some(self.app.equivalents(&p.currency, p.amount)),
-                    amount: p.amount,
-                    unit: p.currency,
-                    note: median_words(pc.median_count()),
-                    firm: true,
-                })
-            }),
+            Phase::Done(pc) => self
+                .app
+                .asking_price(pc)
+                .map_or(Answer::NoMatch(pc.total), |p| {
+                    Answer::Price(Price {
+                        worth: Some(self.app.equivalents(&p.currency, p.amount)),
+                        amount: p.amount,
+                        unit: p.currency,
+                        note: self.app.asking_words(pc),
+                        firm: true,
+                    })
+                }),
         }
     }
 
@@ -103,18 +106,17 @@ impl Screens<'_> {
                 ExchangePhase::Idle | ExchangePhase::Loading => self.searching(),
                 ExchangePhase::Failed(e) => Answer::Failed(e.clone()),
                 ExchangePhase::Done(ex) => {
-                    ex.median_unit_price().map_or(Answer::NoOffers, |amount| {
-                        Answer::Price(Price {
-                            amount,
-                            unit: ex.pay_currency.clone(),
-                            note: match ex.median_count() {
-                                1 => "the only offer, each".to_string(),
-                                n => format!("median of first {n} offers, each"),
-                            },
-                            firm: false,
-                            worth: Some(self.app.equivalents(&ex.pay_currency, amount)),
+                    self.app
+                        .asking_offer(ex)
+                        .map_or(Answer::NoOffers, |amount| {
+                            Answer::Price(Price {
+                                amount,
+                                unit: ex.pay_currency.clone(),
+                                note: format!("{}, each", self.app.offer_words(ex)),
+                                firm: false,
+                                worth: Some(self.app.equivalents(&ex.pay_currency, amount)),
+                            })
                         })
-                    })
                 }
             },
         }

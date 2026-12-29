@@ -199,7 +199,7 @@ impl Screens<'_> {
         {
             "Going rate"
         } else {
-            "Median asking price"
+            "Price estimate"
         };
         on_field(ui, pos2(main.left() + 11.0, main.top() + 18.0), title, true);
         fill_amount(ui, main, state);
@@ -290,14 +290,11 @@ impl Screens<'_> {
             Phase::Idle => Amount::Blank("Waiting for an item.".to_string()),
             Phase::Loading => Amount::Waiting("Asking the trade site".to_string()),
             Phase::Failed(e) => Amount::Void(e.clone()),
-            Phase::Done(pc) => match pc.median_price() {
+            Phase::Done(pc) => match self.app.asking_price(pc) {
                 Some(p) => Amount::Price {
                     amount: p.amount,
                     figure: fmt_amount(p.amount),
-                    basis: match pc.median_count() {
-                        1 => "the only price".to_string(),
-                        n => format!("of the first {n}"),
-                    },
+                    basis: self.app.asking_words(pc),
                     word: p.currency,
                 },
                 None if pc.total > 0 => Amount::Nil(
@@ -335,15 +332,12 @@ impl Screens<'_> {
             ExchangePhase::Failed(e) => Amount::Void(e.clone()),
             ExchangePhase::Done(ex) => {
                 let pay = super::exchange::pay_label(&ex.pay_currency);
-                match ex.median_unit_price() {
+                match self.app.asking_offer(ex) {
                     Some(m) => Amount::Price {
                         amount: m,
                         figure: fmt_amount(m),
                         word: pay.to_string(),
-                        basis: match ex.median_count() {
-                            1 => "the only offer, for one".to_string(),
-                            n => format!("of the first {n} offers, for one"),
-                        },
+                        basis: format!("{}, for one", self.app.offer_words(ex)),
                     },
                     None => Amount::Nil(format!(
                         "No offers in {pay}. Try a different pay currency below."
@@ -412,7 +406,7 @@ fn fill_amount(ui: &Ui, r: Rect, state: Amount) {
                 let response = ui.interact(printed, Id::unique("headline"), Sense::hover());
                 tip(ui, &response, &format!("{figure} {word}"));
             }
-            let title = super::paper::wide(ui, "Median asking price", super::paper::bold(11.0));
+            let title = super::paper::wide(ui, "Price estimate", super::paper::bold(11.0));
             let at = pos2(left + title + 8.0, r.top() + 18.0);
             let room = r.right() - at.x - 8.0;
             let (line, cut) = set_cut(ui, at, &basis, form(11.0), t.field_soft, room);

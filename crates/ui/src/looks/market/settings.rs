@@ -5,8 +5,10 @@ use egui::{pos2, vec2, Align, Align2, Color32, Id, Rect, Sense, Ui, Vec2};
 use egui_phosphor::fill as ph;
 
 use super::Screens;
+use crate::asking::{MEDIAN_SIZES, PRICINGS};
 use crate::config::Config;
 use crate::looks::common::colors::{presets, to_hex};
+use crate::looks::common::tips;
 use crate::looks::common::{copy_session_id, session_help, SESSION_REFUSED};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
@@ -41,6 +43,15 @@ const LOG_LEVELS: &[(&str, &str)] = &[
     ("debug", "Debug"),
     ("trace", "Trace"),
 ];
+
+const ACCENT_ABOUT: &str = "\
+The gold of the frame, buttons, ticks and sliders, and the currency name in the big price.";
+const MOD_ABOUT: &str = "The text of ordinary mod lines and the item's quality number.";
+const ONLINE_ABOUT: &str = "The small figure next to a seller who is online.";
+const FIELD_ABOUT: &str =
+    "The inside of text boxes, dropdown lists, hotkey boxes and picture slots.";
+const FILL_ABOUT: &str = "The background of the popup and of the rows in it.";
+const STROKE_ABOUT: &str = "The popup's outer border and the thin edges around boxes and tabs.";
 
 const ROW_H: f32 = 37.0;
 const CONTROL_W: f32 = 212.0;
@@ -228,7 +239,7 @@ impl Screens<'_> {
     }
 
     fn trade_page(&mut self, ui: &mut Ui, e: &mut Edits) {
-        let r = option_row(ui, "League", "", "");
+        let r = option_row(ui, "League", "", tips::LEAGUE);
         if self.app.leagues.is_empty() {
             write(
                 ui.painter(),
@@ -259,28 +270,23 @@ impl Screens<'_> {
                 e.changed = true;
                 e.requery = true;
             }
+            tip_control(ui, id, tips::LEAGUE);
         }
 
-        let r = option_row(ui, "Listings", "", "");
+        let r = option_row(ui, "Listings", "", tips::SELLERS);
         if pick(
             ui,
             r,
             "settings-status",
             &mut self.app.config.trade_status,
             TRADE_STATUSES,
+            tips::sellers,
         ) {
             e.changed = true;
             e.requery = true;
         }
 
-        let r = option_row(
-            ui,
-            "Roll tolerance",
-            "",
-            "How far below each mod's rolled value the filter minimum is seeded. \
-             0% = exact roll; higher widens the search to also catch slightly worse \
-             copies. Applies to the item on screen now.",
-        );
+        let r = option_row(ui, "Roll tolerance", "", tips::TOLERANCE);
         let mut tolerance = 100u32.saturating_sub(self.app.config.filter_min_percent) as f32;
         let text = format!("{tolerance:.0}%");
         let resp = slide(ui, r, &mut tolerance, 0.0..=20.0, &text);
@@ -291,14 +297,20 @@ impl Screens<'_> {
             e.reseed = true;
         }
 
-        let r = option_row(
-            ui,
-            "Cache lifetime",
-            "",
-            "How long a price result is reused when you re-check the same, unchanged \
-             item, instead of querying the trade API again. 0 = always re-query. \
-             Crafting changes the item, so a crafted item always re-queries.",
-        );
+        let r = option_row(ui, "Price estimate", "", tips::PRICING);
+        let pricing = &mut self.app.config.pricing;
+        e.changed |= pick(ui, r, "settings-pricing", pricing, PRICINGS, tips::pricing);
+        if self.app.config.pricing == "median" {
+            let r = option_row(ui, "Median of", "", tips::MEDIAN);
+            let mut size = self.app.config.median_size.to_string();
+            let about = tips::median_size;
+            if pick(ui, r, "settings-median", &mut size, MEDIAN_SIZES, about) {
+                self.app.config.median_size = size.parse().unwrap_or_default();
+                e.changed = true;
+            }
+        }
+
+        let r = option_row(ui, "Cache lifetime", "", tips::REUSE);
         let mut ttl = self.app.config.cache_ttl_secs as f32;
         let text = format!("{ttl:.0} s");
         let max = crate::config::MAX_CACHE_TTL_SECS as f32;
@@ -306,15 +318,15 @@ impl Screens<'_> {
         self.app.config.cache_ttl_secs = ttl as u32;
         e.changed |= settled(&resp);
 
-        let r = option_row(ui, "Implicit mods off by default", "", "");
-        if toggle(ui, r, &mut self.app.config.implicits_off_by_default) {
+        let r = option_row(ui, "Implicit mods off by default", "", tips::IMPLICITS);
+        if toggle(ui, r, &mut self.app.config.implicits_off_by_default).changed() {
             e.changed = true;
             e.reseed = true;
         }
     }
 
     fn session_page(&mut self, ui: &mut Ui, ctx: &egui::Context, e: &mut Edits) {
-        let r = option_row(ui, "POESESSID", "", "");
+        let r = option_row(ui, "POESESSID", "", tips::SESSION);
         let mut sid = self.app.config.poesessid.clone().unwrap_or_default();
         let show_id = Id::unique("show-poesessid");
         let mut show = ui.data(|d| d.get_temp::<bool>(show_id).unwrap_or(false));
@@ -403,16 +415,11 @@ impl Screens<'_> {
         }
         help(ui, &session_help());
 
-        let r = option_row(
-            ui,
-            "Cloudflare bypass",
-            "impersonates Chrome",
-            "Sends requests with a Chrome TLS fingerprint to pass Cloudflare's \
-             bot-check. Needs a cf_clearance cookie below.",
-        );
-        let mut impersonate_changed = toggle(ui, r, &mut self.app.config.impersonate);
+        let note = "impersonates Chrome";
+        let r = option_row(ui, "Cloudflare bypass", note, tips::CLOUDFLARE);
+        let mut impersonate_changed = toggle(ui, r, &mut self.app.config.impersonate).changed();
         if self.app.config.impersonate {
-            let r = option_row(ui, "cf_clearance", "", "");
+            let r = option_row(ui, "cf_clearance", "", tips::CLEARANCE);
             let mut cf = self.app.config.cf_clearance.clone().unwrap_or_default();
             let field = Rect::from_min_max(
                 pos2(r.left(), r.center().y - 13.0),
@@ -477,7 +484,7 @@ impl Screens<'_> {
             ),
         ];
         for (slot, label, current) in rows {
-            let r = option_row(ui, label, "", "");
+            let r = option_row(ui, label, "", tips::hotkey(slot));
             let macro_field = match slot {
                 HotkeySlot::Macro => Some((&mut self.app.config.f5_command, "/hideout")),
                 HotkeySlot::Macro2 => Some((&mut self.app.config.macro2_command, "/exit")),
@@ -526,29 +533,35 @@ impl Screens<'_> {
             }
         }
 
-        let r = option_row(ui, "Only fire hotkeys while POE2 is focused", "", "");
-        if toggle(ui, r, &mut self.app.config.require_poe2_focus) {
+        let r = option_row(
+            ui,
+            "Only fire hotkeys while POE2 is focused",
+            "",
+            tips::FOCUS,
+        );
+        if toggle(ui, r, &mut self.app.config.require_poe2_focus).changed() {
             e.changed = true;
             self.app.hotkeys.apply_config(&self.app.config);
         }
     }
 
     fn display_page(&mut self, ui: &mut Ui, e: &mut Edits) {
-        let r = option_row(
-            ui,
-            "Popup position",
-            "",
-            "Drag any empty part of the popup to pin it where you want it.",
-        );
+        let r = option_row(ui, "Popup position", "", tips::POSITION);
         e.changed |= pick(
             ui,
             r,
             "settings-position",
             &mut self.app.config.position_mode,
             POSITION_MODES,
+            tips::position,
         );
         if self.app.config.position_mode == "fixed" {
-            let r = option_row(ui, "Fixed position", "pixels from the top left", "");
+            let r = option_row(
+                ui,
+                "Fixed position",
+                "pixels from the top left",
+                tips::FIXED,
+            );
             for (n, v) in [
                 (1.0, &mut self.app.config.fixed_x),
                 (0.0, &mut self.app.config.fixed_y),
@@ -564,12 +577,7 @@ impl Screens<'_> {
             }
         }
 
-        let r = option_row(
-            ui,
-            "Opacity",
-            "",
-            "How solid the popup background is. Lower lets the game show through.",
-        );
+        let r = option_row(ui, "Opacity", "", tips::OPACITY);
         let mut pct = (self.app.config.theme.opacity.clamp(0.0, 1.0) * 100.0).round();
         let text = format!("{pct:.0}%");
         let resp = slide(ui, r, &mut pct, 30.0..=100.0, &text);
@@ -591,7 +599,9 @@ impl Screens<'_> {
                 pos2(r.left() + i as f32 * (w + gap), r.top()),
                 vec2(w, 31.0),
             );
-            if button_at(ui, at, Id::unique(("preset", i)), preset.name, Glow::Amber).clicked() {
+            let button = button_at(ui, at, Id::unique(("preset", i)), preset.name, Glow::Amber);
+            tip(&button, tips::PRESETS);
+            if button.clicked() {
                 self.app.config.theme = preset.theme;
                 e.changed = true;
             }
@@ -599,20 +609,20 @@ impl Screens<'_> {
 
         let theme = &mut self.app.config.theme;
         let mut rows = [
-            ("Accent (price)", &mut theme.accent_gold),
-            ("Mod text", &mut theme.affix_blue),
-            ("Online mark", &mut theme.online_dot),
-            ("Field background", &mut theme.header_bg),
-            ("Popup background", &mut theme.overlay_fill),
-            ("Popup border", &mut theme.overlay_stroke),
+            ("Accent (price)", ACCENT_ABOUT, &mut theme.accent_gold),
+            ("Mod text", MOD_ABOUT, &mut theme.affix_blue),
+            ("Online mark", ONLINE_ABOUT, &mut theme.online_dot),
+            ("Field background", FIELD_ABOUT, &mut theme.header_bg),
+            ("Popup background", FILL_ABOUT, &mut theme.overlay_fill),
+            ("Popup border", STROKE_ABOUT, &mut theme.overlay_stroke),
         ];
         let (area, _) =
             ui.allocate_exact_size(vec2(ui.available_width(), 3.0 * 32.0), Sense::hover());
         let w = (area.width() - 6.0) * 0.5;
-        for (i, (label, hex)) in rows.iter_mut().enumerate() {
+        for (i, (label, about, hex)) in rows.iter_mut().enumerate() {
             let at = vec2((i % 2) as f32 * (w + 6.0), (i / 2) as f32 * 32.0);
             let r = Rect::from_min_size(area.min + at, vec2(w, 30.0));
-            if color_cell(ui, r, label, hex) {
+            if color_cell(ui, r, label, about, hex) {
                 ui.data_mut(|d| d.insert_temp(Id::unique("settings-colour-save-pending"), true));
             }
         }
@@ -620,36 +630,33 @@ impl Screens<'_> {
 
     fn advanced_page(&mut self, ui: &mut Ui, e: &mut Edits) {
         // Read into the request URL at startup, so a change needs a restart.
-        let r = option_row(ui, "Realm", "after a restart", "");
+        let r = option_row(ui, "Realm", "after a restart", tips::REALM);
         let mut realm = self.app.config.realm.clone().unwrap_or_else(|| "pc".into());
-        if pick(ui, r, "settings-realm", &mut realm, REALMS) {
+        if pick(ui, r, "settings-realm", &mut realm, REALMS, |_| "") {
             self.app.config.realm = (realm != "pc").then_some(realm);
             e.changed = true;
             e.restart = true;
         }
+        tip_control(ui, Id::unique("settings-realm"), tips::REALM);
 
-        let r = option_row(ui, "Log level", "after a restart", "");
+        let r = option_row(ui, "Log level", "after a restart", tips::LOG_LEVEL);
         if pick(
             ui,
             r,
             "settings-log-level",
             &mut self.app.config.log_level,
             LOG_LEVELS,
+            tips::log_level,
         ) {
             e.changed = true;
             e.restart = true;
         }
 
-        let r = option_row(
-            ui,
-            "Performance metrics in the log",
-            "",
-            "Log frame rate / max frame time / resize count once a second to the \
-             `perf` tracing target. For diagnosing lag; leave off for normal use.",
-        );
-        e.changed |= toggle(ui, r, &mut self.app.config.perf_metrics);
+        let r = option_row(ui, "Performance metrics in the log", "", tips::PERF);
+        e.changed |= toggle(ui, r, &mut self.app.config.perf_metrics).changed();
 
-        help(ui, &format!("Settings file: {}", Config::path().display()));
+        let file = help(ui, &format!("Settings file: {}", Config::path().display()));
+        tip(&file, tips::CONFIG_FILE);
     }
 }
 
@@ -685,7 +692,7 @@ fn option_row(ui: &mut Ui, label: &str, note: &str, about: &str) -> Rect {
     let on_label = ui
         .ctx()
         .pointer_hover_pos()
-        .is_some_and(|m| m.x < controls.right() - CONTROL_W);
+        .is_some_and(|m| m.x < controls.left());
     if on_label {
         tip(&resp, about);
     }
@@ -699,7 +706,14 @@ fn control(r: Rect) -> Rect {
     )
 }
 
-fn pick(ui: &mut Ui, r: Rect, id: &str, value: &mut String, choices: &[(&str, &str)]) -> bool {
+fn pick(
+    ui: &mut Ui,
+    r: Rect,
+    id: &str,
+    value: &mut String,
+    choices: &[(&str, &str)],
+    about: fn(&str) -> &'static str,
+) -> bool {
     let shown = choices
         .iter()
         .find(|(id, _)| *id == value.as_str())
@@ -710,7 +724,7 @@ fn pick(ui: &mut Ui, r: Rect, id: &str, value: &mut String, choices: &[(&str, &s
         .map(|(id, label)| Choice {
             value: (*id).to_string(),
             label,
-            help: "",
+            help: about(id),
         })
         .collect();
     let Some(chosen) = dropdown(ui, control(r), Id::unique(id), value, shown, &choices) else {
@@ -720,13 +734,20 @@ fn pick(ui: &mut Ui, r: Rect, id: &str, value: &mut String, choices: &[(&str, &s
     true
 }
 
-fn toggle(ui: &mut Ui, r: Rect, on: &mut bool) -> bool {
+// For a dropdown whose options have no text of their own.
+fn tip_control(ui: &Ui, id: Id, about: &str) {
+    if let Some(resp) = ui.ctx().read_response(id) {
+        tip(&resp, about);
+    }
+}
+
+fn toggle(ui: &mut Ui, r: Rect, on: &mut bool) -> egui::Response {
     let at = Rect::from_center_size(pos2(r.right() - 13.0, r.center().y), Vec2::splat(20.0));
     kit::place(
         ui,
         at,
         Id::unique(("ring", at.min.y as i32, at.min.x as i32)),
-        |ui| ring(ui, on).changed(),
+        |ui| ring(ui, on),
     )
 }
 
@@ -760,12 +781,13 @@ fn settled(resp: &egui::Response) -> bool {
     resp.drag_stopped() || resp.clicked() || (resp.changed() && !held)
 }
 
-fn help(ui: &mut Ui, text: &str) {
+fn help(ui: &mut Ui, text: &str) -> egui::Response {
     ui.add_space(6.0);
-    egui::Frame::NONE
+    let shown = egui::Frame::NONE
         .inner_margin(egui::Margin::symmetric(12, 0))
         .show(ui, |ui| prose(ui, text, ASH, 13.5, Align::Min));
     ui.add_space(9.0);
+    shown.response
 }
 
 fn macro_command(
@@ -781,7 +803,7 @@ fn macro_command(
         vec2(122.0, 26.0),
     );
     if let Some(cmd) = command {
-        changed |= entry(
+        let resp = entry(
             ui,
             field,
             cmd,
@@ -792,12 +814,15 @@ fn macro_command(
                 password: false,
                 live: true,
             },
-        )
-        .changed();
+        );
+        tip(&resp, tips::MACRO);
+        changed |= resp.changed();
     }
     let mut on = command.is_some();
     let at = Rect::from_min_max(r.min, pos2(field.left() - 2.0, r.bottom()));
-    if toggle(ui, at, &mut on) {
+    let tick = toggle(ui, at, &mut on);
+    tip(&tick, tips::MACRO);
+    if tick.changed() {
         *command = on.then(|| preset.to_string());
         changed = true;
     }
@@ -854,7 +879,7 @@ fn mix_good() -> Color32 {
     kit::mix(online_dot(), GOOD, 0.3)
 }
 
-fn color_cell(ui: &mut Ui, r: Rect, label: &str, hex: &mut String) -> bool {
+fn color_cell(ui: &mut Ui, r: Rect, label: &str, about: &str, hex: &mut String) -> bool {
     let p = ui.painter();
     strip(p, r, ui.rect_contains_pointer(r));
     write(
@@ -868,6 +893,9 @@ fn color_cell(ui: &mut Ui, r: Rect, label: &str, hex: &mut String) -> bool {
     let shown = super::theme::effective(hex).unwrap_or(Color32::GRAY);
     let mut rgb = [shown.r(), shown.g(), shown.b()];
     let at = Rect::from_min_size(pos2(r.right() - 48.0, r.center().y - 9.0), vec2(40.0, 18.0));
+    let name = r.with_max_x(at.left());
+    let resp = ui.interact(name, Id::unique(("colour", label)), Sense::hover());
+    tip(&resp, about);
     let changed = kit::place(ui, at, Id::unique(("swatch", label)), |ui| {
         ui.spacing_mut().interact_size = at.size();
         ui.color_edit_button_srgb(&mut rgb).changed()

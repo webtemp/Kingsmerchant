@@ -410,6 +410,7 @@ pub(super) fn select(
     }
     dropdown::keep_open(ui.ctx(), id);
     if !egui::Popup::is_id_open(ui.ctx(), id) {
+        tip(resp, options.get(selected).map_or("", |o| o.1));
         return None;
     }
     select_popup(ui, id, &resp, selected, options, tone)

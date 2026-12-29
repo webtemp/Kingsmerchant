@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
-use crate::model::{Account, Status};
-use crate::price::MEDIAN_SAMPLE;
+use crate::model::{Account, Price, Status};
+use crate::price::Pricing;
 
 const ICON_HOST: &str = "https://web.poecdn.com";
 
@@ -207,19 +207,16 @@ pub struct ExchangeOffer {
 }
 
 impl ExchangeCheck {
-    pub fn median_unit_price(&self) -> Option<f64> {
-        let offers = self.cheapest(MEDIAN_SAMPLE);
-        let mid = offers.len() / 2;
-        let upper = offers.get(mid)?.unit_price;
-        Some(if offers.len().is_multiple_of(2) {
-            f64::midpoint(offers[mid - 1].unit_price, upper)
-        } else {
-            upper
-        })
-    }
-
-    pub fn median_count(&self) -> usize {
-        self.cheapest(MEDIAN_SAMPLE).len()
+    pub fn asking_price(&self, pricing: Pricing) -> Option<f64> {
+        let offers = self.cheapest(pricing.sample()).iter();
+        let prices: Vec<Price> = offers
+            .map(|o| Price {
+                type_: String::new(),
+                amount: o.unit_price,
+                currency: self.pay_currency.clone(),
+            })
+            .collect();
+        pricing.of(&prices, |_| None).map(|p| p.amount)
     }
 
     pub fn cheapest(&self, n: usize) -> &[ExchangeOffer] {
@@ -317,7 +314,7 @@ mod tests {
     ]}"#;
 
     #[test]
-    fn median_looks_at_the_first_ten_offers_only() {
+    fn asking_price_looks_at_the_cheapest_offers_only() {
         let offer = |unit_price| ExchangeOffer {
             unit_price,
             stock: None,
@@ -333,13 +330,14 @@ mod tests {
             pay_currency: String::new(),
             offers: (1..=31).map(|n| offer(f64::from(n))).collect(),
         };
-        assert_eq!(check.median_unit_price(), Some(5.5));
-        assert_eq!(check.median_count(), 10);
+        assert_eq!(check.asking_price(Pricing::Median(10)), Some(5.5));
+        assert_eq!(check.asking_price(Pricing::Median(3)), Some(2.0));
+        assert_eq!(check.asking_price(Pricing::P25), Some(3.25));
+        assert_eq!(check.asking_price(Pricing::Trimmed), Some(4.5));
         check.offers.truncate(3);
-        assert_eq!(check.median_unit_price(), Some(2.0));
-        assert_eq!(check.median_count(), 3);
+        assert_eq!(check.asking_price(Pricing::Median(10)), Some(2.0));
         check.offers.clear();
-        assert_eq!(check.median_unit_price(), None);
+        assert_eq!(check.asking_price(Pricing::Median(10)), None);
     }
 
     #[test]
@@ -409,7 +407,7 @@ mod tests {
         assert_eq!(check.offers.len(), 2);
         assert_eq!(check.offers[0].unit_price, 1.0);
         assert_eq!(check.offers[1].unit_price, 3.0);
-        assert_eq!(check.median_unit_price(), Some(2.0));
+        assert_eq!(check.asking_price(Pricing::Median(10)), Some(2.0));
         assert_eq!(
             check.offers[0].whisper.as_deref(),
             Some("@Aay hi 1 Rune for 1 Exalted Orb")

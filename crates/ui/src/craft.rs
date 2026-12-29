@@ -773,14 +773,14 @@ impl QuickModeApp {
         let old = real.filter(|r| r.outdated());
         let then = match &self.phase {
             _ if self.filter_dirty => Outcome::Waiting,
-            Phase::Done(found) => found
-                .median_price()
+            Phase::Done(found) => self
+                .asking_price(found)
                 .map_or(Outcome::Unpriced, Outcome::Price),
             Phase::Failed(_) => Outcome::Failed,
             Phase::Loading | Phase::Idle => Outcome::Waiting,
         };
         Some(Comparison {
-            now: real.and_then(|r| r.found.median_price()),
+            now: real.and_then(|r| self.asking_price(&r.found)),
             minutes: old.map(|r| r.age().as_secs() / 60),
             then,
         })

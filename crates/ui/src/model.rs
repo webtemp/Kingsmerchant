@@ -231,20 +231,6 @@ pub(crate) fn mod_title(m: &Modifier) -> String {
     title
 }
 
-pub(crate) fn median_words(count: usize) -> String {
-    match count {
-        1 => "the only price".to_string(),
-        n => format!("median of the first {n}"),
-    }
-}
-
-pub(crate) fn offer_median_words(count: usize) -> String {
-    match count {
-        1 => "the only offer".to_string(),
-        n => format!("median of the first {n} offers"),
-    }
-}
-
 pub(crate) fn capitalised(s: &str) -> String {
     let mut chars = s.chars();
     chars.next().map_or_else(String::new, |c| {

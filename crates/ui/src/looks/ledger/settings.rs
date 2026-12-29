@@ -5,9 +5,11 @@ use egui::{pos2, vec2, Align, Color32, CursorIcon, Id, Rect, Response, Sense, Sh
 use egui_phosphor::regular as ph;
 
 use super::Screens;
+use crate::asking::{MEDIAN_SIZES, PRICINGS};
 use crate::config::Config;
 use crate::looks::common::colors::{parse_hex, presets, to_hex};
 use crate::looks::common::dropdown;
+use crate::looks::common::tips;
 use crate::looks::common::{copy_session_id, field, session_help, SESSION_REFUSED};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
@@ -35,23 +37,33 @@ const TRADE_STATUSES: &[(&str, &str)] = &[
 const POSITION_MODES: &[(&str, &str)] = &[("center", "center"), ("fixed", "fixed")];
 
 /// `auto` = error in release, debug in dev; the rest map to tracing levels.
-const LOG_LEVELS: &[(&str, &str)] = &[
-    ("auto", ""),
-    ("off", ""),
-    ("error", ""),
-    ("warn", ""),
-    ("info", ""),
-    ("debug", ""),
-    ("trace", ""),
-];
+const LOG_LEVELS: &[&str] = &["auto", "off", "error", "warn", "info", "debug", "trace"];
 
-const COLOR_NAMES: [&str; 6] = [
-    "Price",
-    "Mod text",
-    "Online dot",
-    "Boxes",
-    "Paper",
-    "Form ink",
+const COLORS: [(&str, &str); 6] = [
+    (
+        "Price",
+        "The big printed price, and any listing priced in another currency than the rest.",
+    ),
+    (
+        "Mod text",
+        "The text of ordinary mods; crafted and other special mods keep the game's colours.",
+    ),
+    (
+        "Online dot",
+        "The dot that marks a seller as online, half filled when away.",
+    ),
+    (
+        "Boxes",
+        "The background of the price box, text fields, tick boxes, menus and these tooltips.",
+    ),
+    (
+        "Paper",
+        "The colour of the paper the popup and these settings are printed on.",
+    ),
+    (
+        "Form ink",
+        "The top bar, ruled lines, headings, links and buttons.",
+    ),
 ];
 
 const LABEL_W: f32 = 142.0;
@@ -236,7 +248,9 @@ impl Screens<'_> {
             set_cut(ui, at, note, bold(12.0), t.ink, width);
         } else {
             let path = Config::path().display().to_string();
-            set_cut(ui, at, &path, form(11.5), t.soft, width);
+            let (shown, _) = set_cut(ui, at, &path, form(11.5), t.soft, width);
+            let response = ui.interact(shown, Id::unique("config-path"), Sense::hover());
+            tip(ui, &response, tips::CONFIG_FILE);
         }
     }
 
@@ -244,7 +258,7 @@ impl Screens<'_> {
         let t = active();
         section(ui, "Trade site");
 
-        let r = labelled(ui, "League", "");
+        let r = explained(ui, "League", "", tips::LEAGUE);
         if self.app.leagues.is_empty() {
             let at = pos2(r.left(), r.top() + 21.0);
             set(
@@ -283,7 +297,7 @@ impl Screens<'_> {
             }
         }
 
-        let r = labelled(ui, "Realm", "after a restart");
+        let r = explained(ui, "Realm", "after a restart", tips::REALM);
         let current = self.app.config.realm.as_deref().unwrap_or("pc");
         let picked = REALMS.iter().position(|(id, _)| *id == current);
         if let Some(i) = pick(ui, r, REALMS, picked, "realm") {
@@ -295,8 +309,11 @@ impl Screens<'_> {
             }
         }
 
-        let r = labelled(ui, "Show sellers", "");
-        let options: Vec<(&str, &str)> = TRADE_STATUSES.iter().map(|(_, l)| (*l, "")).collect();
+        let r = explained(ui, "Show sellers", "", tips::SELLERS);
+        let options: Vec<(&str, &str)> = TRADE_STATUSES
+            .iter()
+            .map(|(id, l)| (*l, tips::sellers(id)))
+            .collect();
         let picked = TRADE_STATUSES
             .iter()
             .position(|(id, _)| *id == self.app.config.trade_status)
@@ -315,13 +332,12 @@ impl Screens<'_> {
         let bypass = ticked(
             ui,
             "Cloudflare bypass (impersonate Chrome)",
-            "Sends requests with a Chrome TLS fingerprint to pass Cloudflare's bot-check. \
-             Needs a cf_clearance cookie below.",
+            tips::CLOUDFLARE,
             &mut self.app.config.impersonate,
         );
         let mut pushed = bypass;
         if self.app.config.impersonate {
-            let r = labelled(ui, "cf_clearance", "");
+            let r = explained(ui, "cf_clearance", "", tips::CLEARANCE);
             let mut cf = self.app.config.cf_clearance.clone().unwrap_or_default();
             let place = Rect::from_min_size(pos2(r.left(), r.top() + 4.0), vec2(250.0, 24.0));
             let id = Id::unique("cf-clearance");
@@ -345,7 +361,7 @@ impl Screens<'_> {
 
     fn session_line(&mut self, ui: &mut Ui, ctx: &egui::Context, edits: &mut Edits) {
         let t = active();
-        let r = labelled(ui, "POESESSID", "");
+        let r = explained(ui, "POESESSID", "", tips::SESSION);
         let mut sid = self.app.config.poesessid.clone().unwrap_or_default();
         let show_id = Id::unique("show-poesessid");
         let mut show = ui.data(|d| d.get_temp::<bool>(show_id).unwrap_or(false));
@@ -412,12 +428,8 @@ impl Screens<'_> {
 
     fn search_section(&mut self, ui: &mut Ui, edits: &mut Edits) {
         section(ui, "Searching");
-        let r = labelled(ui, "Roll tolerance", "");
+        let r = explained(ui, "Roll tolerance", "", tips::TOLERANCE);
         let mut tolerance = 100_u32.saturating_sub(self.app.config.filter_min_percent);
-        let hint =
-            "How far below each mod's rolled value the filter minimum is seeded. 0% = exact \
-                    roll; higher widens the search to also catch slightly worse copies. Applies \
-                    to the item on screen now.";
         let label = format!("{tolerance}%");
         // Commit only when adjusting finishes, so a drag fires one query.
         let (at, done) = scale(
@@ -427,7 +439,7 @@ impl Screens<'_> {
             tolerance as f32 / 20.0,
             20,
             &label,
-            hint,
+            tips::TOLERANCE,
         );
         if let Some(at) = at {
             tolerance = (at * 20.0).round() as u32;
@@ -436,22 +448,51 @@ impl Screens<'_> {
         edits.save |= done;
         edits.reseed |= done;
 
-        let r = labelled(ui, "Cache lifetime", "");
+        let r = explained(ui, "Price estimate", "", tips::PRICING);
+        let options: Vec<(&str, &str)> = PRICINGS
+            .iter()
+            .map(|(id, l)| (*l, tips::pricing(id)))
+            .collect();
+        let picked = PRICINGS
+            .iter()
+            .position(|(id, _)| *id == self.app.config.pricing);
+        if let Some(i) = pick(ui, r, &options, picked, "pricing") {
+            self.app.config.pricing = PRICINGS[i].0.to_string();
+            edits.save = true;
+        }
+        if self.app.config.pricing == "median" {
+            let r = explained(ui, "Median of", "", tips::MEDIAN);
+            let options: Vec<(&str, &str)> = MEDIAN_SIZES
+                .iter()
+                .map(|(id, l)| (*l, tips::median_size(id)))
+                .collect();
+            let size = self.app.config.median_size.to_string();
+            let picked = MEDIAN_SIZES.iter().position(|(id, _)| *id == size);
+            if let Some(i) = pick(ui, r, &options, picked, "median-size") {
+                self.app.config.median_size = MEDIAN_SIZES[i].0.parse().unwrap_or_default();
+                edits.save = true;
+            }
+        }
+        help(ui, self.app.config.pricing_help());
+
+        let r = explained(ui, "Cache lifetime", "", tips::REUSE);
         let max = crate::config::MAX_CACHE_TTL_SECS;
         let ttl = self.app.config.cache_ttl_secs;
-        let hint =
-            "How long a price is reused when you re-check the same, unchanged item, instead \
-                    of asking the trade site again. 0 = always ask; up to 120 s. Crafting changes \
-                    the item, so a crafted item always asks again.";
         let label = format!("{ttl} s");
-        let (at, done) = scale(ui, r, "cache", ttl as f32 / max as f32, 12, &label, hint);
+        let at = ttl as f32 / max as f32;
+        let (at, done) = scale(ui, r, "cache", at, 12, &label, tips::REUSE);
         if let Some(at) = at {
             self.app.config.cache_ttl_secs = (at * max as f32).round() as u32;
         }
         edits.save |= done;
 
         let implicits = &mut self.app.config.implicits_off_by_default;
-        if ticked(ui, "Leave implicit mods unticked", "", implicits) {
+        if ticked(
+            ui,
+            "Leave implicit mods unticked",
+            tips::IMPLICITS,
+            implicits,
+        ) {
             edits.save = true;
             edits.reseed = true;
         }
@@ -460,12 +501,15 @@ impl Screens<'_> {
     fn popup_section(&mut self, ui: &mut Ui, edits: &mut Edits) {
         let t = active();
         section(ui, "Popup");
-        let r = labelled(ui, "Position", "");
+        let r = explained(ui, "Position", "", tips::POSITION);
         let picked = POSITION_MODES
             .iter()
             .position(|(id, _)| *id == self.app.config.position_mode)
             .or(Some(0));
-        let options: Vec<(&str, &str)> = POSITION_MODES.iter().map(|(_, l)| (*l, "")).collect();
+        let options: Vec<(&str, &str)> = POSITION_MODES
+            .iter()
+            .map(|(id, l)| (*l, tips::position(id)))
+            .collect();
         if let Some(i) = pick(ui, r, &options, picked, "position") {
             if self.app.config.position_mode != POSITION_MODES[i].0 {
                 self.app.config.position_mode = POSITION_MODES[i].0.to_string();
@@ -482,6 +526,12 @@ impl Screens<'_> {
         ] {
             let at = pos2(x, r.top() + 20.5);
             let label = set(ui, at, Align::Min, name, form(13.0), t.ink);
+            let words = ui.interact(
+                label.expand(4.0),
+                Id::unique(("about", name)),
+                Sense::hover(),
+            );
+            tip(ui, &words, tips::FIXED);
             let place =
                 Rect::from_min_size(pos2(label.right() + 6.0, r.top() + 4.0), vec2(58.0, 24.0));
             let hot = ui.rect_contains_pointer(place);
@@ -495,7 +545,9 @@ impl Screens<'_> {
                     w.weak_bg_fill = Color32::TRANSPARENT;
                     w.bg_stroke = Stroke::NONE;
                 }
-                ui.add_sized(place.size(), drag).changed()
+                let response = ui.add_sized(place.size(), drag);
+                tip(ui, &response, tips::FIXED);
+                response.changed()
             });
             x = place.right() + 14.0;
         }
@@ -539,7 +591,7 @@ impl Screens<'_> {
             ),
         ];
         for (slot, label, current) in keys {
-            let r = labelled(ui, label, "");
+            let r = explained(ui, label, "", tips::hotkey(slot));
             let recording = self.app.recording_hotkey == Some(slot);
             if key_box(ui, r, label, &current, recording) {
                 self.app.recording_hotkey = if recording { None } else { Some(slot) };
@@ -556,7 +608,9 @@ impl Screens<'_> {
             let word_w = wide(ui, word, form(13.0));
             let hit =
                 Rect::from_min_max(pos2(x - 4.0, r.top()), pos2(x + 26.0 + word_w, r.bottom()));
-            if tick(ui, mark, hit, Id::unique(("macro-on", label)), &mut on).changed() {
+            let response = tick(ui, mark, hit, Id::unique(("macro-on", label)), &mut on);
+            tip(ui, &response, tips::MACRO);
+            if response.changed() {
                 *command = on.then(|| default.to_string());
                 edits.save = true;
             }
@@ -569,11 +623,18 @@ impl Screens<'_> {
                     Rect::from_min_max(pos2(from, r.top() + 4.0), pos2(r.right(), r.top() + 28.0));
                 let edited = text != default;
                 let id = Id::unique(("macro", label));
-                edits.save |= field(ui, place, id, text, "chat command", edited).changed();
+                let response = field(ui, place, id, text, "chat command", edited);
+                tip(ui, &response, tips::MACRO);
+                edits.save |= response.changed();
             }
         }
         let focus = &mut self.app.config.require_poe2_focus;
-        if ticked(ui, "Only fire hotkeys while POE2 is focused", "", focus) {
+        if ticked(
+            ui,
+            "Only fire hotkeys while POE2 is focused",
+            tips::FOCUS,
+            focus,
+        ) {
             edits.save = true;
             self.app.hotkeys.apply_config(&self.app.config);
         }
@@ -603,13 +664,12 @@ impl Screens<'_> {
             }
         }
 
-        let r = labelled(ui, "Opacity", "");
+        let r = explained(ui, "Opacity", "", tips::OPACITY);
         let percent = (self.app.config.theme.opacity.clamp(0.0, 1.0) * 100.0).round();
-        let hint =
-            "How solid the paper is. Lower lets the game show through; the type stays solid.";
         // 30% floor so the popup can't vanish.
         let at = (percent - 30.0) / 70.0;
-        let (moved, done) = scale(ui, r, "opacity", at, 7, &format!("{percent}%"), hint);
+        let label = format!("{percent}%");
+        let (moved, done) = scale(ui, r, "opacity", at, 7, &label, tips::OPACITY);
         if let Some(at) = moved {
             self.app.config.theme.opacity = (30.0 + at * 70.0).round() / 100.0;
         }
@@ -631,12 +691,14 @@ impl Screens<'_> {
                     .interact(hit, Id::unique(("color", i)), Sense::click())
                     .on_hover_cursor(CursorIcon::PointingHand);
                 let patch = Rect::from_min_size(pos2(x, r.top() + 6.0), vec2(26.0, 16.0));
+                let (name, about) = COLORS[i];
+                tip(ui, &response, about);
                 ui.painter().rect_filled(patch, 0.0, shown[i]);
                 let edge = Stroke::new(if response.hovered() { 1.8 } else { 1.0_f32 }, t.ink);
                 ui.painter()
                     .rect_stroke(patch, 0.0, edge, egui::StrokeKind::Middle);
                 let at = pos2(patch.right() + 10.0, r.top() + 18.5);
-                let word = set(ui, at, Align::Min, COLOR_NAMES[i], form(13.0), t.ink);
+                let word = set(ui, at, Align::Min, name, form(13.0), t.ink);
                 let open = self
                     .app
                     .looks
@@ -656,7 +718,7 @@ impl Screens<'_> {
         if let Some((i, mut hsv)) = self.app.looks.ledger.swatch {
             let names = ["Hue", "Strength", "Brightness"];
             for (k, name) in names.into_iter().enumerate() {
-                let r = labelled(ui, name, "");
+                let r = explained(ui, name, "", tips::SHADES[k]);
                 let label = format!("{:.0}", hsv[k] * 100.0);
                 let track = |u: f32| {
                     let mut c = hsv;
@@ -675,7 +737,7 @@ impl Screens<'_> {
                 let color = Color32::from(egui::ecolor::Hsva::new(hsv[0], hsv[1], hsv[2], 1.0));
                 *self.color_slot(i) = to_hex(color);
             }
-            let r = labelled(ui, "Code", "");
+            let r = explained(ui, "Code", "", tips::HEX);
             let id = Id::unique("color-code");
             let place = Rect::from_min_size(pos2(r.left(), r.top() + 4.0), vec2(92.0, 24.0));
             let kept = ui.data(|d| d.get_temp::<String>(id));
@@ -717,18 +779,21 @@ impl Screens<'_> {
         edits.save |= ticked(
             ui,
             "Performance metrics in the log",
-            "Log frame rate, max frame time and resize count once a second to the `perf` tracing \
-             target. For diagnosing lag; leave off for normal use.",
+            tips::PERF,
             &mut self.app.config.perf_metrics,
         );
-        let r = labelled(ui, "Log level", "after a restart");
+        let r = explained(ui, "Log level", "after a restart", tips::LOG_LEVEL);
         let picked = LOG_LEVELS
             .iter()
-            .position(|(id, _)| *id == self.app.config.log_level)
+            .position(|id| *id == self.app.config.log_level)
             .or(Some(0));
-        if let Some(i) = pick(ui, r, LOG_LEVELS, picked, "log-level") {
-            if self.app.config.log_level != LOG_LEVELS[i].0 {
-                self.app.config.log_level = LOG_LEVELS[i].0.to_string();
+        let options: Vec<(&str, &str)> = LOG_LEVELS
+            .iter()
+            .map(|id| (*id, tips::log_level(id)))
+            .collect();
+        if let Some(i) = pick(ui, r, &options, picked, "log-level") {
+            if self.app.config.log_level != LOG_LEVELS[i] {
+                self.app.config.log_level = LOG_LEVELS[i].to_string();
                 edits.save = true;
                 edits.restart = true;
             }
@@ -776,6 +841,14 @@ fn labelled(ui: &mut Ui, label: &str, note: &str) -> Rect {
         pos2(left + LABEL_W, r.top()),
         pos2(r.right() - MARGIN - 6.0, r.bottom()),
     )
+}
+
+fn explained(ui: &mut Ui, label: &str, note: &str, about: &str) -> Rect {
+    let r = labelled(ui, label, note);
+    let words = r.with_min_x(r.left() - LABEL_W).with_max_x(r.left());
+    let whole = ui.interact(words, Id::unique(("about", label)), Sense::hover());
+    tip(ui, &whole, about);
+    r
 }
 
 const HELP_LINES: usize = 12;
@@ -997,6 +1070,7 @@ fn sample(ui: &Ui, r: Rect, name: &str, look: &Theme, on: bool) -> bool {
     if on {
         ring(ui, word, t.pen, seed(name));
     }
+    tip(ui, &response, tips::PRESETS);
     response.clicked()
 }
 

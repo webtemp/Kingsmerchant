@@ -11,7 +11,7 @@ use crate::error::Error;
 use crate::exchange::{CurrencyDefinitions, ExchangeCheck};
 use crate::http::{HttpRequest, HttpResponse, HttpTransport, Method};
 use crate::model::{FetchResponse, Price, ResultEntry, SearchRequest, SearchResponse};
-use crate::price;
+use crate::price::{self, Pricing};
 use crate::query::{build_detailed_query, build_search_query, DetailedFilters, QueryOptions};
 use crate::rate_limit::RateLimiter;
 use crate::scout::{self, Rates, ScoutPrice};
@@ -59,12 +59,14 @@ pub struct PriceCheck {
 }
 
 impl PriceCheck {
-    pub fn median_price(&self) -> Option<Price> {
-        price::median_price(&self.listings)
-    }
-
-    pub fn median_count(&self) -> usize {
-        price::median_sample(&self.listings).count()
+    pub fn asking_price(
+        &self,
+        pricing: Pricing,
+        worth: impl Fn(&str) -> Option<f64>,
+    ) -> Option<Price> {
+        let cheapest = self.cheapest(pricing.sample()).into_iter();
+        let prices: Vec<Price> = cheapest.filter_map(|e| e.listing.price.clone()).collect();
+        pricing.of(&prices, worth)
     }
 
     pub fn cheapest(&self, n: usize) -> Vec<&ResultEntry> {

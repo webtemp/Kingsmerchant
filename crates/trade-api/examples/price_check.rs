@@ -89,8 +89,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "  {} total online listings, query id {}\n",
                 pc.total, pc.query_id
             );
-            match pc.median_price() {
-                Some(p) => println!("  median asking price: {} {}\n", p.amount, p.currency),
+            match pc.asking_price(trade_api::price::Pricing::P25, |_| None) {
+                Some(p) => println!("  asking price (P25): {} {}\n", p.amount, p.currency),
                 None => println!("  (no priced listings)\n"),
             }
             println!("── cheapest listings ──");

@@ -9,6 +9,7 @@ use anyhow::Context as _;
 
 use serde::{Deserialize, Serialize};
 
+use crate::asking::{DEFAULT_MEDIAN_SIZE, PRICINGS};
 use crate::Look;
 
 pub(crate) const DEFAULT_CACHE_TTL_SECS: u32 = 30;
@@ -30,6 +31,10 @@ pub struct Config {
     pub filter_min_percent: u32,
     /// Cache lifetime in seconds; `0` disables, capped at 120s.
     pub cache_ttl_secs: u32,
+    /// How the big price is worked out: `p25` (default) / `median` / `trimmed`.
+    pub pricing: String,
+    /// How many of the cheapest listings `median` looks at: 3, 5 or 10.
+    pub median_size: u32,
     /// Chat command for the macro hotkey; `null` disables it.
     pub f5_command: Option<String>,
     /// Second chat macro (default `/exit`, on F2); `null` disables it.
@@ -115,6 +120,8 @@ impl Default for Config {
             ],
             filter_min_percent: 100,
             cache_ttl_secs: DEFAULT_CACHE_TTL_SECS,
+            pricing: "p25".to_string(),
+            median_size: DEFAULT_MEDIAN_SIZE,
             f5_command: Some("/hideout".to_string()),
             macro2_command: Some("/exit".to_string()),
             hotkey_quick: "Ctrl+C".to_string(),
@@ -207,6 +214,13 @@ impl Config {
         if !(0..=MAX_CACHE_TTL_SECS).contains(&self.cache_ttl_secs) {
             self.cache_ttl_secs = DEFAULT_CACHE_TTL_SECS;
         }
+        if !PRICINGS.iter().any(|(id, _)| *id == self.pricing) {
+            self.pricing = "p25".to_string();
+        }
+        if ![3, 5, 10].contains(&self.median_size) {
+            self.median_size = DEFAULT_MEDIAN_SIZE;
+        }
+        self.look_themes.retain(|id, _| !Look::is_retired(id));
         self.settle_theme();
     }
 
@@ -225,7 +239,7 @@ impl Config {
         }
         let ours = self.look_themes.remove(look).unwrap_or_default();
         let theirs = std::mem::replace(&mut self.theme, ours);
-        if theirs != ThemeConfig::default() {
+        if theirs != ThemeConfig::default() && !Look::is_retired(&owner) {
             self.look_themes.insert(owner, theirs);
         }
     }
@@ -302,6 +316,11 @@ impl Config {
     pub(crate) fn parse(path: &Path, bytes: &[u8]) -> anyhow::Result<Self> {
         let mut config: Config =
             serde_json::from_slice(bytes).with_context(|| format!("parsing {}", path.display()))?;
+        if config.theme_look.is_empty() {
+            let raw: serde_json::Value = serde_json::from_slice(bytes)?;
+            let retired = raw["look"].as_str().filter(|id| Look::is_retired(id));
+            config.theme_look = retired.unwrap_or_default().to_string();
+        }
         config.normalize();
         Ok(config)
     }
@@ -971,6 +990,65 @@ mod tests {
         assert_eq!(cfg.theme, gold("#445566"));
         assert_eq!(cfg.theme_look, "dial");
         assert_eq!(cfg.look_themes.get("market"), Some(&gold("#112233")));
+    }
+
+    #[test]
+    fn the_retired_tooltip_look_becomes_trade_site_without_its_colours() {
+        for json in [
+            r##"{"look":"tooltip","theme_look":"tooltip","theme":{"accent_gold":"#112233"}}"##,
+            r##"{"look":"tooltip","theme":{"accent_gold":"#112233"}}"##,
+            r##"{"look":" Tooltip ","theme_look":"Tooltip","theme":{"accent_gold":"#112233"}}"##,
+            r##"{"look":"trade-site","theme_look":"tooltip","theme":{"accent_gold":"#112233"}}"##,
+            r##"{"look":"tooltip","look_themes":{"tooltip":{"accent_gold":"#112233"}}}"##,
+        ] {
+            let cfg = parsed(json);
+            assert_eq!(cfg.look, Look::TradeSite, "{json}");
+            assert_eq!(cfg.theme_look, "trade-site", "{json}");
+            assert_eq!(cfg.theme, ThemeConfig::default(), "{json}");
+            assert!(cfg.look_themes.is_empty(), "{json}");
+            let saved = serde_json::to_string(&cfg).expect("serialize");
+            assert!(!saved.contains("tooltip"), "{saved}");
+        }
+    }
+
+    #[test]
+    fn retired_colours_never_reach_another_look() {
+        let mut cfg = parsed(
+            r##"{"look":"market","theme_look":"market","theme":{"accent_gold":"#112233"},
+                "look_themes":{"tooltip":{"accent_gold":"#445566"},"dial":{"accent_gold":"#778899"}}}"##,
+        );
+        for (look, colours) in [
+            (Look::TradeSite, ThemeConfig::default()),
+            (Look::Dial, gold("#778899")),
+            (Look::Market, gold("#112233")),
+        ] {
+            cfg.set_look(look);
+            assert_eq!(cfg.theme, colours, "{look:?}");
+        }
+
+        let cfg = parsed(
+            r##"{"look":"dial","theme_look":"tooltip","theme":{"accent_gold":"#445566"},
+                "look_themes":{"dial":{"accent_gold":"#778899"}}}"##,
+        );
+        assert_eq!(cfg.theme, gold("#778899"));
+        assert!(cfg.look_themes.is_empty());
+    }
+
+    #[test]
+    fn a_look_changed_by_hand_to_the_retired_one_keeps_the_old_looks_colours() {
+        let mut cfg = parsed(
+            r##"{"look":"tooltip","theme_look":"market","theme":{"accent_gold":"#112233"},
+                "look_themes":{"tooltip":{"accent_gold":"#445566"}}}"##,
+        );
+        assert_eq!(cfg.look, Look::TradeSite);
+        assert_eq!(cfg.theme, ThemeConfig::default());
+        cfg.set_look(Look::Market);
+        assert_eq!(cfg.theme, gold("#112233"));
+
+        let cfg = parsed(
+            r##"{"look":"tooltip","theme_look":"trade-site","theme":{"accent_gold":"#112233"}}"##,
+        );
+        assert_eq!(cfg.theme, gold("#112233"), "these are Trade Site's own");
     }
 
     fn broken_with(synced: &Config, on_disk: bool) -> ConfigFile {

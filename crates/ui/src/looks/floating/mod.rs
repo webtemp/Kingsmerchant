@@ -21,7 +21,7 @@ use egui_phosphor::regular as ph;
 
 use crate::looks::common::{dropdown, field};
 use crate::looks::{surface_area, Design, SurfaceFrame, LOOK_TIP};
-use crate::model::{fmt_amount, median_words, ExchangePhase, Phase, PriceMode, ScoutPhase, View};
+use crate::model::{fmt_amount, ExchangePhase, Phase, PriceMode, ScoutPhase, View};
 use crate::pages::{self, UNPRICED_PAGE};
 use crate::{CopyStatus, QuickModeApp, Surface, FILTER_DEBOUNCE, SHOWN};
 
@@ -207,8 +207,9 @@ impl Screens<'_> {
     fn settle(&mut self, ctx: &egui::Context, wants: Wants) {
         if self.app.mode == PriceMode::Item && !matches!(self.app.phase, Phase::Failed(_)) {
             if let Phase::Done(pc) = &self.app.phase {
-                self.app.looks.floating.last_price = pc
-                    .median_price()
+                self.app.looks.floating.last_price = self
+                    .app
+                    .asking_price(pc)
                     .map(|p| (fmt_amount(p.amount), p.currency));
             }
         }
@@ -400,7 +401,7 @@ impl Screens<'_> {
     }
 
     fn price_face(&self, pc: &trade_api::PriceCheck) -> Face {
-        let Some(price) = pc.median_price() else {
+        let Some(price) = self.app.asking_price(pc) else {
             let below = if pc.total == 0 {
                 ["is listed like this", "click to try again"]
             } else if self.app.pager().is_some() {
@@ -435,7 +436,7 @@ impl Screens<'_> {
             mood: Mood::Lit,
             opened: age(self.app.looks.floating.result_at),
             ring,
-            above: median_words(pc.median_count()),
+            above: self.app.asking_words(pc),
             worth: (!self.app.filter_dirty)
                 .then(|| self.app.equivalents(&price.currency, price.amount)),
             main: fmt_amount(price.amount),
@@ -570,7 +571,7 @@ impl Screens<'_> {
                 let paying = self.app.mode == PriceMode::Exchange;
                 let usual = match &self.app.phase {
                     _ if paying => self.app.pay_currency.clone(),
-                    Phase::Done(pc) => pc.median_price().map_or_default(|p| p.currency),
+                    Phase::Done(pc) => self.app.asking_price(pc).map_or_default(|p| p.currency),
                     _ => String::new(),
                 };
                 let from = usize::from(paying);

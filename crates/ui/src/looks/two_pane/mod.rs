@@ -18,7 +18,7 @@ use egui_phosphor::regular as ph;
 use crate::looks::common::colors::{frame_color, rarity_color};
 use crate::looks::common::{dropdown, field};
 use crate::looks::{surface_area, Design, SurfaceFrame, LOOK_TIP};
-use crate::model::{fmt_amount, median_words, Phase};
+use crate::model::{fmt_amount, Phase};
 use crate::pages::{Page, UNPRICED_PAGE};
 use crate::{CopyStatus, QuickModeApp, Surface, FILTER_DEBOUNCE, SHOWN};
 
@@ -317,7 +317,9 @@ impl Screens<'_> {
         let state_top = rect.top() + 150.0;
         let width = right - left;
         match &self.app.phase {
-            Phase::Done(pc) if pc.median_price().is_some() || self.app.pager().is_some() => {
+            Phase::Done(pc)
+                if self.app.asking_price(pc).is_some() || self.app.pager().is_some() =>
+            {
                 hovered = self.results(ui, rect, pc, out);
             }
             Phase::Loading | Phase::Idle if wait.is_none() => {
@@ -399,7 +401,7 @@ impl Screens<'_> {
         }
 
         let rows_top = rect.top() + ROWS_TOP;
-        let Some(median) = pc.median_price() else {
+        let Some(median) = self.app.asking_price(pc) else {
             let empty = Notice {
                 glyph: ph::BINOCULARS,
                 color: tone.ink3,
@@ -417,7 +419,7 @@ impl Screens<'_> {
             right - left,
             &Hero {
                 number: &fmt_amount(median.amount),
-                over: &median_words(pc.median_count()),
+                over: &self.app.asking_words(pc),
                 unit: &median.currency,
                 color: accent_gold(),
                 coin: &median.currency,

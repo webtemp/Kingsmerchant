@@ -17,11 +17,10 @@ use egui_phosphor::fill as ph;
 
 use crate::looks::common::dropdown;
 use crate::looks::{surface_area, Design, SurfaceFrame, LOOK_TIP};
-use crate::model::{
-    fmt_amount, fmt_figure, median_words, offer_median_words, ExchangePhase, Phase, PriceMode,
-    ScoutPhase, View,
-};
+use crate::model::{fmt_amount, fmt_figure, ExchangePhase, Phase, PriceMode, ScoutPhase, View};
 use crate::{CopyStatus, QuickModeApp, Surface, FILTER_DEBOUNCE};
+
+pub(super) use kit::{CAPS_FACE, TEXT_FACE};
 
 use kit::{
     button_at, caps, crown, disc, icon_button, plain, prose, runs, write, Crown, Disc, Glow,
@@ -220,7 +219,7 @@ impl Screens<'_> {
         }
         match self.app.mode {
             PriceMode::Item => match &self.app.phase {
-                Phase::Done(pc) => pc.median_price().map_or_else(
+                Phase::Done(pc) => self.app.asking_price(pc).map_or_else(
                     || {
                         Headline::quiet(if pc.total > 0 {
                             "No Price"
@@ -233,7 +232,7 @@ impl Screens<'_> {
                             &p.currency,
                             p.amount,
                             &capitalised(&p.currency),
-                            capitalised(&median_words(pc.median_count())),
+                            capitalised(&self.app.asking_words(pc)),
                         )
                     },
                 ),
@@ -257,7 +256,7 @@ impl Screens<'_> {
                 Headline::price("exalted", price.exalted, "Exalted", String::new())
             }
             (ScoutPhase::Loading, _) | (_, ExchangePhase::Loading) => self.searching(),
-            (_, ExchangePhase::Done(ex)) => ex.median_unit_price().map_or_else(
+            (_, ExchangePhase::Done(ex)) => self.app.asking_offer(ex).map_or_else(
                 || Headline::quiet("No Offers"),
                 |m| {
                     let pay = exchange::pay_label(&ex.pay_currency);
@@ -265,10 +264,7 @@ impl Screens<'_> {
                         &ex.pay_currency,
                         m,
                         pay,
-                        format!(
-                            "{}, each",
-                            capitalised(&offer_median_words(ex.median_count()))
-                        ),
+                        format!("{}, each", capitalised(&self.app.offer_words(ex))),
                     )
                 },
             ),

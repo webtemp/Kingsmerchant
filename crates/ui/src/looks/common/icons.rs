@@ -122,6 +122,11 @@ mod tests {
         egui_extras::install_image_loaders(&ctx);
         let uri = "bytes://corrupt.png";
         ctx.include_bytes(uri, b"\x89PNG\r\n\x1a\nnot really a png".to_vec());
+        let hint = egui::load::SizeHint::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while ctx.try_load_image(uri, hint).is_ok() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
         for _ in 0..3 {
             ctx.run_pass(egui::RawInput::default(), |ctx| track(ctx, uri))
                 .drop_without_applying_deltas();

@@ -6,8 +6,10 @@ use egui_phosphor::regular as ph;
 
 use super::Screens;
 use super::SURFACE_ROUNDING;
+use crate::asking::{MEDIAN_SIZES, PRICINGS};
 use crate::config::{Config, ThemeConfig, MAX_CACHE_TTL_SECS};
 use crate::looks::common::colors::{parse_hex, presets, to_hex};
+use crate::looks::common::tips;
 use crate::looks::common::{copy_session_id, session_help, SESSION_REFUSED};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
@@ -41,29 +43,17 @@ const TABS: [(SettingsTab, &str); 5] = [
 
 const REALMS: [(&str, &str); 3] = [("pc", "PC"), ("sony", "PlayStation"), ("xbox", "Xbox")];
 
-const TRADE_STATUSES: [(&str, &str, &str); 4] = [
-    (
-        "securable",
-        "Instant buyout",
-        "Listings you can buy without the seller",
-    ),
-    ("online", "In person", "Sellers who are online now"),
-    (
-        "available",
-        "Both",
-        "Instant buyout, plus sellers who are online",
-    ),
-    ("any", "Any", "Everything, offline sellers too"),
+const TRADE_STATUSES: [(&str, &str); 4] = [
+    ("securable", "Instant buyout"),
+    ("online", "In person"),
+    ("available", "Both"),
+    ("any", "Any"),
 ];
 
-const POSITION_MODES: [(&str, &str, &str); 2] = [
-    ("center", "Centered", "Over the middle of the game"),
-    (
-        "fixed",
-        "Fixed",
-        "Always at the same spot. Drag the popup to set it",
-    ),
-];
+const POSITION_MODES: [(&str, &str); 2] = [("center", "Centered"), ("fixed", "Fixed")];
+
+const UNFOLD_ABOUT: &str =
+    "Which section is already open under the price when you check a new item.";
 
 const UNFOLD: [(&str, &str, &str); 4] = [
     ("listings", "Listings", "Open with the listings unfolded"),
@@ -87,13 +77,32 @@ const LOG_LEVELS: [(&str, &str); 7] = [
     ("trace", "Trace"),
 ];
 
-const COLOURS: [&str; 6] = [
-    "Price",
-    "Mod text",
-    "Online seller",
-    "Price plate",
-    "Popup background",
-    "Popup border",
+const COLOURS: [(&str, &str); 6] = [
+    (
+        "Price",
+        "The block behind the big price, and the line that marks it among the listing tiles.",
+    ),
+    (
+        "Mod text",
+        "The text of ordinary mods; crafted and other special mods keep the game's colours.",
+    ),
+    (
+        "Online seller",
+        "The mark that shows a seller is online, on the price tiles and in the listings.",
+    ),
+    (
+        "Price plate",
+        "The background behind the price and the top tabs; text boxes and tooltips take their \
+         shade from it.",
+    ),
+    (
+        "Popup background",
+        "The background under the price, behind the listings, filters and these settings.",
+    ),
+    (
+        "Popup border",
+        "The thin line around the popup, between its sections and around these tooltips.",
+    ),
 ];
 
 const TAB_H: f32 = 40.0;
@@ -281,11 +290,20 @@ impl Screens<'_> {
     fn trade_tab(&mut self, ui: &mut Ui, ctx: &egui::Context, edits: &mut Edits) {
         let theme = active();
         if self.app.leagues.is_empty() {
-            setting(ui, "League", |ui| note(ui, &self.app.config.league));
+            explained(ui, "League", tips::LEAGUE, |ui| {
+                note(ui, &self.app.config.league);
+            });
         } else {
             let rows = self.app.leagues.len().div_ceil(2) as f32;
             kit::row(ui, rows * 28.0 + 6.0, |ui, rect| {
-                caption(ui, rect.with_max_y(rect.top() + 26.0), "League");
+                let head = rect.with_max_y(rect.top() + 26.0);
+                caption(ui, head, "League");
+                name_tip(
+                    ui,
+                    head.with_max_x(rect.left() + LABEL_W - 10.0),
+                    "League",
+                    tips::LEAGUE,
+                );
                 let area = rect.with_min_x(rect.left() + LABEL_W - 10.0);
                 kit::region(ui, area, egui::Layout::top_down(Align::Min), |ui| {
                     if super::league_choices(ui, &mut self.app.config.league, &self.app.leagues) {
@@ -299,7 +317,7 @@ impl Screens<'_> {
             });
         }
 
-        setting(ui, "Realm", |ui| {
+        explained(ui, "Realm", tips::REALM, |ui| {
             let mut realm = self.app.config.realm.clone().unwrap_or_else(|| "pc".into());
             let options = REALMS.map(|(id, l)| (id.to_string(), l, ""));
             if kit::choices(ui, &mut realm, options) {
@@ -310,8 +328,8 @@ impl Screens<'_> {
             note(ui, "applies after a restart");
         });
 
-        setting(ui, "Listings", |ui| {
-            let options = TRADE_STATUSES.map(|(id, l, tip)| (id.to_string(), l, tip));
+        explained(ui, "Listings", tips::SELLERS, |ui| {
+            let options = TRADE_STATUSES.map(|(id, l)| (id.to_string(), l, tips::sellers(id)));
             if kit::choices(ui, &mut self.app.config.trade_status, options) {
                 edits.save = true;
                 edits.requery = true;
@@ -324,17 +342,17 @@ impl Screens<'_> {
         kit::hairline(ui, 10.0, 6.0);
 
         let mut impersonate_changed = false;
-        setting(ui, "Cloudflare", |ui| {
+        explained(ui, "Cloudflare", tips::CLOUDFLARE, |ui| {
             impersonate_changed = kit::tick(
                 ui,
                 &mut self.app.config.impersonate,
                 "Impersonate Chrome to pass the bot check",
             )
-            .tip("Sends requests with a Chrome TLS fingerprint. Needs a cf_clearance cookie")
+            .tip(tips::CLOUDFLARE)
             .changed();
         });
         if self.app.config.impersonate {
-            setting(ui, "cf_clearance", |ui| {
+            explained(ui, "cf_clearance", tips::CLEARANCE, |ui| {
                 let mut cf = self.app.config.cf_clearance.clone().unwrap_or_default();
                 if secret("cf_clearance cookie value", true)
                     .show(ui, &mut cf)
@@ -361,7 +379,7 @@ impl Screens<'_> {
 
     fn session_row(&mut self, ui: &mut Ui, ctx: &egui::Context, edits: &mut Edits) {
         let theme = active();
-        setting(ui, "POESESSID", |ui| {
+        explained(ui, "POESESSID", tips::SESSION, |ui| {
             let mut sid = self.app.config.poesessid.clone().unwrap_or_default();
             let show_id = egui::Id::unique("show-poesessid");
             let mut show = ui.data_mut(|d| d.get_temp::<bool>(show_id).unwrap_or(false));
@@ -422,7 +440,7 @@ impl Screens<'_> {
 
     fn prices_tab(&mut self, ui: &mut Ui, edits: &mut Edits) {
         let theme = active();
-        setting(ui, "Popup opens with", |ui| {
+        explained(ui, "Popup opens with", UNFOLD_ABOUT, |ui| {
             if self.app.config.unfold.is_empty() {
                 self.app.config.unfold = "listings".to_string();
             }
@@ -431,7 +449,7 @@ impl Screens<'_> {
         });
         kit::hairline(ui, 6.0, 6.0);
 
-        setting(ui, "Roll tolerance", |ui| {
+        explained(ui, "Roll tolerance", tips::TOLERANCE, |ui| {
             let mut tolerance = 100u32.saturating_sub(self.app.config.filter_min_percent) as f32;
             let response = kit::slider(ui, 240.0, &mut tolerance, 0.0..=20.0, kit::plain_track);
             self.app.config.filter_min_percent = 100 - (tolerance.round() as u32).min(100);
@@ -451,7 +469,29 @@ impl Screens<'_> {
         );
         ui.add_space(8.0);
 
-        setting(ui, "Reuse a price for", |ui| {
+        explained(ui, "Price estimate", tips::PRICING, |ui| {
+            let options = PRICINGS
+                .iter()
+                .map(|(id, l)| (id.to_string(), l, tips::pricing(id)));
+            edits.save |= kit::choices(ui, &mut self.app.config.pricing, options);
+        });
+        if self.app.config.pricing == "median" {
+            explained(ui, "Median of", tips::MEDIAN, |ui| {
+                let mut size = self.app.config.median_size.to_string();
+                let options = MEDIAN_SIZES
+                    .iter()
+                    .map(|(id, l)| (id.to_string(), l, tips::median_size(id)));
+                if kit::choices(ui, &mut size, options) {
+                    self.app.config.median_size = size.parse().unwrap_or_default();
+                    edits.save = true;
+                }
+            });
+        }
+        let help = self.app.config.pricing_help();
+        paragraph(ui, help, 13.5, theme.dim);
+        ui.add_space(8.0);
+
+        explained(ui, "Reuse a price for", tips::REUSE, |ui| {
             let mut ttl = self.app.config.cache_ttl_secs as f32;
             let max = MAX_CACHE_TTL_SECS as f32;
             let response = kit::slider(ui, 240.0, &mut ttl, 0.0..=max, kit::plain_track);
@@ -469,7 +509,7 @@ impl Screens<'_> {
         );
         ui.add_space(8.0);
 
-        setting(ui, "Implicit mods", |ui| {
+        explained(ui, "Implicit mods", tips::IMPLICITS, |ui| {
             if kit::tick(
                 ui,
                 &mut self.app.config.implicits_off_by_default,
@@ -505,7 +545,7 @@ impl Screens<'_> {
             (HotkeySlot::Macro2, "Exit macro", c.hotkey_macro2.clone()),
         ];
         for (slot, name, current) in rows {
-            setting(ui, name, |ui| {
+            explained(ui, name, tips::hotkey(slot), |ui| {
                 let recording = self.app.recording_hotkey == Some(slot);
                 if hotkey_button(ui, &current, recording) {
                     // Toggle: clicking the active row cancels, else (re)starts recording.
@@ -518,7 +558,10 @@ impl Screens<'_> {
                 };
                 ui.add_space(8.0);
                 let mut enabled = command.is_some();
-                if kit::tick(ui, &mut enabled, "types").changed() {
+                if kit::tick(ui, &mut enabled, "types")
+                    .tip(tips::MACRO)
+                    .changed()
+                {
                     *command = enabled.then(|| default.to_string());
                     edits.save = true;
                 }
@@ -529,12 +572,12 @@ impl Screens<'_> {
                         align: Align::Min,
                         password: false,
                     };
-                    edits.save |= field.show(ui, command).changed();
+                    edits.save |= field.show(ui, command).tip(tips::MACRO).changed();
                 }
             });
         }
         kit::hairline(ui, 6.0, 6.0);
-        setting(ui, "Listen", |ui| {
+        explained(ui, "Listen", tips::FOCUS, |ui| {
             if kit::tick(
                 ui,
                 &mut self.app.config.require_poe2_focus,
@@ -572,15 +615,15 @@ impl Screens<'_> {
         kit::hairline(ui, 8.0, 6.0);
 
         // 30% floor so the popup can't vanish.
-        setting(ui, "Opacity", |ui| {
+        explained(ui, "Opacity", tips::OPACITY, |ui| {
             let mut pct = (self.app.config.theme.opacity.clamp(0.0, 1.0) * 100.0).round();
             let response = kit::slider(ui, 240.0, &mut pct, 30.0..=100.0, kit::plain_track);
             self.app.config.theme.opacity = pct.round() / 100.0;
             note(ui, &format!("{}%", pct.round()));
             edits.save |= settled(&response);
         });
-        setting(ui, "Popup position", |ui| {
-            let options = POSITION_MODES.map(|(id, l, tip)| (id.to_string(), l, tip));
+        explained(ui, "Popup position", tips::POSITION, |ui| {
+            let options = POSITION_MODES.map(|(id, l)| (id.to_string(), l, tips::position(id)));
             edits.save |= kit::choices(ui, &mut self.app.config.position_mode, options);
             if self.app.config.position_mode == "fixed" {
                 ui.add_space(6.0);
@@ -598,9 +641,9 @@ impl Screens<'_> {
                     ("x", &mut self.app.config.fixed_x),
                     ("y", &mut self.app.config.fixed_y),
                 ] {
-                    note(ui, axis);
+                    note(ui, axis).tip(tips::FIXED);
                     let drag = egui::DragValue::new(value).speed(2);
-                    edits.save |= ui.add(drag).changed();
+                    edits.save |= ui.add(drag).tip(tips::FIXED).changed();
                 }
                 note(ui, "or drag the popup");
             }
@@ -622,14 +665,15 @@ impl Screens<'_> {
         let mut picked = selected;
         let mut touched = false;
         kit::row(ui, 84.0, |ui, rect| {
-            for (i, name) in COLOURS.into_iter().enumerate() {
+            for (i, (name, about)) in COLOURS.into_iter().enumerate() {
                 let cell = Rect::from_min_size(
                     rect.min + vec2((i % 2) as f32 * 150.0, (i / 2) as f32 * 28.0),
                     vec2(146.0, 26.0),
                 );
                 let response = ui
                     .interact(cell, ui.scope_id().with(("colour", i)), Sense::click())
-                    .on_hover_cursor(CursorIcon::PointingHand);
+                    .on_hover_cursor(CursorIcon::PointingHand)
+                    .tip(about);
                 if i == selected || response.hovered() {
                     ui.painter()
                         .rect_filled(cell, RADIUS, theme.key(response.hovered()));
@@ -680,6 +724,9 @@ impl Screens<'_> {
                     vec2(right.width(), 24.0),
                 );
                 caption_dim(ui, area, name);
+                let words = area.with_max_x(area.left() + 76.0);
+                ui.interact(words, egui::Id::unique(("shade", i)), Sense::hover())
+                    .tip(tips::SHADES[i]);
                 kit::ltr(ui, area.with_min_x(area.left() + 76.0), 0.0, |ui| {
                     let base = hsv;
                     let mut value = hsv[i];
@@ -721,8 +768,8 @@ impl Screens<'_> {
 
     fn advanced_tab(&mut self, ui: &mut Ui, edits: &mut Edits) {
         let theme = active();
-        setting(ui, "Log level", |ui| {
-            let options = LOG_LEVELS.map(|(id, l)| (id.to_string(), l, ""));
+        explained(ui, "Log level", tips::LOG_LEVEL, |ui| {
+            let options = LOG_LEVELS.map(|(id, l)| (id.to_string(), l, tips::log_level(id)));
             if kit::choices(ui, &mut self.app.config.log_level, options) {
                 edits.save = true;
                 edits.restart = true;
@@ -730,7 +777,7 @@ impl Screens<'_> {
         });
         paragraph(ui, "Applies after a restart.", 13.5, theme.dim);
         ui.add_space(8.0);
-        setting(ui, "Performance", |ui| {
+        explained(ui, "Performance", tips::PERF, |ui| {
             edits.save |= kit::tick(
                 ui,
                 &mut self.app.config.perf_metrics,
@@ -752,7 +799,8 @@ impl Screens<'_> {
             theme.dim,
         );
         ui.add_space(4.0);
-        paragraph(ui, &Config::path().display().to_string(), 14.0, theme.ink);
+        paragraph(ui, &Config::path().display().to_string(), 14.0, theme.ink)
+            .tip(tips::CONFIG_FILE);
     }
 }
 
@@ -834,15 +882,22 @@ fn caption_dim(ui: &Ui, rect: Rect, text: &str) {
     );
 }
 
-fn note(ui: &mut Ui, text: &str) {
+fn note(ui: &mut Ui, text: &str) -> egui::Response {
     let galley = line(ui, text, body(13.5), active().dim, f32::INFINITY);
-    let (rect, _) = ui.allocate_exact_size(galley.size(), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
     put(ui, rect.min, Align2::LEFT_TOP, galley);
+    response
 }
 
-fn setting(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
+fn name_tip(ui: &Ui, words: Rect, label: &str, text: &str) {
+    ui.interact(words, egui::Id::unique(("about", label)), Sense::hover())
+        .tip(text);
+}
+
+fn explained(ui: &mut Ui, label: &str, text: &str, add: impl FnOnce(&mut Ui)) {
     kit::row(ui, LINE_H, |ui, rect| {
         caption(ui, rect, label);
+        name_tip(ui, rect.with_max_x(rect.left() + LABEL_W), label, text);
         kit::ltr(ui, rect.with_min_x(rect.left() + LABEL_W), 8.0, add);
     });
 }
@@ -858,7 +913,10 @@ fn hotkey_button(ui: &mut Ui, current: &str, recording: bool) -> bool {
     ui.painter().rect_filled(rect, RADIUS, fill);
     let galley = line(ui, text, strong(14.0), ink, rect.width() - 12.0);
     put(ui, rect.center(), Align2::CENTER_CENTER, galley);
-    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+    response
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .tip("Click, then press the new keys")
+        .clicked()
 }
 
 fn preset_card(
@@ -919,7 +977,7 @@ fn preset_card(
         Stroke::new(if same { 2.0 } else { 1.0_f32 }, edge),
         egui::StrokeKind::Middle,
     );
-    response.clicked()
+    response.tip(tips::PRESETS).clicked()
 }
 
 fn sample(ui: &mut Ui) {

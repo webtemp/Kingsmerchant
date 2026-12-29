@@ -1,3 +1,5 @@
+use parser::{ModKind, Modifier};
+
 /// Where a previewed mod line came from — drives its pill and text colour.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum ModCat {
@@ -72,6 +74,27 @@ pub(crate) fn mod_line_text(v: &serde_json::Value) -> Option<String> {
     v.get("description")
         .and_then(serde_json::Value::as_str)
         .map(str::to_string)
+}
+
+pub(crate) fn mod_tier(entry: &serde_json::Value) -> Option<String> {
+    let mods = entry.get("mods")?.as_array()?;
+    let [only] = &mods[..] else {
+        return None;
+    };
+    let tier = only.get("tier")?.as_str()?;
+    tier.starts_with(['P', 'S']).then(|| tier.to_string())
+}
+
+pub(crate) fn mod_rank(m: &Modifier) -> Option<String> {
+    let slot = match m.kind {
+        ModKind::Prefix => 'P',
+        ModKind::Suffix => 'S',
+        _ => return None,
+    };
+    Some(
+        m.tier
+            .map_or_else(|| slot.to_string(), |t| format!("{slot}{t}")),
+    )
 }
 
 #[cfg(test)]

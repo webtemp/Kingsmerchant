@@ -253,7 +253,7 @@ impl QuickModeApp {
     fn priced_in(&self) -> Option<String> {
         match self.mode {
             PriceMode::Item => match &self.phase {
-                Phase::Done(pc) => pc.median_price().map(|p| p.currency),
+                Phase::Done(pc) => self.asking_price(pc).map(|p| p.currency),
                 _ => None,
             },
             PriceMode::Exchange => match (&self.scout_phase, &self.exchange_phase) {
@@ -266,7 +266,8 @@ impl QuickModeApp {
 
     pub(crate) fn refresh_rates(&mut self, ctx: &egui::Context) {
         self.rates_task.abort();
-        let Some(currency) = self.priced_in() else {
+        self.rates_for = self.priced_in();
+        let Some(currency) = self.rates_for.clone() else {
             return;
         };
         let client = Arc::clone(&self.client);
@@ -279,6 +280,25 @@ impl QuickModeApp {
             ctx.request_repaint();
         });
         self.rates_task.set(task.abort_handle());
+    }
+
+    // The pricing setting can move the price into another currency.
+    pub(crate) fn follow_price_currency(&mut self, ctx: &egui::Context) {
+        if self.priced_in() != self.rates_for {
+            self.refresh_rates(ctx);
+        }
+    }
+
+    /// One unit of `currency` in Exalted, while its rate is known.
+    pub(crate) fn in_exalted(&self, currency: &str) -> Option<f64> {
+        let known = self.rates.as_ref();
+        let known = known.filter(|r| r.league == self.config.league)?;
+        match currency {
+            "exalted" => Some(1.0),
+            "chaos" => known.rates.chaos,
+            "divine" => known.rates.divine,
+            id => (known.currency == id).then_some(known.rates.unit),
+        }
     }
 
     /// `amount` of `currency` in Exalted, Chaos and Divine; each `None` while its rate is unknown.

@@ -212,10 +212,10 @@ impl Screens<'_> {
             }
             ExchangePhase::Done(ex) => {
                 let offers = exchange_offers(ex);
-                let scale = ex.median_unit_price().and_then(|m| {
+                let scale = self.app.asking_offer(ex).and_then(|m| {
                     Scale::around(m, ex.offers.iter().take(SHOWN).map(|o| o.unit_price))
                 });
-                if let (Some(m), Some(scale)) = (ex.median_unit_price(), scale) {
+                if let (Some(m), Some(scale)) = (self.app.asking_offer(ex), scale) {
                     let ink = ink();
                     let market = Market {
                         offers: &offers,
@@ -229,14 +229,7 @@ impl Screens<'_> {
                     dial.paint_scale(ui, &scale, Side::Right);
                     dial.paint_pointer(ui.painter(), Side::Right);
                     let small = regular(13.0);
-                    let words = match ex.median_count() {
-                        1 => "the only offer".to_string(),
-                        n => {
-                            let lead = "median of the";
-                            dial.paint_words(ui, -99.0, lead, small.clone(), ink.mark);
-                            format!("first {n} offers")
-                        }
-                    };
+                    let words = self.app.offer_words(ex);
                     dial.paint_words(ui, -78.0, &words, small.clone(), ink.mark);
                     dial.paint_figure(ui, -21.0, &figure(m), 92.0);
                     dial.paint_unit(ui, &ex.pay_currency);

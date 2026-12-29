@@ -5,6 +5,7 @@ use parser::{Item, ModKind, ModSource, Modifier};
 use trade_api::{LocalContext, MappedStat, StatDefinitions};
 
 use super::Screens;
+use crate::looks::common::markup::mod_rank;
 use crate::model::{fmt_amount, StatFilterRow};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -52,18 +53,6 @@ impl ModOrigin {
             detail: detail.join("\n"),
         }
     }
-}
-
-pub(super) fn mod_rank(m: &Modifier) -> Option<String> {
-    let slot = match m.kind {
-        ModKind::Prefix => 'P',
-        ModKind::Suffix => 'S',
-        _ => return None,
-    };
-    Some(
-        m.tier
-            .map_or_else(|| slot.to_string(), |t| format!("{slot}{t}")),
-    )
 }
 
 pub(super) fn mod_title(m: &Modifier) -> String {

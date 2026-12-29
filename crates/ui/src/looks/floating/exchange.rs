@@ -63,22 +63,21 @@ impl Screens<'_> {
                 }
                 ExchangePhase::Failed(_) => Face::message("Failed", &["click to try again"]),
                 ExchangePhase::Done(ex) => {
-                    let Some(median) = ex.median_unit_price() else {
+                    let Some(median) = self.app.asking_offer(ex) else {
                         let none = format!("for {}", ex.pay_currency);
                         return Face::message("No offers", &[&none, "try another currency"]);
-                    };
-                    let offers = match ex.median_count() {
-                        1 => "the only offer".to_string(),
-                        count => format!("of the first {count} offers"),
                     };
                     Face {
                         mood: Mood::Lit,
                         opened,
                         ring: Ring::Still,
-                        above: "median, each".to_string(),
+                        above: format!("{}, each", self.app.pricing_name()),
                         main: fmt_amount(median),
                         unit: ex.pay_currency.clone(),
-                        below: vec![offers],
+                        below: vec![match self.app.offers_seen(ex) {
+                            1 => "the only offer".to_string(),
+                            count => format!("of the first {count} offers"),
+                        }],
                         numeral: true,
                         worth: Some(self.app.equivalents(&ex.pay_currency, median)),
                     }

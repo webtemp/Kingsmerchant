@@ -7,6 +7,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use parser::parse_item;
 use trade_api::http::{HttpRequest, HttpResponse, HttpTransport, Method};
+use trade_api::price::Pricing;
 use trade_api::{
     ClientConfig, CurrencyDefinitions, Error, ItemDefinitions, QueryOptions, SessionStatus,
     StatDefinitions, TradeClient,
@@ -106,7 +107,12 @@ async fn price_check_searches_then_fetches_and_aggregates() {
     assert_eq!(pc.query_id, "kA2eGYh9");
     assert_eq!(pc.total, 137);
     assert_eq!(pc.listings.len(), 5);
-    assert_eq!(pc.median_price().unwrap().amount, 5.0);
+    assert_eq!(
+        pc.asking_price(Pricing::Median(10), |_| None)
+            .unwrap()
+            .amount,
+        5.0
+    );
     assert_eq!(pc.cheapest(5).len(), 4);
 
     let reqs = requests.lock().unwrap();
