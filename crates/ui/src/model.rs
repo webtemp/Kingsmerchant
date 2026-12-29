@@ -123,7 +123,7 @@ pub(crate) enum ScoutPhase {
     #[default]
     Idle,
     Loading,
-    Done(ScoutPrice),
+    Done(Box<ScoutPrice>),
     /// Reachable but no entry for this currency.
     NotFound,
     Failed(String),

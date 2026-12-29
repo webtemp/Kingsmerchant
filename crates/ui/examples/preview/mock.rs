@@ -12,6 +12,10 @@ const ESTIMATE: &str =
     r#"{"error":0,"currency":"exalted","min":15.0,"max":28.0,"pred_confidence_score":84.2}"#;
 const SCOUT_LEAGUES: &str =
     r#"[{"Value":"Standard","ShortName":"standard","IsCurrent":true,"DivinePrice":327.0}]"#;
+const SCOUT_PAIRS: &str = r#"[
+{"CurrencyOne":{"ApiId":"exalted"},"CurrencyTwo":{"ApiId":"vaal"},"CurrencyOneData":{"VolumeTraded":1700},"CurrencyTwoData":{"VolumeTraded":1000}},
+{"CurrencyOne":{"ApiId":"chaos"},"CurrencyTwo":{"ApiId":"vaal"},"CurrencyOneData":{"VolumeTraded":1700},"CurrencyTwoData":{"VolumeTraded":10000}},
+{"CurrencyOne":{"ApiId":"chaos"},"CurrencyTwo":{"ApiId":"exalted"},"CurrencyOneData":{"VolumeTraded":100},"CurrencyTwoData":{"VolumeTraded":1540}}]"#;
 const SCOUT_PRICE: &str = r#"{"ApiId":"vaal","Text":"Vaal Orb","CategoryApiId":"currency","CurrentPrice":2.4,"IconUrl":"https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ3VycmVuY3lWYWFsIiwic2NhbGUiOjEsInJlYWxtIjoicG9lMiJ9XQ/72bc84396c/CurrencyVaal.png","PriceLogs":[{"Time":"2026-12-19T00:00:00Z","Price":1.9,"Quantity":4210},{"Time":"2026-12-20T00:00:00Z","Price":2.0,"Quantity":3980},{"Time":"2026-12-21T00:00:00Z","Price":2.2,"Quantity":5120},{"Time":"2026-12-22T00:00:00Z","Price":2.1,"Quantity":4875},{"Time":"2026-12-23T00:00:00Z","Price":2.3,"Quantity":5240},{"Time":"2026-12-24T00:00:00Z","Price":2.5,"Quantity":6010},{"Time":"2026-12-25T00:00:00Z","Price":2.4,"Quantity":5530}]}"#;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -114,6 +118,9 @@ fn respond(path: &str, mode: Mode, art: bool) -> (u16, String) {
     }
     if path == "/poe2/Leagues" {
         return (200, SCOUT_LEAGUES.to_string());
+    }
+    if path.ends_with("/SnapshotPairs") {
+        return (200, SCOUT_PAIRS.to_string());
     }
     if path.starts_with("/poe2/Leagues/") && mode != Mode::NoScout {
         let id = path.split(['/', '?']).nth(5).unwrap_or_default();

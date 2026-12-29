@@ -106,7 +106,7 @@ impl Screens<'_> {
         dial.paint_words(ui, -78.0, "economy price", regular(13.0), ink.mark);
         dial.paint_figure(ui, -21.0, &figure(price.exalted), 92.0);
         dial.paint_unit(ui, "exalted");
-        dial.paint_worth(ui, &self.app.equivalents("exalted", price.exalted));
+        dial.paint_worth(ui, &self.app.also_sells_for(price));
         if self.page(ui) == Page::Filters {
             trace(ui, plan, &scale, price);
         }
@@ -118,7 +118,7 @@ impl Screens<'_> {
         let mut rows: Vec<(Option<f64>, String, String)> = Vec::new();
         let ranged = price.low.zip(price.high).filter(|(lo, hi)| hi > lo);
         if let Some((_, hi)) = ranged {
-            rows.push((Some(hi), format!("{} ex", figure(hi)), "recent high".into()));
+            rows.push((Some(hi), format!("{} ex", figure(hi)), "value, high".into()));
         }
         let stack = self.app.item.as_ref().and_then(|i| i.stack_size);
         if let Some(stack) = stack.filter(|s| s.count > 1) {
@@ -145,7 +145,7 @@ impl Screens<'_> {
             rows.push((None, fmt_count(volume), "listed recently".into()));
         }
         if let Some((lo, _)) = ranged {
-            rows.push((Some(lo), format!("{} ex", figure(lo)), "recent low".into()));
+            rows.push((Some(lo), format!("{} ex", figure(lo)), "value, low".into()));
         }
         let step = 30.0;
         let mut y = plan.dial.c.y - step * (rows.len() as f32 - 1.0) / 2.0;

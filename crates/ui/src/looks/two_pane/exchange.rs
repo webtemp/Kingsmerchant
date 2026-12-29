@@ -75,7 +75,7 @@ impl Screens<'_> {
             unit: "exalted",
             color: accent_gold(),
             coin: "exalted",
-            worth: self.app.equivalents("exalted", price.exalted),
+            worth: self.app.also_sells_for(price),
         };
         market::hero(ui, area.min, area.width(), &hero);
         let mut y = area.top() + HERO_H + 10.0;
@@ -90,7 +90,7 @@ impl Screens<'_> {
         if let (Some(lo), Some(hi)) = (price.low, price.high) {
             if hi > lo {
                 let range = format!("{} – {} exalted", fmt_amount(lo), fmt_amount(hi));
-                facts.push(("Recent range", range));
+                facts.push(("Overall value", range));
             }
         }
         if let Some(volume) = price.volume {

@@ -146,7 +146,7 @@ impl Screens<'_> {
         let size = vec2(ui.available_width(), COIN + 6.0);
         let (line, _) = ui.allocate_exact_size(size, Sense::hover());
         let worth = match &self.app.scout_phase {
-            ScoutPhase::Done(p) => Some(self.app.worth("exalted", p.exalted)),
+            ScoutPhase::Done(p) => Some(self.app.sells_for(p)),
             _ => None,
         };
         let each = line.width() / PAY.len() as f32;
@@ -226,7 +226,7 @@ impl Screens<'_> {
 fn history_row(ui: &mut Ui, history: &[(String, f64)]) {
     let mut rect = next_row(ui);
     let side = cut_right(&mut rect, FACT);
-    label_cell(ui, rect, "Price in Exalted", CREAM);
+    label_cell(ui, rect, "Overall Value", CREAM);
     cell(ui, side);
     ui.painter().rect_filled(side, 0.0, field());
     let values: Vec<f64> = history.iter().map(|(_, v)| *v).collect();

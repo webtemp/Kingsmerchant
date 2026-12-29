@@ -233,7 +233,7 @@ impl Screens<'_> {
         ui.painter()
             .hline(r.x_range(), top, Stroke::new(1.0_f32, t.form));
         on_field(ui, pos2(r.left() + 11.0, top + 18.0), "Worth", true);
-        let worth = self.app.equivalents(own, amount);
+        let worth = self.app.price_elsewhere(own, amount);
         let parts = worth
             .iter()
             .map(|(id, figure)| {

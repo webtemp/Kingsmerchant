@@ -55,7 +55,7 @@ impl Screens<'_> {
                 unit: "exalted".to_string(),
                 below: Vec::new(),
                 numeral: true,
-                worth: Some(self.app.equivalents("exalted", price.exalted)),
+                worth: Some(self.app.also_sells_for(price)),
             },
             ScoutPhase::NotFound | ScoutPhase::Failed(_) => match &self.app.exchange_phase {
                 ExchangePhase::Idle | ExchangePhase::Loading => {
@@ -92,7 +92,7 @@ impl Screens<'_> {
         if let (Some(low), Some(high)) = (price.low, price.high) {
             if high > low {
                 let range = format!("{} – {} exalted", fmt_amount(low), fmt_amount(high));
-                facts.push(("Recent range", range, text));
+                facts.push(("Overall value", range, text));
             }
         }
         if let Some(rate) = price.divine_price {

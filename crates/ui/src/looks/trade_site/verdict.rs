@@ -109,7 +109,7 @@ impl Screens<'_> {
         divide(ui, end + GAP, line);
         let left = end + 2.0 * GAP;
         put(p, pos2(left, mid - 5.0), Align::Min, under);
-        let worth = self.app.equivalents(&money.id, money.amount);
+        let worth = self.app.price_elsewhere(&money.id, money.amount);
         let parts = worth
             .iter()
             .map(|(id, figure)| {
@@ -214,7 +214,7 @@ impl Screens<'_> {
                 currency: "exalted".to_string(),
                 under: match (p.low, p.high) {
                     (Some(lo), Some(hi)) if hi > lo => {
-                        format!("Each, lately {} to {}", fmt_amount(lo), fmt_amount(hi))
+                        format!("each, overall {} to {}", fmt_amount(lo), fmt_amount(hi))
                     }
                     _ => "Each".to_string(),
                 },

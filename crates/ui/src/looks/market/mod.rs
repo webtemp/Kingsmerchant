@@ -410,7 +410,7 @@ impl Screens<'_> {
         let p = ui.painter();
         let parts: Vec<_> = self
             .app
-            .equivalents(own, amount)
+            .price_elsewhere(own, amount)
             .into_iter()
             .map(|(id, figure)| {
                 let name = format!(" {}", capitalised(id));

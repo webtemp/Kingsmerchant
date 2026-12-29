@@ -338,6 +338,20 @@ impl QuickModeApp {
         }
     }
 
+    /// What the exchange pays for the loaded stackable, else its value converted.
+    pub(crate) fn sells_for(
+        &self,
+        price: &trade_api::ScoutPrice,
+    ) -> [(&'static str, Option<f64>); 3] {
+        let [_, chaos, divine] = self.worth("exalted", price.value);
+        let own = price.sells_for;
+        [
+            ("exalted", Some(price.exalted)),
+            ("chaos", own.chaos.or(chaos.1)),
+            ("divine", own.divine.or(divine.1)),
+        ]
+    }
+
     /// `amount` of `currency` in Exalted, Chaos and Divine; each `None` while its rate is unknown.
     pub(crate) fn worth(&self, currency: &str, amount: f64) -> [(&'static str, Option<f64>); 3] {
         self.rates

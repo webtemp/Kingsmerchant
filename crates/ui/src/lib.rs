@@ -745,7 +745,7 @@ impl QuickModeApp {
                             self.offer_icon(ctx, price.icon_url.clone());
                             let keep: Vec<&str> = self.icon_url.as_deref().into_iter().collect();
                             looks::retain_icons(ctx, &keep);
-                            ScoutPhase::Done(price)
+                            ScoutPhase::Done(Box::new(price))
                         }
                         // No poe2scout data → fall back to the official exchange.
                         Ok(None) => {

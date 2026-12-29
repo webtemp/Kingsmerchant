@@ -66,6 +66,13 @@ impl MockTransport {
 #[async_trait]
 impl HttpTransport for MockTransport {
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse, Error> {
+        if request.url.ends_with("/SnapshotPairs") {
+            return Ok(HttpResponse {
+                status: 404,
+                headers: rate_headers(),
+                body: String::new(),
+            });
+        }
         self.requests.lock().unwrap().push(request);
         let resp = self
             .responses

@@ -4,6 +4,8 @@
 //! in-game Currency Exchange better than the official cheapest-listing API. We
 //! cache hard, send a contact User-Agent, and fail gracefully.
 
+use std::collections::HashMap;
+
 use serde::Deserialize;
 
 use crate::error::Error;
@@ -59,6 +61,9 @@ pub struct ScoutPrice {
     pub text: Option<String>,
     pub icon_url: Option<String>,
     pub exalted: f64,
+    /// All its trades together, converted to Exalted. The history is in this too.
+    pub value: f64,
+    pub sells_for: PairPrices,
     pub divine: Option<f64>,
     /// Exalted-per-Divine rate used for the conversion.
     pub divine_price: Option<f64>,
@@ -171,6 +176,8 @@ pub fn price_from_currency(raw: &ScoutCurrency, divine_price: Option<f64>) -> Sc
         text: raw.text.clone(),
         icon_url: raw.icon_url.clone(),
         exalted,
+        value: exalted,
+        sells_for: PairPrices::default(),
         divine,
         divine_price: divine_price.filter(|d| *d > 0.0),
         low,
@@ -179,6 +186,121 @@ pub fn price_from_currency(raw: &ScoutCurrency, divine_price: Option<f64>) -> Sc
         as_of,
         history,
     }
+}
+
+/// What an item is traded for in each currency's own market.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct PairPrices {
+    pub exalted: Option<f64>,
+    pub chaos: Option<f64>,
+    pub divine: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Traded {
+    items: f64,
+    paid: f64,
+}
+
+/// The last hour of the in-game exchange: by item, what was traded for Exalted, Chaos and Divine.
+#[derive(Debug, Clone, Default)]
+pub struct Pairs(HashMap<String, [Traded; 3]>);
+
+const PAID_IN: [&str; 3] = ["exalted", "chaos", "divine"];
+const LEAST_SHARE: f64 = 0.02;
+const NEAR_VALUE: std::ops::RangeInclusive<f64> = 0.5..=2.0;
+
+impl Pairs {
+    pub fn from_json(json: &str) -> Result<Self, Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Pair {
+            currency_one: Side,
+            currency_two: Side,
+            currency_one_data: Data,
+            currency_two_data: Data,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Side {
+            api_id: String,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Data {
+            volume_traded: f64,
+        }
+        let raw: Vec<Pair> =
+            serde_json::from_str(json).map_err(|e| Error::decode("poe2scout pairs", e))?;
+        let mut pairs: HashMap<String, [Traded; 3]> = HashMap::new();
+        for pair in raw {
+            let one = (
+                pair.currency_one.api_id,
+                pair.currency_one_data.volume_traded,
+            );
+            let two = (
+                pair.currency_two.api_id,
+                pair.currency_two_data.volume_traded,
+            );
+            for (item, pay) in [(&one, &two), (&two, &one)] {
+                if let Some(i) = PAID_IN.iter().position(|id| *id == pay.0) {
+                    let traded = pairs.entry(item.0.clone()).or_default();
+                    traded[i] = Traded {
+                        items: item.1,
+                        paid: pay.1,
+                    };
+                }
+            }
+        }
+        Ok(Pairs(pairs))
+    }
+
+    fn rate(&self, item: &str, paid_in: usize) -> Option<f64> {
+        let traded = self.0.get(item)?[paid_in];
+        (traded.items > 0.0 && traded.paid > 0.0).then_some(traded.paid / traded.items)
+    }
+
+    /// Leaves out pairs with too few trades, or a price far from the item's overall value.
+    fn prices(&self, item: &str, value: f64, divine_price: Option<f64>) -> PairPrices {
+        let Some(traded) = self.0.get(item) else {
+            return PairPrices::default();
+        };
+        let all: f64 = traded.iter().map(|t| t.items).sum();
+        let in_exalted = [Some(1.0), self.rate("chaos", 0), divine_price];
+        let [exalted, chaos, divine] = [0, 1, 2].map(|i| {
+            let rate = self.rate(item, i)?;
+            let near = NEAR_VALUE.contains(&(rate * in_exalted[i]? / value));
+            (near && traded[i].items >= all * LEAST_SHARE).then_some(rate)
+        });
+        PairPrices {
+            exalted,
+            chaos,
+            divine,
+        }
+    }
+}
+
+impl ScoutPrice {
+    #[must_use]
+    pub fn with_pairs(mut self, pairs: &Pairs) -> Self {
+        self.sells_for = pairs.prices(&self.api_id, self.value, self.divine_price);
+        self.exalted = self.sells_for.exalted.unwrap_or(self.value);
+        self
+    }
+}
+
+pub async fn fetch_pairs<T: HttpTransport>(
+    transport: &T,
+    base_url: &str,
+    league: &str,
+) -> Result<Pairs, Error> {
+    let league = percent_encode(league);
+    let resp = get(
+        transport,
+        &format!("{base_url}/poe2/Leagues/{league}/SnapshotPairs"),
+    )
+    .await?;
+    Pairs::from_json(&ok_or_api_error(resp)?.body)
 }
 
 /// Fetch the league list (for the Divine rate).
@@ -243,6 +365,49 @@ fn ok_or_api_error(resp: HttpResponse) -> Result<HttpResponse, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn pair(one: (&str, f64), two: (&str, f64)) -> serde_json::Value {
+        serde_json::json!({
+            "CurrencyOne": {"ApiId": one.0}, "CurrencyOneData": {"VolumeTraded": one.1},
+            "CurrencyTwo": {"ApiId": two.0}, "CurrencyTwoData": {"VolumeTraded": two.1},
+        })
+    }
+
+    fn priced(value: f64, pairs: &[serde_json::Value]) -> ScoutPrice {
+        let raw = format!(r#"{{"ApiId":"liquid-despair","CurrentPrice":{value}}}"#);
+        let pairs = Pairs::from_json(&serde_json::json!(pairs).to_string()).unwrap();
+        parse_currency(&raw, Some(393.6))
+            .unwrap()
+            .with_pairs(&pairs)
+    }
+
+    #[test]
+    fn each_currency_has_its_own_price() {
+        let price = priced(
+            57.7,
+            &[
+                pair(("chaos", 5676.0), ("liquid-despair", 2661.0)),
+                pair(("divine", 18.0), ("liquid-despair", 129.0)),
+                pair(("liquid-despair", 489.0), ("exalted", 19668.0)),
+                pair(("chaos", 1000.0), ("exalted", 27000.0)),
+            ],
+        );
+        assert!((price.exalted - 40.22).abs() < 0.01, "{price:?}");
+        assert!((price.sells_for.chaos.unwrap() - 2.133).abs() < 0.001);
+        assert!((price.sells_for.divine.unwrap() - 0.1395).abs() < 0.001);
+        assert_eq!(price.value, 57.7);
+    }
+
+    #[test]
+    fn odd_and_rare_trades_do_not_set_the_price() {
+        let odd = pair(("exalted", 404.0), ("liquid-despair", 1709.0));
+        let price = priced(57.7, &[odd]);
+        assert_eq!((price.exalted, price.sells_for.exalted), (57.7, None));
+        let few = pair(("exalted", 50.0), ("liquid-despair", 1.0));
+        let many = pair(("chaos", 5676.0), ("liquid-despair", 2661.0));
+        assert_eq!(priced(57.7, &[few, many]).exalted, 57.7);
+        assert_eq!(priced(57.7, &[]).exalted, 57.7);
+    }
 
     #[test]
     fn null_current_price_parses() {

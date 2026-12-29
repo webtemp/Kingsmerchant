@@ -1,7 +1,7 @@
 //! The trade client: search + fetch + price-check operations.
 
 use std::collections::HashMap;
-use std::sync::{Mutex as StdMutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex as StdMutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use parser::Item;
@@ -107,6 +107,8 @@ struct ScoutCache {
     divine_failed_at: Option<Instant>,
     currencies: HashMap<(String, String), (ScoutPrice, Instant)>,
     unpriced: HashMap<(String, String), (Instant, Duration)>,
+    pairs: HashMap<String, (Arc<scout::Pairs>, Instant)>,
+    pairs_failed_at: Option<Instant>,
 }
 
 pub struct TradeClient<T: HttpTransport> {
@@ -339,6 +341,59 @@ impl<T: HttpTransport> TradeClient<T> {
         name: &str,
     ) -> Result<Option<ScoutPrice>, Error> {
         let league = self.league();
+        let (price, pairs) = tokio::join!(
+            self.scout_value(exchange_id, name),
+            self.scout_pairs(&league)
+        );
+        Ok(price?.map(|price| match pairs {
+            Some(pairs) => price.with_pairs(&pairs),
+            None => price,
+        }))
+    }
+
+    async fn scout_pairs(&self, league: &str) -> Option<Arc<scout::Pairs>> {
+        let stale = {
+            let cache = self.scout_cache.lock().expect("scout cache lock");
+            let known = cache.pairs.get(league).cloned();
+            if let Some((pairs, _)) = known.as_ref().filter(|(_, at)| at.elapsed() < SCOUT_TTL) {
+                return Some(Arc::clone(pairs));
+            }
+            let failed = cache.pairs_failed_at;
+            let stale = known.map(|(pairs, _)| pairs);
+            if failed.is_some_and(|at| at.elapsed() < SCOUT_RETRY) {
+                return stale;
+            }
+            stale
+        };
+        let fetch = scout::fetch_pairs(&self.transport, &self.config.scout_base_url, league);
+        let pairs = match tokio::time::timeout(SCOUT_TIMEOUT, fetch).await {
+            Ok(Ok(pairs)) => Some(Arc::new(pairs)),
+            Ok(Err(e)) => {
+                tracing::debug!(error = %e, "poe2scout pairs failed");
+                None
+            }
+            Err(_) => {
+                tracing::debug!("poe2scout pairs timed out");
+                None
+            }
+        };
+        let mut cache = self.scout_cache.lock().expect("scout cache lock");
+        let Some(pairs) = pairs else {
+            cache.pairs_failed_at = Some(Instant::now());
+            return stale;
+        };
+        cache.pairs_failed_at = None;
+        let entry = (Arc::clone(&pairs), Instant::now());
+        cache.pairs.insert(league.to_string(), entry);
+        Some(pairs)
+    }
+
+    async fn scout_value(
+        &self,
+        exchange_id: &str,
+        name: &str,
+    ) -> Result<Option<ScoutPrice>, Error> {
+        let league = self.league();
         if let Some(price) = self.cached_scout(&league, exchange_id) {
             return Ok(Some(price));
         }
@@ -408,7 +463,7 @@ impl<T: HttpTransport> TradeClient<T> {
             }
         }
         let name = self.currencies.name_of(id).unwrap_or_default();
-        let wait = match self.scout_price(id, name).await {
+        let wait = match self.scout_value(id, name).await {
             Ok(Some(price)) => return Some(price.exalted).filter(|e| *e > 0.0),
             Ok(None) => SCOUT_TTL,
             Err(e) => {

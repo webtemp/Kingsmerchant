@@ -100,7 +100,7 @@ impl Screens<'_> {
                 unit: "exalted".to_string(),
                 note: "each, from poe2scout".to_string(),
                 firm: true,
-                worth: Some(self.app.equivalents("exalted", price.exalted)),
+                worth: Some(self.app.also_sells_for(price)),
             }),
             ScoutPhase::NotFound | ScoutPhase::Failed(_) => match &self.app.exchange_phase {
                 ExchangePhase::Idle | ExchangePhase::Loading => self.searching(),
@@ -689,14 +689,14 @@ impl Screens<'_> {
                     Rect::from_min_max(pos2(side.left(), y - 4.0), pos2(side.right(), y + 4.0));
                 ui.painter()
                     .rect_filled(track, 4.0, mix(theme.header_bg, theme.ground_ink, 0.18));
-                let t = ((price.exalted - lo) / (hi - lo)).clamp(0.0, 1.0) as f32;
+                let t = ((price.value - lo) / (hi - lo)).clamp(0.0, 1.0) as f32;
                 let x = egui::lerp((track.left() + 3.0)..=(track.right() - 3.0), t);
                 ui.painter().rect_filled(
                     Rect::from_center_size(pos2(x, y), vec2(6.0, 20.0)),
                     2.0,
                     theme.accent_gold,
                 );
-                label(track.left(), Align2::LEFT_CENTER, lo, "recent low");
+                label(track.left(), Align2::LEFT_CENTER, lo, "overall value");
                 label(track.right(), Align2::RIGHT_CENTER, hi, "high");
             }
             _ => {

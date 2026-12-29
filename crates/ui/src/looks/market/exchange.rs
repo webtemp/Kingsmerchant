@@ -72,7 +72,7 @@ impl Screens<'_> {
         if let (Some(lo), Some(hi)) = (price.low, price.high) {
             if hi > lo {
                 facts.push((
-                    "Recent range",
+                    "Overall value",
                     format!("{} \u{2013} {} ex", fmt_amount(lo), fmt_amount(hi)),
                 ));
             }

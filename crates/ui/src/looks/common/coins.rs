@@ -3,9 +3,10 @@ use std::sync::Arc;
 use egui::text::{LayoutJob, TextFormat};
 use egui::{pos2, vec2, Align, Align2, Color32, Context, FontId, Galley, Id, Painter, Pos2, Rect};
 use egui::{TextureId, Vec2};
+use trade_api::ScoutPrice;
 
 use super::icons;
-use crate::model::fmt_figure;
+use crate::model::{fmt_figure, PriceMode, ScoutPhase};
 use crate::{Client, QuickModeApp};
 
 const LEAD: f32 = 4.0;
@@ -126,17 +127,32 @@ pub(crate) fn figures(
 impl QuickModeApp {
     /// `amount` of `own` in Exalted, Chaos and Divine, leaving out `own` itself.
     pub(crate) fn equivalents(&self, own: &str, amount: f64) -> Vec<(&'static str, String)> {
-        self.worth(&own.to_lowercase(), amount)
-            .into_iter()
-            .filter(|(id, _)| !id.eq_ignore_ascii_case(own))
-            .map(|(id, value)| {
-                let figure = match value {
-                    None => "\u{2014}".to_string(),
-                    Some(v) if v < 0.001 => "<0.001".to_string(),
-                    Some(v) => fmt_figure(v),
-                };
-                (id, figure)
-            })
-            .collect()
+        words_for(self.worth(&own.to_lowercase(), amount), own)
     }
+
+    pub(crate) fn price_elsewhere(&self, own: &str, amount: f64) -> Vec<(&'static str, String)> {
+        match (self.mode, &self.scout_phase) {
+            (PriceMode::Exchange, ScoutPhase::Done(price)) => self.also_sells_for(price),
+            _ => self.equivalents(own, amount),
+        }
+    }
+
+    pub(crate) fn also_sells_for(&self, price: &ScoutPrice) -> Vec<(&'static str, String)> {
+        words_for(self.sells_for(price), "exalted")
+    }
+}
+
+fn words_for(worth: [(&'static str, Option<f64>); 3], own: &str) -> Vec<(&'static str, String)> {
+    worth
+        .into_iter()
+        .filter(|(id, _)| !id.eq_ignore_ascii_case(own))
+        .map(|(id, value)| {
+            let figure = match value {
+                None => "\u{2014}".to_string(),
+                Some(v) if v < 0.001 => "<0.001".to_string(),
+                Some(v) => fmt_figure(v),
+            };
+            (id, figure)
+        })
+        .collect()
 }

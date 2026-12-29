@@ -58,7 +58,7 @@ impl Screens<'_> {
             .filter(|_| price.is_some())
             .map(|at| format!("poe2scout, {}", fmt_ago(at.elapsed().as_secs())));
         let facts = [
-            ("Recent range", range),
+            ("Overall value", range),
             (
                 "Recently listed",
                 price
