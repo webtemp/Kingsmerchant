@@ -15,7 +15,7 @@ use crate::answers::Answers;
 use crate::model::{
     capitalised, fmt_amount, item_hash, open_affix_slots, parse_status, scaled_min, waystone_tier,
     EquipmentRow, ExchangePhase, MinFilter, ModOrigin, Msg, Narrowing, Phase, PriceFilterState,
-    PriceMode, ScoutPhase, SessionCheck, StatFilterRow,
+    PriceMode, ScoutPhase, SessionCheck, StatFilterRow, Unnamed,
 };
 use crate::{looks, CopyStatus, QuickModeApp, SAMPLE};
 
@@ -89,7 +89,8 @@ impl QuickModeApp {
         self.answers = Answers::default();
         self.phase = Phase::Idle;
         self.scout_phase = ScoutPhase::Idle;
-        let item = match parser::parse_item(&self.item_text) {
+        self.unnamed = None;
+        let mut item = match parser::parse_item(&self.item_text) {
             Ok(item) => item,
             Err(e) => {
                 self.clear_item();
@@ -98,6 +99,19 @@ impl QuickModeApp {
                 return;
             }
         };
+
+        if item.unidentified && item.rarity == Rarity::Unique && item.name.is_none() {
+            let mut names = self.uniques_like(&item);
+            if names.len() > 1 {
+                self.clear_item();
+                looks::retain_icons(ctx, &[]);
+                // Another item can have the same text, so a repeat asks again.
+                self.last_query_hash = None;
+                self.unnamed = Some(Unnamed { item, names });
+                return;
+            }
+            item.name = names.pop();
+        }
 
         // Stackables: detected via the bulk-exchange catalogue but priced from poe2scout.
         if let Some(want_id) = self.exchange_id_for(&item) {
@@ -115,6 +129,25 @@ impl QuickModeApp {
         self.price_as_item(ctx, item);
     }
 
+    fn uniques_like(&self, item: &Item) -> Vec<String> {
+        let items = self.client.items();
+        let base = item.base_type.as_deref();
+        let base = base.and_then(|raw| items.resolve_base(raw));
+        let mut names = base.map_or_else(Vec::new, |base| items.uniques_on(&base).to_vec());
+        names.sort();
+        names
+    }
+
+    pub(crate) fn name_unique(&mut self, ctx: &egui::Context, name: Option<&str>) {
+        let Some(Unnamed { mut item, .. }) = self.unnamed.take() else {
+            return;
+        };
+        item.name = name.map(str::to_string);
+        self.icon_url = self.named_icon(&item);
+        self.price_as_item(ctx, item);
+        ctx.request_repaint();
+    }
+
     /// The bulk exchange only knows catalogued ids, so anything else is searched as an item.
     pub(crate) fn price_without_scout(&mut self, ctx: &egui::Context) {
         let currencies = self.client.currencies();
@@ -123,6 +156,10 @@ impl QuickModeApp {
             Some(item) if !known => self.price_as_item(ctx, item),
             _ => self.spawn_exchange_query(ctx),
         }
+    }
+
+    pub fn offer_icons(&mut self, icons: trade_api::icons::ItemIcons) {
+        self.icons = icons;
     }
 
     /// The picture of a unique, or else of the base, by name.

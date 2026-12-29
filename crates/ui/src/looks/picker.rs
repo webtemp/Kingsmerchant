@@ -19,21 +19,21 @@ const PICTURE: Vec2 = vec2(CARD.x - 2.0 * INSET, 256.0);
 const INSET: f32 = 9.0;
 const HEAD: f32 = 74.0;
 
-const GROUND: Color32 = Color32::from_rgb(0x1c, 0x1d, 0x20);
-const CARD_FILL: Color32 = Color32::from_rgb(0x27, 0x29, 0x2d);
-const CARD_HOVER: Color32 = Color32::from_rgb(0x30, 0x33, 0x38);
-const WELL: Color32 = Color32::from_rgb(0x12, 0x13, 0x15);
-const EDGE: Color32 = Color32::from_rgb(0x42, 0x45, 0x4b);
-const INK: Color32 = Color32::from_rgb(0xf0, 0xf1, 0xf3);
-const SOFT: Color32 = Color32::from_rgb(0xb2, 0xb6, 0xbd);
+pub(super) const GROUND: Color32 = Color32::from_rgb(0x1c, 0x1d, 0x20);
+pub(super) const CARD_FILL: Color32 = Color32::from_rgb(0x27, 0x29, 0x2d);
+pub(super) const CARD_HOVER: Color32 = Color32::from_rgb(0x30, 0x33, 0x38);
+pub(super) const WELL: Color32 = Color32::from_rgb(0x12, 0x13, 0x15);
+pub(super) const EDGE: Color32 = Color32::from_rgb(0x42, 0x45, 0x4b);
+pub(super) const INK: Color32 = Color32::from_rgb(0xf0, 0xf1, 0xf3);
+pub(super) const SOFT: Color32 = Color32::from_rgb(0xb2, 0xb6, 0xbd);
 const PICKED: Color32 = Color32::from_rgb(0x7c, 0xc4, 0xff);
-const WARN: Color32 = Color32::from_rgb(0xff, 0xb4, 0x54);
+pub(super) const WARN: Color32 = Color32::from_rgb(0xff, 0xb4, 0x54);
 
-fn bold(size: f32) -> FontId {
+pub(super) fn bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("semibold".into()))
 }
 
-fn plain(size: f32) -> FontId {
+pub(super) fn plain(size: f32) -> FontId {
     FontId::proportional(size)
 }
 
@@ -177,12 +177,12 @@ fn card(ui: &Ui, rect: Rect, look: Look, current: bool) -> Response {
     resp
 }
 
-fn text(ui: &Ui, words: &str, font: FontId, color: Color32, width: f32) -> Arc<Galley> {
+pub(super) fn text(ui: &Ui, words: &str, font: FontId, color: Color32, width: f32) -> Arc<Galley> {
     let job = LayoutJob::simple(words.to_owned(), font, color, width);
     ui.painter().layout_job(job)
 }
 
-fn button(ui: &Ui, rect: Rect, words: &str, id: &str) -> Response {
+pub(super) fn button(ui: &Ui, rect: Rect, words: &str, id: &str) -> Response {
     let resp = ui
         .interact(rect, Id::unique(("picker", id)), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);

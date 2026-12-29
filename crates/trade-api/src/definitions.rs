@@ -549,6 +549,7 @@ fn singularize_last_word(s: &str) -> String {
 pub struct ItemDefinitions {
     bases: Vec<String>,
     unique_base: HashMap<String, String>,
+    uniques_on: HashMap<String, Vec<String>>,
 }
 
 impl ItemDefinitions {
@@ -558,10 +559,15 @@ impl ItemDefinitions {
         let mut bases: Vec<String> = Vec::new();
         let mut seen = HashSet::new();
         let mut unique_base = HashMap::new();
+        let mut uniques_on: HashMap<String, Vec<String>> = HashMap::new();
         for group in doc.result {
             for item in group.entries {
                 match item.name {
                     Some(name) => {
+                        let names = uniques_on.entry(item.type_line.clone()).or_default();
+                        if name != "INCOMPLETE" && !names.contains(&name) {
+                            names.push(name.clone());
+                        }
                         unique_base.entry(name).or_insert(item.type_line);
                     }
                     None => {
@@ -577,7 +583,11 @@ impl ItemDefinitions {
                 .cmp(&word_count(a))
                 .then_with(|| b.len().cmp(&a.len()))
         });
-        Ok(ItemDefinitions { bases, unique_base })
+        Ok(ItemDefinitions {
+            bases,
+            unique_base,
+            uniques_on,
+        })
     }
 
     pub fn base_count(&self) -> usize {
@@ -587,6 +597,10 @@ impl ItemDefinitions {
     /// The base type of a unique by its rolled name.
     pub fn unique_base(&self, name: &str) -> Option<&str> {
         self.unique_base.get(name).map(String::as_str)
+    }
+
+    pub fn uniques_on(&self, base: &str) -> &[String] {
+        self.uniques_on.get(base).map_or(&[], Vec::as_slice)
     }
 
     /// Resolve a raw base-type line to a base the trade API recognises.

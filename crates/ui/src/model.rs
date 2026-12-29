@@ -61,6 +61,12 @@ pub(crate) fn waystone_tier(item: &Item) -> Option<u32> {
     inner.split_whitespace().last()?.parse::<u32>().ok()
 }
 
+/// An unidentified unique whose base several uniques share.
+pub(crate) struct Unnamed {
+    pub item: parser::Item,
+    pub names: Vec<String>,
+}
+
 /// Result of a background price check, sent back to the UI thread.
 pub(crate) enum Msg {
     Result(Box<Result<PriceCheck, String>>),

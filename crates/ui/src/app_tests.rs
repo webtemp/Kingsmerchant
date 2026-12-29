@@ -166,6 +166,10 @@ impl Site {
     }
 
     fn with(headers: &'static str, stats: StatDefinitions) -> Self {
+        Self::stocked(headers, stats, ItemDefinitions::default())
+    }
+
+    fn stocked(headers: &'static str, stats: StatDefinitions, items: ItemDefinitions) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let asked = Arc::new(Mutex::new(Vec::new()));
@@ -196,7 +200,7 @@ impl Site {
             transport,
             client_config,
             stats,
-            ItemDefinitions::default(),
+            items,
             CurrencyDefinitions::from_json(VAAL).unwrap(),
         ));
         client.set_poesessid(Some(SID.to_string()));
@@ -946,4 +950,68 @@ fn the_trade_site_look_shows_a_price_bar_and_no_card_of_your_own_item() {
     );
     assert_eq!(heights(&scrolled, "Price Estimate:"), bar);
     assert_ne!(heights(&scrolled, "Exact Price:"), listings);
+}
+
+const UNNAMED: &str = include_str!("../../parser/tests/items/unique_jewel_unidentified.txt");
+
+fn copied_unnamed(uniques: &[&str]) -> Site {
+    let mut entries = vec![serde_json::json!({"type": "Diamond"})];
+    entries.extend(
+        uniques
+            .iter()
+            .map(|n| serde_json::json!({"type": "Diamond", "name": n})),
+    );
+    let items = serde_json::json!({"result": [{"entries": entries}]}).to_string();
+    let items = ItemDefinitions::from_json(&items).unwrap();
+    let mut site = Site::stocked("", StatDefinitions::default(), items).checked(Duration::ZERO);
+    site.app.item_text = UNNAMED.to_string();
+    site.app.start_price_check(&site.ctx);
+    site
+}
+
+fn searched(site: &Site) -> serde_json::Value {
+    let filters = site.app.detailed_filters();
+    let item = site.app.item.as_ref().unwrap();
+    let request = trade_api::build_detailed_query(item, site.app.client.items(), &filters);
+    serde_json::to_value(request).unwrap()["query"].take()
+}
+
+#[test]
+fn an_unidentified_unique_is_not_searched_until_it_is_named() {
+    let mut site = copied_unnamed(&["The Adorned", "Megalomaniac"]);
+    let names = |site: &Site| site.app.unnamed.as_ref().map(|u| u.names.clone());
+    assert_eq!(names(&site).unwrap(), ["Megalomaniac", "The Adorned"]);
+    site.app.rerun_query(&site.ctx);
+    assert_eq!(site.requests(), (0, 0));
+
+    site.app.name_unique(&site.ctx, Some("The Adorned"));
+    site.settle();
+    assert_eq!(site.requests().0, 1);
+    let query = searched(&site);
+    assert_eq!(query["name"], "The Adorned");
+    assert_eq!(query["type"], "Diamond");
+    let misc = &query["filters"]["misc_filters"]["filters"];
+    assert_eq!(misc["identified"]["option"], "false");
+
+    assert_eq!(site.app.last_query_hash, None);
+    site.app.start_price_check(&site.ctx);
+    assert!(names(&site).is_some());
+}
+
+#[test]
+fn a_base_with_one_unique_names_it_without_asking() {
+    let mut site = copied_unnamed(&["The Adorned", "INCOMPLETE"]);
+    assert!(site.app.unnamed.is_none());
+    site.settle();
+    assert_eq!(searched(&site)["name"], "The Adorned");
+}
+
+#[test]
+fn an_unlisted_unidentified_unique_can_still_be_searched_by_its_base() {
+    let mut site = copied_unnamed(&["The Adorned", "Megalomaniac"]);
+    site.app.name_unique(&site.ctx, None);
+    site.settle();
+    let query = searched(&site);
+    assert_eq!(query.get("name"), None);
+    assert_eq!(query["type"], "Diamond");
 }

@@ -7,6 +7,7 @@ mod picker;
 mod strip;
 mod trade_site;
 mod two_pane;
+mod which;
 
 pub(crate) use common::actions::run_chat_macro;
 pub(crate) use common::icons::retain_icons;
@@ -174,6 +175,7 @@ fn surface_area() -> Area {
 enum Dress {
     Look(Look),
     Picker,
+    Which,
 }
 
 fn wear(ctx: &Context, wanted: Dress) -> bool {
@@ -186,7 +188,7 @@ fn wear(ctx: &Context, wanted: Dress) -> bool {
     ctx.clear_animations();
     match wanted {
         Dress::Look(look) => (look.design().style)(ctx),
-        Dress::Picker => picker::configure_style(ctx),
+        Dress::Picker | Dress::Which => picker::configure_style(ctx),
     }
     ctx.data_mut(|d| {
         d.insert_temp(worn, wanted);
@@ -201,6 +203,8 @@ impl QuickModeApp {
     fn dress_for(&self, surface: Surface) -> Dress {
         if surface == Surface::Settings && self.picking_look {
             Dress::Picker
+        } else if surface == Surface::Popup && self.unnamed.is_some() {
+            Dress::Which
         } else {
             Dress::Look(self.config.look)
         }
@@ -216,6 +220,7 @@ impl QuickModeApp {
         match self.dress_for(surface) {
             Dress::Look(look) => (look.design().show)(self, ctx, surface, width),
             Dress::Picker => picker::show(self, ctx, width),
+            Dress::Which => which::show(self, ctx, width),
         }
     }
 
@@ -223,6 +228,7 @@ impl QuickModeApp {
         match self.dress_for(surface) {
             Dress::Look(look) => (look.design().width)(self, surface),
             Dress::Picker => picker::WIDTH,
+            Dress::Which => which::width(self.unnamed.as_ref().map_or(0, |u| u.names.len())),
         }
     }
 

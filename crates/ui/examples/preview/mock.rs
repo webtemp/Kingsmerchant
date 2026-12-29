@@ -63,6 +63,13 @@ pub(crate) fn saved_mods() -> Option<trade_api::ModDefinitions> {
     trade_api::ModDefinitions::from_json(&json)
 }
 
+pub(crate) fn saved_icons() -> Option<trade_api::icons::ItemIcons> {
+    let (_, json) = definitions("icons");
+    let paths = serde_json::from_str(&json).ok()?;
+    let site = trade_api::icons::DEFAULT_BASE_URL;
+    Some(trade_api::icons::ItemIcons::new(site, paths))
+}
+
 fn respond(path: &str, mode: Mode, art: bool) -> (u16, String) {
     if let Some(name) = path.strip_prefix("/api/trade2/data/") {
         return match name {

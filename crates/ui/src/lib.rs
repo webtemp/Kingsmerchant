@@ -137,6 +137,7 @@ pub struct QuickModeApp {
     looks: looks::States,
     craft: craft::Craft,
     answers: answers::Answers,
+    unnamed: Option<model::Unnamed>,
     /// The settings surface is showing the look picker.
     picking_look: bool,
     resistance_mode: trade_api::ResistanceMode,
@@ -262,6 +263,7 @@ impl QuickModeApp {
             looks: looks::States::default(),
             craft: craft::Craft::default(),
             answers: answers::Answers::default(),
+            unnamed: None,
             picking_look: false,
             resistance_mode: trade_api::ResistanceMode::default(),
             filter_dirty: false,
@@ -784,7 +786,7 @@ impl QuickModeApp {
                     }
                 }
                 Msg::Icons(icons) => {
-                    self.icons = icons;
+                    self.offer_icons(icons);
                     let url = self.item.as_ref().and_then(|item| self.named_icon(item));
                     self.offer_icon(ctx, url);
                 }

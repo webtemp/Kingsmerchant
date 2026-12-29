@@ -27,6 +27,7 @@ const SCENES: &[&str] = &[
     "missed",
     "rare",
     "ring",
+    "unidentified",
     "sceptre",
     "normal",
     "magic",
@@ -65,6 +66,7 @@ fn scene(name: &str) -> Result<Scene> {
     Ok(match name {
         "idle" | "reading" | "missed" | "notitem" => popup(None, Mode::Normal),
         "rare" => popup(file("rare_gloves_fractured.txt"), Mode::Normal),
+        "unidentified" => popup(file("unique_jewel_unidentified.txt"), Mode::Normal),
         "ring" => popup(file("rare_ring.txt"), Mode::Normal),
         "sceptre" => popup(file("rare_sceptre_crafted.txt"), Mode::Normal),
         "normal" => popup(file("normal_bow.txt"), Mode::Normal),
@@ -178,6 +180,9 @@ impl Preview {
         );
         if let Some(mods) = mock::saved_mods() {
             app.offer_mods(mods);
+        }
+        if let Some(icons) = mock::saved_icons().filter(|_| options.icons) {
+            app.offer_icons(icons);
         }
         Ok(Preview {
             app,
