@@ -35,8 +35,8 @@ whole time, and the overlay stays hidden until your first copy.
 - 🎚️ **Detailed stat filters** — a live panel with a toggle per mod, per-mod
   minimum rolls, price range, rarity/resistance handling, and misc flags. Edits
   re-run the search automatically.
-- 💱 **Bulk currency exchange** — stackables are priced through the bulk
-  exchange, backed by poe2scout with the official exchange as fallback.
+- 💱 **Bulk currency exchange** — stackables are priced from the trades players
+  made on the in-game Currency Exchange in the last full hour, with poe2scout for the history.
 - 🤖 **ML price estimate** — a poeprices.info machine-learning badge for rares,
   alongside the estimate from live listings.
 - 🧮 **Your kind of price** — P25 of the 10 cheapest listings by default, or the

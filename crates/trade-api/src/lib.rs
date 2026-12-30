@@ -7,6 +7,7 @@ pub mod exchange;
 pub mod http;
 pub mod icons;
 pub mod impersonate;
+pub mod market;
 pub mod model;
 pub mod mods;
 pub mod poeprices;

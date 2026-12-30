@@ -158,6 +158,8 @@ impl Preview {
         let mut client_config = trade_api::ClientConfig::new(&config.league);
         client_config.base_url.clone_from(&base);
         client_config.scout_base_url.clone_from(&base);
+        client_config.market_base_url = format!("{base}/market");
+        client_config.names_base_url.clone_from(&base);
         client_config.estimate_base_url = base;
         let client = Arc::new(trade_api::TradeClient::new(
             transport,

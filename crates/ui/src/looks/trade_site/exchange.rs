@@ -82,7 +82,7 @@ impl Screens<'_> {
 
     fn exchange_words(&self) -> String {
         match (&self.app.scout_phase, &self.app.exchange_phase) {
-            (ScoutPhase::Done(_), _) => "Showing the poe2scout economy".to_string(),
+            (ScoutPhase::Done(p), _) => format!("Prices from: {}", p.source()),
             (_, ExchangePhase::Done(ex)) => {
                 let (shown, all) = (ex.cheapest(SHOWN).len(), ex.offers.len());
                 format!("Showing {shown} of {all} offers")
@@ -194,7 +194,7 @@ impl Screens<'_> {
         }
         if let Some(volume) = price.volume {
             let words = format!("About {}", fmt_amount(volume));
-            fact_row(ui, "Listed Lately", &words);
+            fact_row(ui, "Traded Lately", &words);
         }
         if price.history.len() > 1 {
             history_row(ui, &price.history);
@@ -205,9 +205,9 @@ impl Screens<'_> {
         }
         if let Some(secs) = self.app.last_query_at.map(|t| t.elapsed().as_secs()) {
             let words = if secs < 60 {
-                format!("poe2scout, {secs}s ago")
+                format!("{}, {secs}s ago", price.source())
             } else {
-                format!("poe2scout, {}m ago", secs / 60)
+                format!("{}, {}m ago", price.source(), secs / 60)
             };
             fact_row(ui, "Asked", &words);
         }

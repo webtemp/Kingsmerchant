@@ -1,8 +1,9 @@
 //! The trade client: search + fetch + price-check operations.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex, PoisonError, RwLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use parser::Item;
 
@@ -10,6 +11,7 @@ use crate::definitions::{ItemDefinitions, StatDefinitions};
 use crate::error::Error;
 use crate::exchange::{CurrencyDefinitions, ExchangeCheck};
 use crate::http::{HttpRequest, HttpResponse, HttpTransport, Method};
+use crate::market::{self, Market, MarketPrice, Names};
 use crate::model::{FetchResponse, Price, ResultEntry, SearchRequest, SearchResponse};
 use crate::price::{self, Pricing};
 use crate::query::{build_detailed_query, build_search_query, DetailedFilters, QueryOptions};
@@ -23,6 +25,8 @@ const SCOUT_TTL: Duration = Duration::from_mins(10);
 const SCOUT_TIMEOUT: Duration = Duration::from_secs(5);
 const DIVINE_TIMEOUT: Duration = Duration::from_secs(2);
 const SCOUT_RETRY: Duration = Duration::from_secs(30);
+const NAMES_TTL: Duration = Duration::from_hours(24);
+const MARKET_HOURS: u64 = 4;
 const MAX_ATTEMPTS: u32 = 3;
 const MIN_BACKOFF: Duration = Duration::from_secs(2);
 const MAX_SLEEP: Duration = Duration::from_mins(1);
@@ -36,6 +40,9 @@ pub struct ClientConfig {
     pub realm: Option<String>,
     pub scout_base_url: String,
     pub estimate_base_url: String,
+    pub market_base_url: String,
+    pub names_base_url: String,
+    pub cache_dir: Option<PathBuf>,
 }
 
 impl ClientConfig {
@@ -46,6 +53,9 @@ impl ClientConfig {
             realm: None,
             scout_base_url: crate::scout::DEFAULT_BASE_URL.to_string(),
             estimate_base_url: crate::poeprices::DEFAULT_BASE_URL.to_string(),
+            market_base_url: market::DEFAULT_BASE_URL.to_string(),
+            names_base_url: crate::icons::DEFAULT_BASE_URL.to_string(),
+            cache_dir: None,
         }
     }
 }
@@ -107,8 +117,8 @@ struct ScoutCache {
     divine_failed_at: Option<Instant>,
     currencies: HashMap<(String, String), (ScoutPrice, Instant)>,
     unpriced: HashMap<(String, String), (Instant, Duration)>,
-    pairs: HashMap<String, (Arc<scout::Pairs>, Instant)>,
-    pairs_failed_at: Option<Instant>,
+    markets: HashMap<(String, u64), Result<Arc<Market>, Instant>>,
+    names: Option<(Arc<Names>, Instant)>,
 }
 
 pub struct TradeClient<T: HttpTransport> {
@@ -334,58 +344,88 @@ impl<T: HttpTransport> TradeClient<T> {
         crate::exchange::parse_exchange(&resp.body, want_id, pay)
     }
 
-    /// Price a stackable currency from poe2scout. `Ok(None)` when it doesn't index the currency.
+    /// Price a stackable from the in-game exchange's trades, else from poe2scout.
+    /// `Ok(None)` when neither knows it.
     pub async fn scout_price(
         &self,
         exchange_id: &str,
         name: &str,
     ) -> Result<Option<ScoutPrice>, Error> {
-        let league = self.league();
-        let (price, pairs) = tokio::join!(
+        let name = self.currencies.name_of(exchange_id).unwrap_or(name);
+        let (known, traded) = tokio::join!(
             self.scout_value(exchange_id, name),
-            self.scout_pairs(&league)
+            tokio::time::timeout(SCOUT_TIMEOUT, self.market_price(name))
         );
-        Ok(price?.map(|price| match pairs {
-            Some(pairs) => price.with_pairs(&pairs),
-            None => price,
-        }))
+        match traded.ok().flatten() {
+            Some(traded) => {
+                let known = known.ok().flatten();
+                Ok(Some(ScoutPrice::from_market(known, name, traded)))
+            }
+            None => known,
+        }
     }
 
-    async fn scout_pairs(&self, league: &str) -> Option<Arc<scout::Pairs>> {
-        let stale = {
-            let cache = self.scout_cache.lock().expect("scout cache lock");
-            let known = cache.pairs.get(league).cloned();
-            if let Some((pairs, _)) = known.as_ref().filter(|(_, at)| at.elapsed() < SCOUT_TTL) {
-                return Some(Arc::clone(pairs));
-            }
-            let failed = cache.pairs_failed_at;
-            let stale = known.map(|(pairs, _)| pairs);
-            if failed.is_some_and(|at| at.elapsed() < SCOUT_RETRY) {
-                return stale;
-            }
-            stale
-        };
-        let fetch = scout::fetch_pairs(&self.transport, &self.config.scout_base_url, league);
-        let pairs = match tokio::time::timeout(SCOUT_TIMEOUT, fetch).await {
-            Ok(Ok(pairs)) => Some(Arc::new(pairs)),
-            Ok(Err(e)) => {
-                tracing::debug!(error = %e, "poe2scout pairs failed");
+    /// Looks further back only for an item nobody traded in the last hour.
+    async fn market_price(&self, name: &str) -> Option<MarketPrice> {
+        let league = self.league();
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+        let this_hour = now - now % market::HOUR;
+        for back in 1..=MARKET_HOURS {
+            let hour = this_hour - back * market::HOUR;
+            let Some(market) = self.market(&league, hour).await else {
+                continue;
+            };
+            let divine = if market.knows_divine() {
                 None
+            } else {
+                self.scout_divine_price(&league).await
+            };
+            if let Some(price) = market.price(name, divine) {
+                return Some(price);
             }
-            Err(_) => {
-                tracing::debug!("poe2scout pairs timed out");
-                None
+        }
+        None
+    }
+
+    async fn market(&self, league: &str, hour: u64) -> Option<Arc<Market>> {
+        let key = (league.to_string(), hour);
+        {
+            let mut cache = self.scout_cache.lock().expect("scout cache lock");
+            let oldest = hour.saturating_sub(MARKET_HOURS * market::HOUR);
+            cache.markets.retain(|(_, at), _| *at >= oldest);
+            match cache.markets.get(&key) {
+                Some(Ok(market)) => return Some(Arc::clone(market)),
+                Some(Err(at)) if at.elapsed() < SCOUT_RETRY => return None,
+                _ => {}
             }
+        }
+        let found = match self.item_names().await {
+            Ok(names) => {
+                let base = &self.config.market_base_url;
+                market::fetch_market(&self.transport, base, league, &names, hour).await
+            }
+            Err(e) => Err(e),
         };
+        let found = found.map(Arc::new).map_err(|e| {
+            tracing::debug!(error = %e, hour, "currency exchange trades failed");
+            Instant::now()
+        });
+        let market = found.as_ref().ok().cloned();
         let mut cache = self.scout_cache.lock().expect("scout cache lock");
-        let Some(pairs) = pairs else {
-            cache.pairs_failed_at = Some(Instant::now());
-            return stale;
-        };
-        cache.pairs_failed_at = None;
-        let entry = (Arc::clone(&pairs), Instant::now());
-        cache.pairs.insert(league.to_string(), entry);
-        Some(pairs)
+        cache.markets.insert(key, found);
+        market
+    }
+
+    async fn item_names(&self) -> Result<Arc<Names>, Error> {
+        let known = lock(&self.scout_cache).names.clone();
+        if let Some((names, _)) = known.filter(|(_, at)| at.elapsed() < NAMES_TTL) {
+            return Ok(names);
+        }
+        let (base, dir) = (&self.config.names_base_url, &self.config.cache_dir);
+        let names = market::fetch_names(&self.transport, base, dir.as_deref()).await?;
+        let names = Arc::new(names);
+        lock(&self.scout_cache).names = Some((Arc::clone(&names), Instant::now()));
+        Ok(names)
     }
 
     async fn scout_value(

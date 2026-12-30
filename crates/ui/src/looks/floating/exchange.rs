@@ -100,7 +100,7 @@ impl Screens<'_> {
         }
         if let Some(volume) = price.volume {
             facts.push((
-                "Listed recently",
+                "Traded lately",
                 format!("about {}", fmt_amount(volume)),
                 text,
             ));
@@ -116,7 +116,7 @@ impl Screens<'_> {
             };
             facts.push(("Checked", ago, text));
         }
-        facts.push(("Source", "poe2scout economy".to_string(), text));
+        facts.push(("Source", price.source().to_string(), text));
         facts
     }
 

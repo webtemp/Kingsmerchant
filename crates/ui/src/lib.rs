@@ -1083,6 +1083,7 @@ pub fn build_app(
 
     let mut client_config = ClientConfig::new(&config.league);
     client_config.realm.clone_from(&config.realm);
+    client_config.cache_dir = Some(Config::definitions_cache_dir());
     let client = Arc::new(TradeClient::new(
         transport,
         client_config,

@@ -62,12 +62,7 @@ impl Screens<'_> {
     }
 
     fn scout_figures(&self, ui: &mut Ui, price: &ScoutPrice, open_trade: &mut Option<String>) {
-        market_bar(
-            ui,
-            "Market Ratio",
-            "poe2scout economy",
-            &self.app.config.league,
-        );
+        market_bar(ui, "Market Ratio", price.source(), &self.app.config.league);
         let mut facts: Vec<(&str, String)> = Vec::new();
         if let (Some(lo), Some(hi)) = (price.low, price.high) {
             if hi > lo {
@@ -78,7 +73,7 @@ impl Screens<'_> {
             }
         }
         if let Some(vol) = price.volume {
-            facts.push(("Recently listed", format!("~{}", fmt_amount(vol))));
+            facts.push(("Traded lately", format!("~{}", fmt_amount(vol))));
         }
         if let Some(rate) = price.divine_price {
             facts.push(("1 Divine", format!("{} ex", fmt_amount(rate))));

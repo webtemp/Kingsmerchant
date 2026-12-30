@@ -98,7 +98,7 @@ impl Screens<'_> {
             ScoutPhase::Done(price) => Answer::Price(Price {
                 amount: price.exalted,
                 unit: "exalted".to_string(),
-                note: "each, from poe2scout".to_string(),
+                note: format!("each, {}", price.source()),
                 firm: true,
                 worth: Some(self.app.also_sells_for(price)),
             }),
@@ -716,9 +716,9 @@ impl Screens<'_> {
             facts.push(format!("1 divine = {} ex", fmt_amount(rate)));
         }
         if let Some(volume) = price.volume {
-            facts.push(format!("about {} listed", fmt_amount(volume)));
+            facts.push(format!("about {} traded", fmt_amount(volume)));
         }
-        let mut source = String::from("poe2scout");
+        let mut source = String::from(price.source());
         if let Some(secs) = self.app.last_query_at.map(|t| t.elapsed().as_secs()) {
             source.push_str(", ");
             source.push_str(&fmt_ago(secs));
@@ -734,7 +734,7 @@ impl Screens<'_> {
         );
         put(ui, foot, Align2::LEFT_CENTER, galley);
         let area = Rect::from_min_max(pos2(side.left(), side.top() + TILES_Y), side.right_bottom());
-        let mut tip = "Economy price from poe2scout.com".to_string();
+        let mut tip = format!("Price from the {}", price.source());
         if let Some(as_of) = &price.as_of {
             tip = format!("{tip}, latest sample {as_of}");
         }

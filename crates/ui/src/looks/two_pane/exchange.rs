@@ -94,7 +94,7 @@ impl Screens<'_> {
             }
         }
         if let Some(volume) = price.volume {
-            facts.push(("Recently listed", format!("about {}", fmt_amount(volume))));
+            facts.push(("Traded lately", format!("about {}", fmt_amount(volume))));
         }
         if let Some(rate) = price.divine_price {
             facts.push(("1 divine", format!("{} exalted", fmt_amount(rate))));
@@ -118,7 +118,7 @@ impl Screens<'_> {
             .map_or_default(|t| format!(", {}", fmt_ago(t.elapsed().as_secs())));
         let from = line(
             ui,
-            format!("poe2scout{ago}"),
+            format!("{}{ago}", price.source()),
             regular(12.5),
             tone.ink3,
             200.0,

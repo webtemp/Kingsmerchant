@@ -142,7 +142,7 @@ impl Screens<'_> {
             ));
         }
         if let Some(volume) = price.volume {
-            rows.push((None, fmt_count(volume), "listed recently".into()));
+            rows.push((None, fmt_count(volume), "traded lately".into()));
         }
         if let Some((lo, _)) = ranged {
             rows.push((Some(lo), format!("{} ex", figure(lo)), "value, low".into()));
@@ -167,7 +167,7 @@ impl Screens<'_> {
             put(ui.painter(), Align2::LEFT_CENTER, pos2(x + 96.0, y), what);
             y += step;
         }
-        let mut source = "via poe2scout".to_string();
+        let mut source = format!("via {}", price.source());
         if let Some(secs) = self.app.last_query_at.map(|t| t.elapsed().as_secs()) {
             source = match secs {
                 ..60 => format!("{source}, just now"),

@@ -66,7 +66,9 @@ impl MockTransport {
 #[async_trait]
 impl HttpTransport for MockTransport {
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse, Error> {
-        if request.url.ends_with("/SnapshotPairs") {
+        if request.url.contains("/currency-exchange/")
+            || request.url.ends_with("/base_items.min.json")
+        {
             return Ok(HttpResponse {
                 status: 404,
                 headers: rate_headers(),
@@ -693,4 +695,54 @@ async fn stalled_divine_rate_does_not_block_the_price() {
         .count();
     assert_eq!(league_hits, 1);
     assert_eq!(reqs.len(), 3);
+}
+
+struct GameExchange(MockTransport);
+
+#[async_trait]
+impl HttpTransport for GameExchange {
+    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse, Error> {
+        const EX: &str = "Metadata/Items/Currency/CurrencyAddModToRare";
+        if request.url.ends_with("/base_items.min.json") {
+            return Ok(ok(r#"{"hide":{"name":"Incurable Hide"}}"#));
+        }
+        if request.url.contains("/currency-exchange/") {
+            let seen = {
+                let mut asked = self.0.requests.lock().unwrap();
+                asked.push(request);
+                asked
+                    .iter()
+                    .filter(|r| r.url.contains("/currency-exchange/"))
+                    .count()
+            };
+            let sold = if seen == 1 { 0 } else { 10 };
+            let markets = serde_json::json!([{"league": "Mirage", "market_pair": ["hide", EX],
+                "volume_traded": {"hide": sold, EX: sold * 80}}]);
+            return Ok(ok(&serde_json::json!({"markets": markets}).to_string()));
+        }
+        Ok(HttpResponse {
+            status: 404,
+            headers: rate_headers(),
+            body: String::new(),
+        })
+    }
+}
+
+#[tokio::test]
+async fn an_item_poe2scout_lacks_is_priced_from_the_last_trades_in_the_game() {
+    let (mock, requests) = MockTransport::new(Vec::new());
+    let (stats, items) = defs();
+    let client = TradeClient::new(
+        GameExchange(mock),
+        ClientConfig::new("Mirage"),
+        stats,
+        items,
+        CurrencyDefinitions::default(),
+    );
+    for _ in 0..2 {
+        let price = client.scout_price("incurable-hide", "Incurable Hide").await;
+        let price = price.unwrap().expect("traded two hours ago");
+        assert_eq!((price.exalted, price.source()), (80.0, "in-game exchange"));
+    }
+    assert_eq!(requests.lock().unwrap().len(), 2);
 }

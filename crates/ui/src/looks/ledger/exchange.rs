@@ -55,12 +55,12 @@ impl Screens<'_> {
         let read = self
             .app
             .last_query_at
-            .filter(|_| price.is_some())
-            .map(|at| format!("poe2scout, {}", fmt_ago(at.elapsed().as_secs())));
+            .zip(price)
+            .map(|(at, p)| format!("{}, {}", p.source(), fmt_ago(at.elapsed().as_secs())));
         let facts = [
             ("Overall value", range),
             (
-                "Recently listed",
+                "Traded lately",
                 price
                     .and_then(|p| p.volume)
                     .map(|v| format!("about {}", fmt_amount(v))),
