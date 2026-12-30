@@ -1,6 +1,6 @@
 [package]
 name = "kingsmerchant"
-version = "0.16.2"
+version = "0.16.3"
 description = "Native POE2 price-check overlay for KDE Plasma 6 Wayland."
 edition.workspace = true
 license.workspace = true
