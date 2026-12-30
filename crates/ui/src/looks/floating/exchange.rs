@@ -89,6 +89,9 @@ impl Screens<'_> {
     fn scout_facts(&self, price: &ScoutPrice) -> Vec<Fact> {
         let text = theme::text();
         let mut facts: Vec<Fact> = Vec::new();
+        if let Some(worth) = self.app.stack_worth(price) {
+            facts.push(("Your stack", worth, text));
+        }
         if let (Some(low), Some(high)) = (price.low, price.high) {
             if high > low {
                 let range = format!("{} – {} exalted", fmt_amount(low), fmt_amount(high));

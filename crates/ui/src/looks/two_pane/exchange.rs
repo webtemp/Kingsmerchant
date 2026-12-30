@@ -87,6 +87,9 @@ impl Screens<'_> {
         }
 
         let mut facts: Vec<(&str, String)> = Vec::new();
+        if let Some(worth) = self.app.stack_worth(price) {
+            facts.push(("Your stack", worth));
+        }
         if let (Some(lo), Some(hi)) = (price.low, price.high) {
             if hi > lo {
                 let range = format!("{} – {} exalted", fmt_amount(lo), fmt_amount(hi));

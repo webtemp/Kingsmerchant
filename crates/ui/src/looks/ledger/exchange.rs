@@ -15,7 +15,7 @@ use super::paper::{choose, form, rule, set, set_block, tip, typed, MARGIN};
 use super::theme::active;
 use super::Asked;
 
-pub(super) const SCOUT_BODY_H: f32 = 132.0;
+const SCOUT_BODY_H: f32 = 132.0;
 const FACT_H: f32 = 23.0;
 const PAY_H: f32 = 76.0;
 
@@ -39,6 +39,11 @@ impl Screens<'_> {
             ScoutPhase::Done(price) => self.facts(ui, r, Some(price)),
             ScoutPhase::NotFound | ScoutPhase::Failed(_) => self.offers(ui, ctx, r, asked),
         }
+    }
+
+    pub(super) fn scout_height(&self) -> f32 {
+        let stack = self.app.stack_count().map_or(0.0, |_| FACT_H);
+        SCOUT_BODY_H + stack
     }
 
     fn facts(&self, ui: &Ui, r: Rect, price: Option<&ScoutPrice>) {
@@ -74,7 +79,11 @@ impl Screens<'_> {
             ("Latest sample", sample),
             ("Source", read),
         ];
-        for (i, (label, value)) in facts.into_iter().enumerate() {
+        let stack = self.app.stack_count().map(|_| {
+            let worth = price.and_then(|p| self.app.stack_worth(p));
+            ("Your stack", worth)
+        });
+        for (i, (label, value)) in stack.into_iter().chain(facts).enumerate() {
             let row = row_at(r, r.top() + 6.0 + i as f32 * FACT_H, FACT_H);
             let base = row.top() + 17.0;
             heading(ui, pos2(r.left() + MARGIN, base), label);

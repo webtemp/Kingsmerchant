@@ -188,6 +188,9 @@ impl Screens<'_> {
     }
 
     fn economy(&self, ui: &mut Ui, price: &ScoutPrice) {
+        if let Some(worth) = self.app.stack_worth(price) {
+            fact_row(ui, "Your Stack", &worth);
+        }
         if let Some(rate) = price.divine_price {
             let words = format!("{} Exalted", fmt_amount(rate));
             fact_row(ui, "One Divine Is Worth", &words);

@@ -712,6 +712,9 @@ impl Screens<'_> {
         }
 
         let mut facts = Vec::new();
+        if let Some(worth) = self.app.stack_worth(price) {
+            facts.push(format!("your {worth}"));
+        }
         if let Some(rate) = price.divine_price {
             facts.push(format!("1 divine = {} ex", fmt_amount(rate)));
         }

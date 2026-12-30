@@ -377,7 +377,7 @@ impl Screens<'_> {
             ) {
                 MIN_BODY_H
             } else {
-                exchange::SCOUT_BODY_H
+                self.scout_height()
             };
         }
         self.mods_height(ui)

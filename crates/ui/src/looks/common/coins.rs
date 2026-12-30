@@ -140,6 +140,26 @@ impl QuickModeApp {
     pub(crate) fn also_sells_for(&self, price: &ScoutPrice) -> Vec<(&'static str, String)> {
         words_for(self.sells_for(price), "exalted")
     }
+
+    pub(crate) fn stack_count(&self) -> Option<u32> {
+        let stack = self.item.as_ref()?.stack_size?;
+        (stack.count > 1).then_some(stack.count)
+    }
+
+    pub(crate) fn stack_worth(&self, price: &ScoutPrice) -> Option<String> {
+        let count = self.stack_count()?;
+        let [_, _, (_, divine)] = self.sells_for(price);
+        Some(stack_words(count, price.exalted, divine))
+    }
+}
+
+fn stack_words(count: u32, exalted: f64, divine: Option<f64>) -> String {
+    let all = f64::from(count);
+    let words = format!("{count} for {} ex", fmt_figure(exalted * all));
+    match divine.map(|d| d * all).filter(|d| *d >= 1.0) {
+        Some(d) => format!("{words} ({} div)", fmt_figure(d)),
+        None => words,
+    }
 }
 
 fn words_for(worth: [(&'static str, Option<f64>); 3], own: &str) -> Vec<(&'static str, String)> {
@@ -155,4 +175,16 @@ fn words_for(worth: [(&'static str, Option<f64>); 3], own: &str) -> Vec<(&'stati
             (id, figure)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stack_words;
+
+    #[test]
+    fn a_stack_is_worth_all_its_items() {
+        assert_eq!(stack_words(8, 1.5, Some(0.004)), "8 for 12 ex");
+        assert_eq!(stack_words(8, 88.3, Some(0.28)), "8 for 706 ex (2.24 div)");
+        assert_eq!(stack_words(3, 0.25, None), "3 for 0.75 ex");
+    }
 }

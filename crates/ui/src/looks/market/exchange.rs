@@ -5,6 +5,7 @@ use egui::{pos2, vec2, Align, Align2, Id, Rect, Sense, Ui};
 use trade_api::{ExchangeOffer, ScoutPrice};
 
 use super::Screens;
+use crate::looks::common::coins::fitting;
 use crate::looks::common::links::{exchange_page_url, exchange_url};
 use crate::model::{fmt_amount, ExchangePhase, ScoutPhase};
 use crate::SHOWN;
@@ -64,6 +65,9 @@ impl Screens<'_> {
     fn scout_figures(&self, ui: &mut Ui, price: &ScoutPrice, open_trade: &mut Option<String>) {
         market_bar(ui, "Market Ratio", price.source(), &self.app.config.league);
         let mut facts: Vec<(&str, String)> = Vec::new();
+        if let Some(worth) = self.app.stack_worth(price) {
+            facts.push(("Your stack", worth));
+        }
         if let (Some(lo), Some(hi)) = (price.low, price.high) {
             if hi > lo {
                 facts.push((
@@ -215,13 +219,9 @@ fn fact_grid(ui: &mut Ui, facts: &[(&str, String)]) {
             caps(15.0),
             TAN,
         );
-        let shown = elided(
-            p,
-            value,
-            plain(14.5),
-            VALUE,
-            r.right() - used.right() - 24.0,
-        );
+        let room = r.right() - used.right() - 24.0;
+        let size = fitting(p, value, 14.5, room, plain);
+        let shown = elided(p, value, plain(size), VALUE, room);
         put_galley(
             p,
             pos2(r.right() - 11.0, r.center().y),
