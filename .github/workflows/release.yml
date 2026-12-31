@@ -105,6 +105,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+
       - uses: actions/download-artifact@v8
         with:
           path: dist
@@ -123,42 +125,55 @@ jobs:
           rpm=$(ls -- *.rpm)
           appimage=$(ls -- *.AppImage)
           url="https://github.com/$GH_REPO/releases/download/$TAG"
-          cat > ../notes.md <<EOF
+          greeting="../packaging/notes/$TAG.md"
+          if [ -f "$greeting" ]; then
+            cp "$greeting" ../notes.md
+          fi
+          cat >> ../notes.md <<EOF
+
+          ## How to install or update
+
           Needs KDE Plasma 6 on Wayland. GNOME (stock Ubuntu and Fedora) and Cinnamon (Mint) are not supported yet.
 
-          Install or update on Arch, CachyOS, EndeavourOS and other Arch-based systems:
+          ### Arch, CachyOS, EndeavourOS and other Arch-based systems
 
           \`\`\`sh
           curl -LO $url/$arch
           sudo pacman -U ./$arch
           \`\`\`
 
-          Fedora KDE:
+          ### Fedora KDE
 
           \`\`\`sh
           sudo dnf install $url/$rpm
           \`\`\`
 
-          openSUSE Tumbleweed:
+          ### openSUSE Tumbleweed
 
           \`\`\`sh
           sudo zypper install --allow-unsigned-rpm $url/$rpm
           \`\`\`
 
-          Debian 13+ and Kubuntu 26.04+: download [$deb]($url/$deb), then run this in the download folder:
+          ### Debian 13+ and Kubuntu 26.04+
+
+          Download [$deb]($url/$deb), then run this in the download folder:
 
           \`\`\`sh
           sudo apt install ./$deb
           \`\`\`
 
-          Bazzite and other distros: download [$appimage]($url/$appimage), then run this in the download folder:
+          ### Bazzite and other distros
+
+          Download [$appimage]($url/$appimage), then run this in the download folder:
 
           \`\`\`sh
           chmod +x $appimage
           ./$appimage
           \`\`\`
 
-          **AppImage:** if KDE asks about "Remote Control", choose Allow, see the [README](https://github.com/$GH_REPO#-install).
+          If KDE asks about "Remote Control", choose Allow, see the [README](https://github.com/$GH_REPO#-install).
+
+          Then restart Kingsmerchant. Your settings stay as they are.
           EOF
           gh release create "$TAG" ./* --verify-tag --title "$TAG" \
             --notes-file ../notes.md --generate-notes
