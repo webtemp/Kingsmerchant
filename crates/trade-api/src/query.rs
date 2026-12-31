@@ -6,6 +6,7 @@ use parser::{Item, Rarity};
 use serde::{Deserialize, Serialize};
 
 use crate::added_damage::StatRange;
+use crate::combined_resistance::{is_any_source_with_chaos, is_combined, PSEUDO_CHAOS};
 use crate::definitions::{ItemDefinitions, StatDefinitions};
 use crate::model::{
     EquipmentFilters, Filters, MapFilterFields, MapFilters, MiscFilters, OptionFilter, PriceRange,
@@ -76,9 +77,9 @@ fn res_element(id: &str) -> Option<ResElement> {
     }
 }
 
-/// Whether `id` is a plain Fire/Cold/Lightning resistance.
+/// Whether a [`ResistanceMode`] changes how `id` is searched.
 pub fn is_elemental_resistance(id: &str) -> bool {
-    res_element(id).is_some()
+    res_element(id).is_some() || is_combined(id)
 }
 
 /// Knobs for query construction.
@@ -186,6 +187,15 @@ impl StatSelection {
             value,
             disabled: !self.enabled,
         }
+    }
+
+    // One filter that still finds a chaos roll next to any element.
+    fn without_swaps(&self) -> StatFilter {
+        let mut filter = self.to_filter();
+        if is_any_source_with_chaos(&self.id) && self.max.is_none() {
+            filter.id = PSEUDO_CHAOS.to_string();
+        }
+        filter
     }
 }
 
@@ -406,7 +416,7 @@ fn build_stat_groups(
             }
         }
     }
-    let damage = split_steps(damage_steps(&swappable), exact.damage, &mut others);
+    let damage = split_steps(swap_steps(&swappable), exact.damage, &mut others);
     if !others.is_empty() {
         groups.push(StatGroup::and(others));
     }
@@ -433,7 +443,7 @@ fn split_steps(steps: Vec<Step>, exact: usize, others: &mut Vec<StatFilter>) -> 
     groups
 }
 
-fn damage_steps(rolls: &[&StatSelection]) -> Vec<Step> {
+fn swap_steps(rolls: &[&StatSelection]) -> Vec<Step> {
     let mut steps: Vec<(u32, &str, Step)> = Vec::new();
     for roll in rolls {
         let as_good = |other: &&&StatSelection| {
@@ -444,7 +454,7 @@ fn damage_steps(rolls: &[&StatSelection]) -> Vec<Step> {
         let family = roll.swaps[0].id.as_str();
         let same = steps.iter_mut().find(|s| (s.0, s.1) == (count, family));
         if let Some((_, _, step)) = same {
-            step.rolls.push(roll.to_filter());
+            step.rolls.push(roll.without_swaps());
             continue;
         }
         let ranges = roll.swaps.iter().map(|r| StatFilter {
@@ -453,7 +463,7 @@ fn damage_steps(rolls: &[&StatSelection]) -> Vec<Step> {
             disabled: false,
         });
         let step = Step {
-            rolls: vec![roll.to_filter()],
+            rolls: vec![roll.without_swaps()],
             any: StatGroup::count(ranges.collect(), count),
         };
         steps.push((count, family, step));

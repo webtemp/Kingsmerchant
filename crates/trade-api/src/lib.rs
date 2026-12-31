@@ -2,6 +2,7 @@
 
 pub mod added_damage;
 pub mod client;
+mod combined_resistance;
 pub mod definitions;
 pub mod error;
 pub mod exchange;
@@ -24,6 +25,7 @@ pub use client::{
     fetch_definitions, fetch_definitions_cached, fetch_leagues, poesessid_format, ClientConfig,
     League, PriceCheck, SessionIdFormat, SessionStatus, TradeClient, FETCH_BATCH,
 };
+pub use combined_resistance::equal_resistances;
 pub use definitions::{
     source_only_id, unrevealed_affix_counts, ItemDefinitions, LocalContext, MappedLine, MappedStat,
     StatDefinitions,

@@ -827,3 +827,81 @@ fn a_search_that_fits_is_left_alone() {
     let rolls = || vec![swappable(LIGHTNING_ADDED, 30.0), sel(FIRE_RES, 30.0)];
     assert_eq!(simple_query(rolls()), fungible_query(rolls()));
 }
+
+fn combined(id: &str, min: f64, mode: ResistanceMode) -> StatSelection {
+    let mut roll = sel(id, min);
+    roll.swaps = trade_api::equal_resistances(&roll, mode);
+    roll
+}
+
+const FIRE_CHAOS: &str = "explicit.stat_378817135";
+const COLD_CHAOS: &str = "explicit.stat_3393628375";
+const LIGHTNING_CHAOS: &str = "explicit.stat_3465022881";
+
+#[test]
+fn a_combined_chaos_resistance_finds_all_three_elements() {
+    let roll = combined(LIGHTNING_CHAOS, 13.0, ResistanceMode::Fungible);
+    let req = fungible_query(vec![roll]);
+    let [group] = req.query.stats.as_slice() else {
+        panic!("{:?}", req.query.stats);
+    };
+    assert_eq!(group.type_, "count");
+    assert_eq!(min_i64(group.value.as_ref()), Some(1));
+    let ids: Vec<&str> = group.filters.iter().map(|f| f.id.as_str()).collect();
+    assert_eq!(ids, [FIRE_CHAOS, COLD_CHAOS, LIGHTNING_CHAOS]);
+    assert!(group
+        .filters
+        .iter()
+        .all(|f| min_i64(f.value.as_ref()) == Some(13)));
+}
+
+#[test]
+fn a_combined_resistance_is_only_swapped_within_its_kind() {
+    let swaps = |id: &str, mode| -> Vec<String> {
+        let roll = combined(id, 13.0, mode);
+        roll.swaps.into_iter().map(|r| r.id).collect()
+    };
+    let any = ResistanceMode::Fungible;
+    assert_eq!(
+        swaps("desecrated.stat_3465022881", any),
+        [
+            "desecrated.stat_378817135",
+            "desecrated.stat_3393628375",
+            "desecrated.stat_3465022881"
+        ]
+    );
+    assert_eq!(swaps("implicit.stat_2915988346", any).len(), 3);
+    assert!(!swaps("explicit.stat_2915988346", any).contains(&FIRE_CHAOS.to_string()));
+    assert_eq!(swaps(LIGHTNING_CHAOS, ResistanceMode::Specific).len(), 0);
+    assert_eq!(swaps(LIGHTNING_CHAOS, ResistanceMode::Total).len(), 0);
+    assert_eq!(swaps("explicit.stat_3372524247", any).len(), 0);
+}
+
+#[test]
+fn a_combined_chaos_resistance_that_does_not_fit_asks_for_the_chaos_part() {
+    let mut rolls: Vec<_> = (0..9)
+        .map(|n| sel(&format!("explicit.other_{n}"), 5.0))
+        .collect();
+    rolls.push(combined(LIGHTNING_CHAOS, 13.0, ResistanceMode::Fungible));
+    rolls.push(sel("explicit.stat_3372524247", 44.0));
+    let filters = DetailedFilters {
+        stats: rolls,
+        resistance_mode: ResistanceMode::Fungible,
+        ..DetailedFilters::default()
+    };
+    let item = parse_item(RARE_RING).unwrap();
+    let req = trade_api::build_simple_query(&item, &items(), &filters);
+    let ids: Vec<&str> = req
+        .query
+        .stats
+        .iter()
+        .flat_map(|g| &g.filters)
+        .map(|f| f.id.as_str())
+        .collect();
+    assert!(
+        ids.contains(&"pseudo.pseudo_total_chaos_resistance"),
+        "{ids:?}"
+    );
+    assert!(!ids.contains(&LIGHTNING_CHAOS), "{ids:?}");
+    assert!(req.complexity() <= 100);
+}

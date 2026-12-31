@@ -7,8 +7,9 @@ use std::time::Instant;
 use parser::{Item, ModSource, Modifier, Rarity};
 use tokio::task::AbortHandle;
 use trade_api::{
-    equal_damage, is_added_damage, name_and_type, source_only_id, DetailedFilters,
-    EquipmentSelection, LocalContext, MappedStat, MiscSelection, StatDefinitions, StatSelection,
+    equal_damage, equal_resistances, is_added_damage, name_and_type, source_only_id,
+    DetailedFilters, EquipmentSelection, LocalContext, MappedStat, MiscSelection, StatDefinitions,
+    StatSelection,
 };
 
 use crate::answers::Answers;
@@ -540,9 +541,11 @@ impl QuickModeApp {
         };
         let known = is_added_damage(&picked.id).then(tiers).flatten();
         let known = known.as_ref().map(|(mods, base)| (*mods, base.as_str()));
+        let mut swaps = equal_damage(&picked, self.config.damage_mode, known);
+        swaps.extend(equal_resistances(&picked, self.config.resistance_mode));
         StatSelection {
             twins: self.client.stats().twins(&picked.id).to_vec(),
-            swaps: equal_damage(&picked, self.config.damage_mode, known),
+            swaps,
             ..picked
         }
     }
