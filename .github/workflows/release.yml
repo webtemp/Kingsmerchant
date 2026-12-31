@@ -21,7 +21,7 @@ jobs:
       - name: Install git
         run: pacman -Syu --noconfirm --needed git
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check that the tag matches the package version
         if: github.ref_type == 'tag'
@@ -55,7 +55,7 @@ jobs:
             command -v "$tool" || { echo "::error::the package does not install $tool"; exit 1; }
           done
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: arch-package
           path: dist
@@ -65,12 +65,12 @@ jobs:
     name: deb, rpm and AppImage
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build
         run: docker run --rm -v "$PWD":/src ubuntu:24.04 /src/packaging/linux/build.sh
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux-packages
           path: dist
@@ -85,9 +85,9 @@ jobs:
       matrix:
         image: ["ubuntu:24.04", "ubuntu:latest", "debian:13", "fedora:latest", "opensuse/tumbleweed"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: linux-packages
           path: dist
@@ -105,7 +105,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
