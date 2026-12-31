@@ -10,6 +10,7 @@ use crate::config::Config;
 use crate::looks::common::colors::{parse_hex, presets, to_hex};
 use crate::looks::common::dropdown;
 use crate::looks::common::tips;
+use crate::looks::common::updates::update_link;
 use crate::looks::common::{copy_session_id, field, session_help, SESSION_REFUSED};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
@@ -20,7 +21,7 @@ use super::paper::{
     self, bold, button, button_width, choose, field, form, icon, lines_of, ring, rule, seed, set,
     set_block, set_cut, tick, tip, typed, wide, with_alpha, MARGIN,
 };
-use super::theme::{active, ink_on, legible, mix, shown_colors, Theme};
+use super::theme::{active, ink_on, legible, shown_colors, Theme};
 
 const DEFAULT_PRESET: &str = "Ledger Green";
 const RESTART_NOTE: &str = "Realm / log level apply after a restart.";
@@ -132,17 +133,7 @@ impl Screens<'_> {
         let on = ink_on(t.bar);
         let r = line(ui, paper::BAR_H);
         let at = pos2(r.left() + MARGIN, r.top() + 25.0);
-        let title = set(ui, at, Align::Min, "Settings", bold(14.0), on);
-        let at = pos2(title.right() + 12.0, at.y);
-        let soft = mix(on, t.bar, 0.25);
-        set(
-            ui,
-            at,
-            Align::Min,
-            "changes save by themselves",
-            form(12.0),
-            soft,
-        );
+        set(ui, at, Align::Min, "Settings", bold(14.0), on);
         let center = pos2(r.right() - 22.0, r.top() + 20.5);
         let close = icon(
             ui,
@@ -246,6 +237,9 @@ impl Screens<'_> {
         let width = version.left() - at.x - 14.0;
         if let Some(note) = &self.app.settings_note {
             set_cut(ui, at, note, bold(12.0), t.ink, width);
+        } else if let Some(update) = self.app.update_note() {
+            let (shown, _) = set_cut(ui, at, &update, bold(12.0), t.pen, width);
+            tip(ui, &update_link(ui, shown), tips::GET_UPDATE);
         } else {
             let path = Config::path().display().to_string();
             let (shown, _) = set_cut(ui, at, &path, form(11.5), t.soft, width);
@@ -778,7 +772,9 @@ impl Screens<'_> {
     }
 
     fn trouble_section(&mut self, ui: &mut Ui, edits: &mut Edits) {
-        section(ui, "Troubleshooting");
+        section(ui, "Updates and troubleshooting");
+        let check = &mut self.app.config.update_check;
+        edits.save |= ticked(ui, "Look for new versions", tips::UPDATES, check);
         edits.save |= ticked(
             ui,
             "Performance metrics in the log",

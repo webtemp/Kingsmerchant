@@ -13,6 +13,7 @@ use crate::config::{Config, ThemeConfig};
 use crate::looks::common::colors::{parse_hex, presets, to_hex};
 use crate::looks::common::dropdown;
 use crate::looks::common::tips;
+use crate::looks::common::updates::update_link;
 use crate::looks::common::{copy_session_id, field, session_help};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
@@ -233,16 +234,24 @@ impl Screens<'_> {
 
         let left = rect.left() + 20.0;
         let room = rect.width() - 34.0;
+        let update = self.app.update_note();
+        let link = update.is_some()
+            && self.app.settings_note.is_none()
+            && self.app.config_file.invalid().is_none();
         let (note, ink) = match &self.app.settings_note {
             Some(note) => (note.clone(), tone.ink),
             None if self.app.config_file.invalid().is_some() => {
                 ("Changes aren't being saved.".to_string(), WARN)
             }
-            None => ("Changes save as you make them.".to_string(), tone.ink3),
+            None => (update.unwrap_or_default(), tone.ink),
         };
         let note = para(&nav, note, regular(12.0), ink, room);
         let at = pos2(left, rect.bottom() - 14.0 - note.size().y);
+        let shown = Rect::from_min_size(at, note.size());
         nav.painter().galley(at, note, ink);
+        if link {
+            kit::tip(update_link(&nav, shown), tips::GET_UPDATE);
+        }
     }
 
     fn look_card(&mut self, ui: &Ui, rect: Rect) {
@@ -407,6 +416,10 @@ impl Screens<'_> {
                 edits.changed = true;
                 edits.reseed = true;
             }
+        });
+        let help = "Asks GitHub once a day";
+        explained(ui, "Look for new versions", tips::UPDATES, help, |ui| {
+            edits.changed |= switch(ui, &mut self.app.config.update_check).changed();
         });
         let help = "Logs frame rate and resizes once a second, for diagnosing lag";
         explained(ui, "Performance metrics", tips::PERF, help, |ui| {

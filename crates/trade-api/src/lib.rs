@@ -18,6 +18,7 @@ pub mod query;
 pub mod rate_limit;
 pub mod scout;
 pub mod stat_text;
+pub mod updates;
 mod wording;
 
 pub use added_damage::{equal_damage, is_added_damage, DamageMode, StatRange};

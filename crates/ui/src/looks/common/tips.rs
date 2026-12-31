@@ -54,6 +54,10 @@ The chat line this key types in the game, such as /hideout. Switch it off and it
 pub(crate) const LOG_LEVEL: &str = "\
 How much the app writes to its log. Only useful for finding a problem. A change applies after a \
 restart.";
+pub(crate) const UPDATES: &str = "\
+Asks GitHub once a day whether there is a newer version, and tells you here and when the game \
+starts. It never downloads or installs anything by itself.";
+pub(crate) const GET_UPDATE: &str = "Opens the download page in your browser.";
 pub(crate) const PERF: &str = "\
 Writes the frame rate, the slowest frame and the number of resizes to the log every second, if the \
 log level is Info, Debug or Trace. For tracking down lag; leave it off otherwise.";

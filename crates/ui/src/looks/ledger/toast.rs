@@ -33,6 +33,10 @@ impl Screens<'_> {
         egui::Image::new(&app_icon(ui.ctx())).paint_at(ui, icon);
         let x = icon.right() + 14.0;
         let y = icon.top() + 19.0;
+        if let Some(hint) = self.app.update_hint() {
+            set(ui, pos2(x, y + 9.0), Align::Min, &hint, form(13.0), t.ink);
+            return;
+        }
         let key = set(
             ui,
             pos2(x + 4.0, y),

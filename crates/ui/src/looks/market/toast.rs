@@ -10,6 +10,10 @@ impl Screens<'_> {
         super::theme::set_active(self.theme);
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 70.0), Sense::hover());
         let icon = app_icon(ui.ctx());
+        let hint = self.app.update_hint().unwrap_or_else(|| {
+            let key = &self.app.config.hotkey_quick;
+            format!("{key} on an item to price-check")
+        });
         let p = ui.painter();
         super::kit::bar_at(p, r.with_max_y(r.top() + 35.0));
         write(
@@ -24,7 +28,7 @@ impl Screens<'_> {
             p,
             pos2(r.left() + 74.0, r.top() + 52.0),
             Align2::LEFT_CENTER,
-            &format!("{} on an item to price-check", self.app.config.hotkey_quick),
+            &hint,
             plain(14.0),
             TAN,
         );

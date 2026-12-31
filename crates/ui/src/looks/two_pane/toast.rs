@@ -30,6 +30,11 @@ impl Screens<'_> {
         );
         centred_y(ui.painter(), left, rect.top() + 26.0, title);
         let slot = Rect::from_min_size(pos2(left, rect.top() + 41.0), vec2(250.0, 26.0));
+        if let Some(hint) = self.app.update_hint() {
+            let hint = line(ui, &hint, medium(13.0), tone.ink2, slot.width());
+            centred_y(ui.painter(), left, slot.center().y, hint);
+            return;
+        }
         let mut keys = ui.new_child(egui::UiBuilder::new().max_rect(slot));
         kit::keycaps(&mut keys, &self.app.config.hotkey_quick);
         let after = keys.min_rect().right() + 8.0;

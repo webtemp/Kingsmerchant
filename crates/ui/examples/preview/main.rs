@@ -180,6 +180,9 @@ impl Preview {
             hotkeys,
             impersonate,
         );
+        if let Some(version) = &options.update {
+            app.offer_update(version.clone());
+        }
         if let Some(mods) = mock::saved_mods() {
             app.offer_mods(mods);
         }
@@ -462,6 +465,7 @@ struct Options {
     theme: Option<String>,
     config: Option<String>,
     look: Option<String>,
+    update: Option<String>,
     icons: bool,
     art: bool,
     backdrop: raster::Backdrop,
@@ -536,6 +540,7 @@ fn main() -> Result<()> {
         theme: None,
         config: None,
         look: None,
+        update: None,
         icons: true,
         art: true,
         backdrop: raster::Backdrop::Game,
@@ -551,6 +556,7 @@ fn main() -> Result<()> {
             "--theme" => options.theme = Some(value()?),
             "--config" => options.config = Some(value()?),
             "--look" => options.look = Some(value()?),
+            "--update" => options.update = Some(value()?),
             "--no-icons" => options.icons = false,
             "--no-art" => options.art = false,
             "--bare" => options.backdrop = raster::Backdrop::Bare,

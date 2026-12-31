@@ -212,6 +212,7 @@ panel, and **hot-reloaded** on disk change — hand edits apply live.
 | `pricing`                  | How the big price is worked out: `p25`, `median` or `trimmed` |
 | `median_size`              | How many of the cheapest listings `median` uses: 3, 5 or 10 |
 | `hotkey_*`                 | Rebindable hotkeys (e.g. `"Ctrl+C"`, `"F5"`, `"Escape"`)     |
+| `update_check`             | Ask GitHub once a day whether there is a newer version (`true` / `false`) |
 | `key_source`               | How hotkeys are noticed: `x11`, or `evdev` to read the keyboard directly |
 | `poesessid`                | Trade-site session cookie — only for the Teleport button     |
 | `look`                     | `market`, `trade-site`, `two-pane`, `strip`, `ledger`, `dial` or `floating` |

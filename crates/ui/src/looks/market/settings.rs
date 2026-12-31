@@ -9,6 +9,7 @@ use crate::asking::{MEDIAN_SIZES, PRICINGS};
 use crate::config::Config;
 use crate::looks::common::colors::{presets, to_hex};
 use crate::looks::common::tips;
+use crate::looks::common::updates::update_link;
 use crate::looks::common::{copy_session_id, session_help, SESSION_REFUSED};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
@@ -198,9 +199,11 @@ impl Screens<'_> {
 
                 let (r, _) =
                     ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
-                let (note, color) = match &self.app.settings_note {
-                    Some(note) => (note.as_str(), WARN),
-                    None => ("Changes save by themselves.", SOOT),
+                let update = self.app.update_note();
+                let (note, color) = match (&self.app.settings_note, &update) {
+                    (Some(note), _) => (note.as_str(), WARN),
+                    (None, Some(update)) => (update.as_str(), CREAM),
+                    (None, None) => ("", SOOT),
                 };
                 let version = write(
                     ui.painter(),
@@ -212,7 +215,11 @@ impl Screens<'_> {
                 );
                 let room = r.width() - 2.0 * (version.width() + 26.0);
                 let g = kit::elided(ui.painter(), note, plain(13.5), color, room);
+                let shown = Rect::from_center_size(r.center(), g.size());
                 kit::put_galley(ui.painter(), r.center(), Align2::CENTER_CENTER, g);
+                if self.app.settings_note.is_none() && update.is_some() {
+                    tip(&update_link(ui, shown), tips::GET_UPDATE);
+                }
                 ui.add_space(3.0);
             });
 
@@ -655,6 +662,9 @@ impl Screens<'_> {
             e.changed = true;
             e.restart = true;
         }
+
+        let r = option_row(ui, "Look for new versions", "", tips::UPDATES);
+        e.changed |= toggle(ui, r, &mut self.app.config.update_check).changed();
 
         let r = option_row(ui, "Performance metrics in the log", "", tips::PERF);
         e.changed |= toggle(ui, r, &mut self.app.config.perf_metrics).changed();

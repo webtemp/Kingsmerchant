@@ -70,6 +70,8 @@ pub struct Config {
     pub fixed_y: i32,
     // What the Strip look opens with: `listings`, `filters`, `item` or `price`.
     pub unfold: String,
+    /// Ask GitHub once a day whether there is a newer version.
+    pub update_check: bool,
     /// Emit the per-second overlay performance log.
     pub perf_metrics: bool,
     /// `POESESSID` cookie (32-hex); sent only to pathofexile.com. Treat like a password.
@@ -159,6 +161,7 @@ impl Default for Config {
             fixed_x: 100,
             fixed_y: 100,
             unfold: "listings".to_string(),
+            update_check: true,
             perf_metrics: false,
             poesessid: None,
             impersonate: false,

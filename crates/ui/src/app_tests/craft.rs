@@ -600,6 +600,19 @@ fn escape_closes_the_picker_before_the_popup() {
 }
 
 #[test]
+fn a_newer_version_is_announced_unless_switched_off() {
+    let mut site = priced(HELMET);
+    let app = &mut site.app;
+    app.offer_update("0.0.1".to_string());
+    assert_eq!(app.update_note(), None);
+    app.offer_update("999.0.0".to_string());
+    assert!(app.update_note().unwrap().contains("999.0.0"));
+    app.config.update_check = false;
+    assert_eq!(app.update_note(), None);
+    assert_eq!(app.update_hint(), None);
+}
+
+#[test]
 fn reading_the_keyboard_directly_is_explained_first() {
     let mut site = priced(HELMET);
     let app = &mut site.app;

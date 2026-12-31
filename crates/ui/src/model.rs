@@ -84,6 +84,7 @@ pub(crate) enum Msg {
     SessionChecked(SessionStatus),
     ClipboardRead(Result<Option<String>, String>),
     SessionPaste(Option<String>),
+    LatestVersion(String),
 }
 
 /// What the Settings panel shows beside the POESESSID field.

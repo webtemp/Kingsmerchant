@@ -31,7 +31,10 @@ impl Screens<'_> {
         let cut = DISC + 4.0;
         let center = pos2(f32::midpoint(width - LENGTH - cut, DISC), HEIGHT / 2.0);
         let dial = Dial { center, cut };
-        let hint = format!("{} over an item to price it", self.app.config.hotkey_quick);
+        let hint = self.app.update_hint();
+        let hint = hint.unwrap_or_else(|| {
+            format!("{} over an item to price it", self.app.config.hotkey_quick)
+        });
         let rows = [
             ("Kingsmerchant is running", bold(17.0), theme::accent()),
             (hint.as_str(), medium(15.0), theme::text()),

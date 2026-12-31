@@ -141,6 +141,7 @@ pub struct QuickModeApp {
     /// The settings surface is showing the look picker.
     picking_look: bool,
     asking_direct_keys: Option<looks::direct_keys::Asking>,
+    updates: looks::Updates,
     filter_dirty: bool,
     /// What the search on screen was asked for, and the filter fields' text back then.
     searched: trade_api::DetailedFilters,
@@ -266,6 +267,7 @@ impl QuickModeApp {
             unnamed: None,
             picking_look: false,
             asking_direct_keys: None,
+            updates: looks::Updates::default(),
             filter_dirty: false,
             searched: trade_api::DetailedFilters::default(),
             filter_texts: Vec::new(),
@@ -652,6 +654,7 @@ impl QuickModeApp {
         self.fire_debounced_session_check(ctx);
         self.maybe_check_session(SESSION_REVALIDATE, ctx);
         self.follow_price_currency(ctx);
+        self.check_for_update();
         while let Ok(event) = self.hotkey_rx.try_recv() {
             match event {
                 Hotkey::CopyStarted => {
@@ -820,6 +823,7 @@ impl QuickModeApp {
                     self.offer_icon(ctx, url);
                 }
                 Msg::Mods(mods) => self.offer_mods(mods),
+                Msg::LatestVersion(version) => self.offer_update(version),
                 Msg::Teleport(result) => {
                     // The popup was already hidden on click. Surface a failure by
                     // re-opening it with the error; a success stays hidden.
@@ -1136,6 +1140,7 @@ pub fn build_app(
     app.config_file = config_file;
     app.load_icons()?;
     app.load_mods()?;
+    app.updates.watching = true;
     Ok(app)
 }
 

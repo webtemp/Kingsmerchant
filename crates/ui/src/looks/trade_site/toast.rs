@@ -28,10 +28,10 @@ impl Screens<'_> {
         );
         let icon = icon.translate(vec2(0.0, 8.0));
         egui::Image::new(&app_icon(ui.ctx())).paint_at(ui, icon);
-        let words = format!(
-            "{} on an item to learn its price",
-            self.app.config.hotkey_quick
-        );
+        let words = self.app.update_hint().unwrap_or_else(|| {
+            let key = &self.app.config.hotkey_quick;
+            format!("{key} on an item to learn its price")
+        });
         let at = pos2(left, head.bottom() + 25.0);
         text(ui.painter(), at, Align::Min, &words, body(15.0), TEXT);
     }

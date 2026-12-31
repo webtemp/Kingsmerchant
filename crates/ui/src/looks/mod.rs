@@ -12,6 +12,7 @@ mod which;
 
 pub(crate) use common::actions::run_chat_macro;
 pub(crate) use common::icons::retain_icons;
+pub(crate) use common::updates::Updates;
 
 use egui::{Area, Context, Id, Pos2, Response, Sense};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};

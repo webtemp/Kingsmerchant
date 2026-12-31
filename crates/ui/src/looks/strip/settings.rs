@@ -10,6 +10,7 @@ use crate::asking::{MEDIAN_SIZES, PRICINGS};
 use crate::config::{Config, ThemeConfig, MAX_CACHE_TTL_SECS};
 use crate::looks::common::colors::{parse_hex, presets, to_hex};
 use crate::looks::common::tips;
+use crate::looks::common::updates::update_link;
 use crate::looks::common::{copy_session_id, session_help, SESSION_REFUSED};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
@@ -234,9 +235,11 @@ impl Screens<'_> {
                 theme.dim,
             );
             // A note only on restart-required change or save failure; plain saves are silent.
-            let (text, ink) = match &self.app.settings_note {
-                Some(note) => (note.as_str(), WARN),
-                None => ("Changes save as you make them.", theme.dim),
+            let update = self.app.update_note();
+            let (text, ink) = match (&self.app.settings_note, &update) {
+                (Some(note), _) => (note.as_str(), WARN),
+                (None, Some(update)) => (update.as_str(), theme.ink),
+                (None, None) => ("", theme.dim),
             };
             let galley = line(
                 ui,
@@ -247,7 +250,9 @@ impl Screens<'_> {
             );
             let elided = galley.elided;
             let shown = put(ui, rect.left_center(), Align2::LEFT_CENTER, galley);
-            if elided {
+            if self.app.settings_note.is_none() && update.is_some() {
+                update_link(ui, shown).tip(tips::GET_UPDATE);
+            } else if elided {
                 ui.interact(shown, ui.scope_id().with("note"), Sense::hover())
                     .tip(text);
             }
@@ -782,6 +787,10 @@ impl Screens<'_> {
         });
         paragraph(ui, "Applies after a restart.", 13.5, theme.dim);
         ui.add_space(8.0);
+        explained(ui, "Updates", tips::UPDATES, |ui| {
+            let check = &mut self.app.config.update_check;
+            edits.save |= kit::tick(ui, check, "Look for new versions once a day").changed();
+        });
         explained(ui, "Performance", tips::PERF, |ui| {
             edits.save |= kit::tick(
                 ui,

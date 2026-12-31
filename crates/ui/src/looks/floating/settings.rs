@@ -7,6 +7,7 @@ use crate::asking::{MEDIAN_SIZES, PRICINGS};
 use crate::config::{Config, MAX_CACHE_TTL_SECS};
 use crate::looks::common::colors::{parse_hex, presets, to_hex};
 use crate::looks::common::tips;
+use crate::looks::common::updates::update_link;
 use crate::looks::common::{copy_session_id, session_help, SESSION_REFUSED};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
@@ -257,7 +258,7 @@ impl Screens<'_> {
             .iter()
             .find(|(p, _)| *p == page)
             .map_or("", |(_, name)| *name);
-        Face::message(name, &["changes save", "as you make them"])
+        Face::message(name, &[])
     }
 
     fn page_rows(&self, ui: &Ui, page: SettingsPage) -> usize {
@@ -331,6 +332,7 @@ impl Screens<'_> {
         let blade = wings.footer(ui, Side::Right);
         blade.paint(ui.painter(), theme::ink(), theme::rim());
         let rect = blade.inner();
+        let update = self.app.update_note();
         let path = Config::path().display().to_string();
         let version = [(
             concat!("v", env!("APP_VERSION")),
@@ -340,6 +342,12 @@ impl Screens<'_> {
         let version = kit::line(ui, &version, rect.width());
         let version = kit::right(ui.painter(), rect, version);
         let room = version.left() - rect.left() - 14.0;
+        if let Some(update) = update {
+            let update = kit::shrink(ui, &update, 14.0, room, theme::accent());
+            let update = kit::left(ui.painter(), rect, update);
+            kit::tip(ui, &update_link(ui, update), tips::GET_UPDATE);
+            return;
+        }
         let path = kit::shrink(ui, &path, 14.0, room, theme::dim());
         let path = kit::left(ui.painter(), rect, path);
         let about = ui.interact(path, Id::unique("config-path"), egui::Sense::hover());
@@ -858,6 +866,11 @@ impl Screens<'_> {
             );
         }
 
+        let mut check = self.app.config.update_check;
+        if rows.switch(ui, "Look for new versions", tips::UPDATES, &mut check) {
+            self.app.config.update_check = check;
+            edits.changed = true;
+        }
         let mut metrics = self.app.config.perf_metrics;
         if rows.switch(ui, "Log performance", tips::PERF, &mut metrics) {
             self.app.config.perf_metrics = metrics;

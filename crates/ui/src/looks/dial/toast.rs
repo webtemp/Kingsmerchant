@@ -35,7 +35,9 @@ impl Screens<'_> {
             ink.mark,
             (width, 1),
         );
-        let hint = format!("{} on an item to price it", self.app.config.hotkey_quick);
+        let hint = self.app.update_hint();
+        let hint = hint
+            .unwrap_or_else(|| format!("{} on an item to price it", self.app.config.hotkey_quick));
         let hint = block(ui, hint, regular(13.5), ink.dim, (width, 1));
         let y = full.center().y;
         put(ui.painter(), Align2::LEFT_BOTTOM, pos2(x, y + 1.0), title);

@@ -31,10 +31,10 @@ impl Screens<'_> {
             strong(18.0),
             theme.ground_ink,
         );
-        let hint = format!(
-            "{} on an item shows its price",
-            self.app.config.hotkey_quick
-        );
+        let hint = self.app.update_hint().unwrap_or_else(|| {
+            let key = &self.app.config.hotkey_quick;
+            format!("{key} on an item shows its price")
+        });
         let hint = line(
             ui,
             &hint,

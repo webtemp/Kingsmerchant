@@ -6,6 +6,7 @@ use crate::asking::{MEDIAN_SIZES, PRICINGS};
 use crate::config::{Config, MAX_CACHE_TTL_SECS};
 use crate::looks::common::colors::{parse_hex, presets, to_hex};
 use crate::looks::common::tips;
+use crate::looks::common::updates::update_link;
 use crate::looks::common::{copy_session_id, field, session_help, SESSION_REFUSED};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
@@ -306,13 +307,13 @@ impl Screens<'_> {
 
         let y = full.top() + HEIGHT - 27.0;
         let x = sheet.left(y);
-        let (words, color) = match &self.app.settings_note {
-            Some(note) => (note.clone(), WARN),
-            None if invalid.is_some() => (String::new(), ink.dim),
-            None => (
-                format!("Saved as you go in {}", Config::path().display()),
-                ink.dim,
-            ),
+        let update = self.app.update_note();
+        let update = update.filter(|_| self.app.settings_note.is_none() && invalid.is_none());
+        let (words, color) = match (&self.app.settings_note, &update) {
+            (Some(note), _) => (note.clone(), WARN),
+            (None, Some(update)) => (update.clone(), ink.mark),
+            (None, None) if invalid.is_some() => (String::new(), ink.dim),
+            (None, None) => (Config::path().display().to_string(), ink.dim),
         };
         let version = line(
             ui,
@@ -334,8 +335,12 @@ impl Screens<'_> {
             None => tips::CONFIG_FILE.to_string(),
         };
         let foot = put(ui.painter(), Align2::LEFT_CENTER, pos2(x, y), foot);
-        let resp = ui.interact(foot, Id::unique("foot"), Sense::hover());
-        tip(ui, &resp, help);
+        if update.is_some() {
+            tip(ui, &update_link(ui, foot), tips::GET_UPDATE);
+        } else {
+            let resp = ui.interact(foot, Id::unique("foot"), Sense::hover());
+            tip(ui, &resp, help);
+        }
         if let Some(error) = invalid {
             let left = full.left() + HEIGHT / 2.0 + 22.0;
             let top = full.top() + HEIGHT - 4.0;
@@ -673,11 +678,13 @@ impl Screens<'_> {
                 edits.changed |= number(ui, slot, name, value);
             }
         }
-        sheet.note(
-            ui,
-            "Dragging any empty part of the popup moves it and keeps it there.",
-        );
-        sheet.y += 4.0;
+        if self.app.config.position_mode != "fixed" {
+            sheet.note(
+                ui,
+                "Dragging any empty part of the popup moves it and keeps it there.",
+            );
+            sheet.y += 4.0;
+        }
 
         let rect = sheet.label(ui, "Hotkeys only while POE2 is focused", tips::FOCUS);
         if switch(ui, rect, "focus", &mut self.app.config.require_poe2_focus).clicked() {
@@ -688,6 +695,9 @@ impl Screens<'_> {
         edits.changed |= self.app.direct_keys(|on| {
             switch(ui, rect, "direct-keys", on);
         });
+        let rect = sheet.label(ui, "Look for new versions", tips::UPDATES);
+        let check = &mut self.app.config.update_check;
+        edits.changed |= switch(ui, rect, "updates", check).clicked();
         let rect = sheet.label(ui, "Log performance", tips::PERF);
         edits.changed |= switch(ui, rect, "perf", &mut self.app.config.perf_metrics).clicked();
 

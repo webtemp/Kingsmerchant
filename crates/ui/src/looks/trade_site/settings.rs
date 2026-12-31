@@ -16,6 +16,7 @@ use crate::config::{Config, ThemeConfig};
 use crate::looks::common::colors::{presets, to_hex};
 use crate::looks::common::dropdown;
 use crate::looks::common::tips;
+use crate::looks::common::updates::update_link;
 use crate::looks::common::{copy_session_id, session_help, SESSION_REFUSED};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
@@ -121,9 +122,11 @@ impl Screens<'_> {
 
     fn settings_foot(&self, ui: &mut Ui) {
         // A note only on restart-required change or save failure; plain saves are silent.
-        let (words, color) = match &self.app.settings_note {
-            Some(note) => (note.as_str(), WARN),
-            None => ("Changes are saved as you make them", TEXT),
+        let update = self.app.update_note();
+        let (words, color) = match (&self.app.settings_note, &update) {
+            (Some(note), _) => (note.as_str(), WARN),
+            (None, Some(update)) => (update.as_str(), TEXT),
+            (None, None) => ("", TEXT),
         };
         let size = vec2(ui.available_width(), 28.0);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -137,8 +140,11 @@ impl Screens<'_> {
         let room = size.x - 2.0 * (version.width() + 24.0);
         let g = fitted(ui.painter(), words, body, 15.0, 13.0, color, room);
         let elided = g.elided;
+        let shown = Rect::from_center_size(rect.center(), g.size());
         put(ui.painter(), at, Align::Center, g);
-        if elided {
+        if self.app.settings_note.is_none() && update.is_some() {
+            tip(ui, &update_link(ui, shown), tips::GET_UPDATE);
+        } else if elided {
             let resp = ui.interact(rect, ui.scope_id().with("note"), Sense::hover());
             tip(ui, &resp, words);
         }
@@ -619,6 +625,13 @@ impl Screens<'_> {
         edits.changed |= perf.changed();
         ui.add_space(6.0);
         heading(ui, "About");
+        let check = switch(
+            ui,
+            "Look for New Versions",
+            &mut self.app.config.update_check,
+        );
+        tip(ui, &check, tips::UPDATES);
+        edits.changed |= check.changed();
         let path = Config::path().display().to_string();
         let side = setting(ui, "Config File", "", tips::CONFIG_FILE);
         cell(ui, side);
