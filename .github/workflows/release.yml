@@ -129,7 +129,8 @@ jobs:
           Install or update on Arch, CachyOS, EndeavourOS and other Arch-based systems:
 
           \`\`\`sh
-          sudo pacman -U $url/$arch
+          curl -LO $url/$arch
+          sudo pacman -U ./$arch
           \`\`\`
 
           Fedora KDE:
