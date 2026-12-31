@@ -301,6 +301,10 @@ pub(crate) struct Craft {
 }
 
 impl Craft {
+    pub(crate) fn definitions(&self) -> Option<&ModDefinitions> {
+        self.definitions.as_ref()
+    }
+
     pub(crate) fn next_item(&mut self) {
         *self = Craft {
             definitions: self.definitions.take(),
@@ -439,14 +443,18 @@ impl QuickModeApp {
         self.craft.bench = self.item.as_ref().and_then(|item| self.bench_for(item));
     }
 
+    pub(crate) fn rolled_base(&self, known: &ModDefinitions, item: &Item) -> Option<String> {
+        let raw = item.base_type.as_deref()?;
+        if known.knows(raw) {
+            return Some(raw.to_string());
+        }
+        self.client.items().resolve_base(raw)
+    }
+
     fn bench_for(&self, item: &Item) -> Option<Bench> {
         let known = self.craft.definitions.as_ref()?;
-        let raw = item.base_type.as_deref().filter(|_| changeable(item))?;
-        let base = if known.knows(raw) {
-            raw.to_string()
-        } else {
-            self.client.items().resolve_base(raw)?
-        };
+        changeable(item).then_some(())?;
+        let base = self.rolled_base(known, item)?;
         let local = LocalContext::for_item(item);
         let mut choices = Vec::new();
         for family in known.rollable(&base) {

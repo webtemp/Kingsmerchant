@@ -154,6 +154,13 @@ impl ModDefinitions {
         families.into_iter().map(family).collect()
     }
 
+    pub(crate) fn rolling_on(&self, base: &str) -> impl Iterator<Item = (u32, &str)> {
+        let base = self.bases.get(base);
+        let here = move |m: &&Entry| base.is_some_and(|b| m.rolls_on(b));
+        let rolls = self.mods.iter().filter(here);
+        rolls.map(|m| (m.level, m.text.as_str()))
+    }
+
     pub fn groups_of(&self, base: &str, modifier: &Modifier) -> Vec<String> {
         let Some(affix) = Affix::of(&modifier.kind) else {
             return Vec::new();

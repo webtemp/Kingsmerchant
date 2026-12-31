@@ -14,7 +14,9 @@ use crate::http::{HttpRequest, HttpResponse, HttpTransport, Method};
 use crate::market::{self, Market, MarketPrice, Names};
 use crate::model::{FetchResponse, Price, ResultEntry, SearchRequest, SearchResponse};
 use crate::price::{self, Pricing};
-use crate::query::{build_detailed_query, build_search_query, DetailedFilters, QueryOptions};
+use crate::query::{
+    build_detailed_query, build_search_query, build_simple_query, DetailedFilters, QueryOptions,
+};
 use crate::rate_limit::RateLimiter;
 use crate::scout::{self, Rates, ScoutPrice};
 
@@ -316,8 +318,25 @@ impl<T: HttpTransport> TradeClient<T> {
         filters: &DetailedFilters,
         max_listings: usize,
     ) -> Result<PriceCheck, Error> {
-        let request = build_detailed_query(item, &self.items, filters);
-        self.run_query(&request, max_listings).await
+        let request = self.detailed_request(item, filters);
+        let answer = self.run_query(&request, max_listings).await;
+        if !answer.as_ref().is_err_and(Error::is_too_complex) {
+            return answer;
+        }
+        let simple = build_simple_query(item, &self.items, filters);
+        if simple == request {
+            return answer;
+        }
+        self.run_query(&simple, max_listings).await
+    }
+
+    /// The site takes more complex searches from those who are logged in.
+    pub fn detailed_request(&self, item: &Item, filters: &DetailedFilters) -> SearchRequest {
+        if self.has_poesessid() {
+            build_detailed_query(item, &self.items, filters)
+        } else {
+            build_simple_query(item, &self.items, filters)
+        }
     }
 
     /// Price a stackable item via the bulk exchange: one POST, no fetch round, cheapest-first.

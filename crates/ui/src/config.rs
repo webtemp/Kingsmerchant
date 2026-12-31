@@ -7,7 +7,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use anyhow::Context as _;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use trade_api::{DamageMode, ResistanceMode};
 
 use crate::asking::{DEFAULT_MEDIAN_SIZE, PRICINGS};
 use crate::Look;
@@ -35,6 +36,12 @@ pub struct Config {
     pub pricing: String,
     /// How many of the cheapest listings `median` looks at: 3, 5 or 10.
     pub median_size: u32,
+    /// The last picked ways to match rolls: `fungible` / `specific` / `total`.
+    #[serde(deserialize_with = "or_default")]
+    pub resistance_mode: ResistanceMode,
+    /// `any-element` / `with-physical` (default) / `exact`.
+    #[serde(deserialize_with = "or_default")]
+    pub damage_mode: DamageMode,
     /// Chat command for the macro hotkey; `null` disables it.
     pub f5_command: Option<String>,
     /// Second chat macro (default `/exit`, on F2); `null` disables it.
@@ -93,6 +100,15 @@ pub struct ThemeConfig {
     pub opacity: f32,
 }
 
+fn or_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: serde::de::DeserializeOwned + Default,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
 impl Default for ThemeConfig {
     fn default() -> Self {
         ThemeConfig {
@@ -122,6 +138,8 @@ impl Default for Config {
             cache_ttl_secs: DEFAULT_CACHE_TTL_SECS,
             pricing: "p25".to_string(),
             median_size: DEFAULT_MEDIAN_SIZE,
+            resistance_mode: ResistanceMode::default(),
+            damage_mode: DamageMode::default(),
             f5_command: Some("/hideout".to_string()),
             macro2_command: Some("/exit".to_string()),
             hotkey_quick: "Ctrl+C".to_string(),
@@ -495,6 +513,12 @@ impl ConfigFile {
             None => {}
         }
         disk
+    }
+
+    pub(crate) fn matching_changed(&self, now: &Config) -> bool {
+        let modes = |c: &Config| (c.resistance_mode, c.damage_mode);
+        let synced = self.synced.as_ref();
+        synced.is_some_and(|s| modes(&s.config) != modes(now))
     }
 
     pub(crate) fn invalid(&self) -> Option<&str> {

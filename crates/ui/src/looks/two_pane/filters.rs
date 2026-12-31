@@ -4,7 +4,7 @@ use egui::text::LayoutJob;
 use egui::{pos2, vec2, Align, Color32, Id, Rect, Sense, Ui, Vec2};
 use egui_phosphor::regular as ph;
 use parser::Item;
-use trade_api::{is_elemental_resistance, MiscState, ResistanceMode};
+use trade_api::{is_elemental_resistance, DamageMode, MiscState, ResistanceMode};
 
 use super::Screens;
 use crate::looks::common::field;
@@ -36,6 +36,25 @@ const RESISTANCE_MODES: &[(ResistanceMode, &str, &str)] = &[
     ),
 ];
 
+const DAMAGE_MODES: &[(DamageMode, &str, &str)] = &[
+    (
+        DamageMode::AnyElement,
+        "Any element",
+        "Fire, cold and lightning count as the same, matched by tier: a tier 2 lightning \
+         roll also finds tier 2 fire and cold.",
+    ),
+    (
+        DamageMode::WithPhysical,
+        "Any + physical",
+        "The same, but physical of that tier counts too.",
+    ),
+    (
+        DamageMode::Exact,
+        "Same type",
+        "A lightning roll only finds lightning.",
+    ),
+];
+
 const ROW_H: f32 = 27.0;
 const MARK_W: f32 = 24.0;
 const MIN_W: f32 = 46.0;
@@ -59,6 +78,31 @@ const RARITIES: &[(&str, &str)] = &[
     ("rare", "Rare"),
     ("unique", "Unique"),
 ];
+
+fn match_row<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    label: &str,
+    id: &str,
+    mode: &mut T,
+    modes: &[(T, &str, &str)],
+) -> bool {
+    let tone = Tone::of(ui);
+    let current = modes.iter().position(|(m, ..)| m == mode).unwrap_or(0);
+    let options: Vec<_> = modes.iter().map(|(_, l, h)| (*l, *h)).collect();
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(vec2(width, ROW_H), Sense::hover());
+    let label = line(ui, label, regular(13.0), tone.ink3, width);
+    let after = centred_y(ui.painter(), rect.left() + MARK_W, rect.center().y, label);
+    let slot = Rect::from_min_max(pos2(after + 4.0, rect.top()), rect.max);
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(slot));
+    match select(&mut child, id, current, &options, None) {
+        Some(i) if i != current => {
+            *mode = modes[i].0;
+            true
+        }
+        _ => false,
+    }
+}
 
 impl Screens<'_> {
     pub(super) fn mod_filters(&mut self, ui: &mut Ui) -> bool {
@@ -101,35 +145,24 @@ impl Screens<'_> {
             .iter()
             .any(|r| is_elemental_resistance(&r.id))
         {
-            changed |= self.resistance_row(ui);
+            let mode = &mut self.app.config.resistance_mode;
+            changed |= match_row(
+                ui,
+                "Match resistances",
+                "resistance-mode",
+                mode,
+                RESISTANCE_MODES,
+            );
+        }
+        if self.app.has_added_damage() {
+            let mode = &mut self.app.config.damage_mode;
+            changed |= match_row(ui, "Match added damage", "damage-mode", mode, DAMAGE_MODES);
         }
         ui.add_space(8.0);
         let rule = ui.available_rect_before_wrap();
         kit::hairline(ui, rule.x_range().into(), rule.top());
         ui.add_space(8.0);
         changed | self.base_filters(ui)
-    }
-
-    fn resistance_row(&mut self, ui: &mut Ui) -> bool {
-        let tone = Tone::of(ui);
-        let current = RESISTANCE_MODES
-            .iter()
-            .position(|(mode, ..)| *mode == self.app.resistance_mode)
-            .unwrap_or(0);
-        let options = [0, 1, 2].map(|i| (RESISTANCE_MODES[i].1, RESISTANCE_MODES[i].2));
-        let width = ui.available_width();
-        let (rect, _) = ui.allocate_exact_size(vec2(width, ROW_H), Sense::hover());
-        let label = line(ui, "Match resistances", regular(13.0), tone.ink3, width);
-        let after = centred_y(ui.painter(), rect.left() + MARK_W, rect.center().y, label);
-        let slot = Rect::from_min_max(pos2(after + 4.0, rect.top()), rect.max);
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(slot));
-        match select(&mut child, "resistance-mode", current, &options, None) {
-            Some(i) if i != current => {
-                self.app.resistance_mode = RESISTANCE_MODES[i].0;
-                true
-            }
-            _ => false,
-        }
     }
 
     fn base_filters(&mut self, ui: &mut Ui) -> bool {

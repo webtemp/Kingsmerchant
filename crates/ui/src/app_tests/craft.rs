@@ -504,10 +504,10 @@ fn a_price_that_does_not_compare_is_not_shown() {
     site.imagine_tier(PREFIX, "+(160-179) to maximum Life", 2);
     assert_eq!(now(&site), Some(price(1.0)));
 
-    site.app.resistance_mode = ResistanceMode::Specific;
+    site.app.config.resistance_mode = ResistanceMode::Specific;
     site.app.filters_edited();
     assert_eq!(now(&site), None, "another way to match resistances");
-    site.app.resistance_mode = ResistanceMode::default();
+    site.app.config.resistance_mode = ResistanceMode::default();
     site.app.filters_edited();
     assert_eq!(now(&site), Some(price(1.0)));
 
@@ -918,14 +918,14 @@ fn an_answered_search_is_not_sent_again() {
 #[test]
 fn equal_requests_are_one_search() {
     let mut site = priced(&helmet(81, PLAIN_ARMOUR));
-    assert_eq!(site.app.resistance_mode, ResistanceMode::Fungible);
+    assert_eq!(site.app.config.resistance_mode, ResistanceMode::Fungible);
     site.imagine_tier(SUFFIX, "to Fire Resistance", 2);
     site.wait_out_the_delay();
     site.app.forget_all_imagined(&site.ctx);
     site.imagine_tier(SUFFIX, "to Cold Resistance", 2);
     site.wait_out_the_delay();
     assert_eq!(site.requests().0, 2, "any element matches either");
-    site.app.resistance_mode = ResistanceMode::Specific;
+    site.app.config.resistance_mode = ResistanceMode::Specific;
     site.app.filters_edited();
     site.wait_out_the_delay();
     assert_eq!(site.requests().0, 3);

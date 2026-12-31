@@ -40,6 +40,12 @@ impl Error {
     }
 }
 
+impl Error {
+    pub(crate) fn is_too_complex(&self) -> bool {
+        matches!(self, Error::Api { status: 400, body } if body.contains("too complex"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Error;

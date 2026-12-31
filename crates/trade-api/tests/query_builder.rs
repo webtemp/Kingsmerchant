@@ -16,6 +16,7 @@ fn sel(id: &str, min: f64) -> StatSelection {
     StatSelection {
         id: id.to_string(),
         twins: Vec::new(),
+        swaps: Vec::new(),
         enabled: true,
         min: Some(min),
         max: None,
@@ -201,6 +202,7 @@ fn detailed_query_emits_selections_with_disabled_reflecting_the_toggle() {
         StatSelection {
             id: "implicit.stat_1671376347".to_string(),
             twins: Vec::new(),
+            swaps: Vec::new(),
             enabled: true,
             min: Some(25.0),
             max: None,
@@ -208,6 +210,7 @@ fn detailed_query_emits_selections_with_disabled_reflecting_the_toggle() {
         StatSelection {
             id: "explicit.stat_2144192055".to_string(),
             twins: Vec::new(),
+            swaps: Vec::new(),
             enabled: false,
             min: None,
             max: None,
@@ -496,6 +499,7 @@ fn detailed_query_snapshot() {
     let selections = vec![StatSelection {
         id: "implicit.stat_1671376347".to_string(),
         twins: Vec::new(),
+        swaps: Vec::new(),
         enabled: true,
         min: Some(25.0),
         max: Some(30.0),
@@ -705,4 +709,121 @@ fn a_shield_searches_for_its_own_armour() {
         let ids: Vec<_> = stats.map_item(&item).into_iter().map(|s| s.id).collect();
         assert_eq!(ids, ["explicit.local"], "{class}");
     }
+}
+
+const FIRE_ADDED: &str = "explicit.stat_1573130764";
+const COLD_ADDED: &str = "explicit.stat_4067062424";
+const LIGHTNING_ADDED: &str = "explicit.stat_1754445556";
+
+fn swappable(id: &str, min: f64) -> StatSelection {
+    let mut roll = sel(id, min);
+    roll.swaps = trade_api::equal_damage(&roll, trade_api::DamageMode::AnyElement, None);
+    roll
+}
+
+#[test]
+fn added_damage_of_any_element_is_one_count_group() {
+    let req = fungible_query(vec![swappable(LIGHTNING_ADDED, 26.0)]);
+    let [group] = req.query.stats.as_slice() else {
+        panic!("{:?}", req.query.stats);
+    };
+    assert_eq!(group.type_, "count");
+    assert_eq!(min_i64(group.value.as_ref()), Some(1));
+    let ids: Vec<&str> = group.filters.iter().map(|f| f.id.as_str()).collect();
+    assert_eq!(ids, [FIRE_ADDED, COLD_ADDED, LIGHTNING_ADDED]);
+}
+
+#[test]
+fn a_weaker_second_roll_asks_for_two_of_that_strength() {
+    let rolls = vec![
+        swappable(LIGHTNING_ADDED, 26.0),
+        swappable(FIRE_ADDED, 12.0),
+    ];
+    let req = fungible_query(rolls);
+    let asked: Vec<_> = req
+        .query
+        .stats
+        .iter()
+        .map(|g| {
+            (
+                min_i64(g.filters[0].value.as_ref()),
+                min_i64(g.value.as_ref()),
+            )
+        })
+        .collect();
+    assert_eq!(asked, [(Some(26), Some(1)), (Some(12), Some(2))]);
+}
+
+#[test]
+fn added_damage_that_is_off_stays_an_ordinary_filter() {
+    let mut off = swappable(LIGHTNING_ADDED, 26.0);
+    off.enabled = false;
+    let req = fungible_query(vec![off]);
+    assert_eq!(req.query.stats.len(), 1);
+    assert_eq!(req.query.stats[0].type_, "and");
+    assert!(req.query.stats[0].filters[0].disabled);
+}
+
+fn simple_query(stats: Vec<StatSelection>) -> trade_api::SearchRequest {
+    let item = parse_item(RARE_RING).unwrap();
+    let filters = DetailedFilters {
+        stats,
+        ..Default::default()
+    };
+    trade_api::build_simple_query(&item, &items(), &filters)
+}
+
+fn asked(req: &trade_api::SearchRequest) -> Vec<(String, usize, Option<i64>)> {
+    let groups = req.query.stats.iter();
+    groups
+        .map(|g| (g.type_.clone(), g.filters.len(), min_i64(g.value.as_ref())))
+        .collect()
+}
+
+#[test]
+fn a_search_too_complex_for_the_site_asks_for_the_best_rolls_exactly() {
+    let rolls = || {
+        vec![
+            swappable(LIGHTNING_ADDED, 30.0),
+            swappable(FIRE_ADDED, 7.0),
+            swappable(COLD_ADDED, 20.0),
+            sel("explicit.stat_1", 30.0),
+            sel("explicit.stat_2", 30.0),
+        ]
+    };
+    assert!(fungible_query(rolls()).complexity() > 100);
+    let req = simple_query(rolls());
+    assert!(req.complexity() <= 100, "{}", req.complexity());
+    let count = "count".to_string();
+    assert_eq!(
+        asked(&req),
+        [("and".to_string(), 4, None), (count, 3, Some(3))]
+    );
+    let exact: Vec<&str> = req.query.stats[0]
+        .filters
+        .iter()
+        .map(|f| f.id.as_str())
+        .collect();
+    assert_eq!(exact[2..], [LIGHTNING_ADDED, COLD_ADDED]);
+}
+
+#[test]
+fn three_different_resistances_fit_too() {
+    let rolls = || {
+        vec![
+            sel(FIRE_RES, 40.0),
+            sel(COLD_RES, 30.0),
+            sel(LIGHTNING_RES, 20.0),
+        ]
+    };
+    assert!(fungible_query(rolls()).complexity() > 100);
+    let req = simple_query(rolls());
+    assert!(req.complexity() <= 100, "{}", req.complexity());
+    assert!(req.query.stats.iter().any(|g| g.type_ == "count"));
+}
+
+#[test]
+fn a_search_that_fits_is_left_alone() {
+    let rolls = || vec![swappable(LIGHTNING_ADDED, 30.0), sel(FIRE_RES, 30.0)];
+    assert_eq!(simple_query(rolls()), fungible_query(rolls()));
 }

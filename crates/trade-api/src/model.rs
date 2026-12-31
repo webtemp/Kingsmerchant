@@ -46,6 +46,30 @@ pub struct StatGroup {
     pub value: Option<StatValue>,
 }
 
+impl SearchRequest {
+    /// The trade site's own score of a search, as its answers report it.
+    pub fn complexity(&self) -> u32 {
+        let query = &self.query;
+        let stats = query.stats.iter().map(|group| {
+            let on = group.filters.iter().filter(|f| !f.disabled).count() as u32;
+            match (on, group.type_.as_str()) {
+                (0, _) => 0,
+                (_, "and") => 5 + 5 * on,
+                _ => 10 + 5 * on,
+            }
+        });
+        let filters = serde_json::to_value(&query.filters).unwrap_or_default();
+        let kinds = filters
+            .as_object()
+            .into_iter()
+            .flat_map(|kinds| kinds.values());
+        let kinds = kinds.filter_map(|kind| kind["filters"].as_object());
+        let fields: u32 = kinds.map(|fields| 5 + 5 * fields.len() as u32).sum();
+        let named = [&query.name, &query.type_].into_iter().flatten().count() as u32;
+        20 + stats.sum::<u32>() + fields + 5 * named
+    }
+}
+
 impl StatGroup {
     pub fn and(filters: Vec<StatFilter>) -> Self {
         StatGroup {

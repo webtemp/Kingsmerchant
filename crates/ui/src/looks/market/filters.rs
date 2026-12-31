@@ -3,7 +3,7 @@
 use egui::{pos2, vec2, Align2, Color32, Id, Rect, Sense, Ui};
 use egui_phosphor::fill as ph;
 
-use trade_api::{is_elemental_resistance, MiscState, ResistanceMode};
+use trade_api::{is_elemental_resistance, DamageMode, MiscState, ResistanceMode};
 
 use super::Screens;
 use crate::craft::RowCraft;
@@ -23,19 +23,41 @@ use super::FilterTab;
 const RESISTANCE_MODES: &[Choice<ResistanceMode>] = &[
     Choice {
         value: ResistanceMode::Fungible,
-        label: "Fungible",
+        label: "Any element",
         help: "Any element counts: searches Fire/Cold/Lightning as interchangeable, \
                matched by value so you see the widest pool of comparable items.",
     },
     Choice {
         value: ResistanceMode::Specific,
-        label: "Specific",
+        label: "Exact",
         help: "Each element must match exactly: a Fire roll only finds Fire.",
     },
     Choice {
         value: ResistanceMode::Total,
         label: "Total",
         help: "Search by the summed +#% total Elemental Resistance only.",
+    },
+];
+
+const MODE_W: f32 = 118.0;
+const DAMAGE_W: f32 = 272.0;
+
+const DAMAGE_MODES: &[Choice<DamageMode>] = &[
+    Choice {
+        value: DamageMode::AnyElement,
+        label: "Any element",
+        help: "Fire, cold and lightning count as the same, matched by tier: a tier 2 lightning \
+         roll also finds tier 2 fire and cold.",
+    },
+    Choice {
+        value: DamageMode::WithPhysical,
+        label: "Any + physical",
+        help: "The same, but physical of that tier counts too.",
+    },
+    Choice {
+        value: DamageMode::Exact,
+        label: "Exact",
+        help: "A lightning roll only finds lightning.",
     },
 ];
 
@@ -85,6 +107,30 @@ fn label_of(choices: &'static [(&'static str, &'static str)], id: &str) -> &'sta
         .iter()
         .find(|(i, _)| *i == id)
         .map_or("Any", |(_, label)| label)
+}
+
+fn match_cell<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    (cell, width): (Rect, f32),
+    label: &str,
+    id: Id,
+    current: T,
+    modes: &[Choice<T>],
+) -> Option<T> {
+    let y = cell.center().y;
+    let label = write(
+        ui.painter(),
+        pos2(cell.left(), y),
+        Align2::LEFT_CENTER,
+        label,
+        caps(15.0),
+        TAN,
+    );
+    let left = label.right() + 10.0;
+    let width = (cell.right() - 4.0 - left).min(width);
+    let well = Rect::from_min_size(pos2(left, y - 13.0), vec2(width, 26.0));
+    let shown = modes.iter().find(|c| c.value == current);
+    dropdown(ui, well, id, &current, shown.map_or("", |c| c.label), modes)
 }
 
 impl Screens<'_> {
@@ -227,34 +273,44 @@ impl Screens<'_> {
         }
         let anchor = self.add_row(ui).or(anchor);
 
-        if self
-            .app
-            .filters
-            .iter()
-            .any(|r| is_elemental_resistance(&r.id))
-        {
+        let mods = &self.app.filters;
+        let resistances = mods.iter().any(|r| is_elemental_resistance(&r.id));
+        let damage = self.app.has_added_damage();
+        if resistances || damage {
             let (r, _) = row(ui, ROW_H + 2.0);
-            write(
-                ui.painter(),
-                pos2(r.left() + TEXT_X, r.center().y),
-                Align2::LEFT_CENTER,
-                "Match resistances",
-                caps(15.0),
-                TAN,
-            );
-            let well = Rect::from_min_size(
-                pos2(r.right() - 116.0, r.center().y - 13.0),
-                vec2(112.0, 26.0),
-            );
-            let current = self.app.resistance_mode;
-            let shown = RESISTANCE_MODES
-                .iter()
-                .find(|c| c.value == current)
-                .map_or("Fungible", |c| c.label);
-            let id = Id::unique("resistance-mode");
-            if let Some(mode) = dropdown(ui, well, id, &current, shown, RESISTANCE_MODES) {
-                self.app.resistance_mode = mode;
-                changed = true;
+            let left = r.with_min_x(r.left() + TEXT_X);
+            let right = r.with_min_x(r.right() - DAMAGE_W);
+            if resistances {
+                let current = self.app.config.resistance_mode;
+                let id = Id::unique("resistance-mode");
+                let picked = match_cell(
+                    ui,
+                    (left, MODE_W),
+                    "Resistances",
+                    id,
+                    current,
+                    RESISTANCE_MODES,
+                );
+                if let Some(mode) = picked {
+                    self.app.config.resistance_mode = mode;
+                    changed = true;
+                }
+            }
+            if damage {
+                let cell = if resistances { right } else { left };
+                let current = self.app.config.damage_mode;
+                let id = Id::unique("damage-mode");
+                if let Some(mode) = match_cell(
+                    ui,
+                    (cell, MODE_W + 34.0),
+                    "Added damage",
+                    id,
+                    current,
+                    DAMAGE_MODES,
+                ) {
+                    self.app.config.damage_mode = mode;
+                    changed = true;
+                }
             }
         }
         if let Some(anchor) = anchor {

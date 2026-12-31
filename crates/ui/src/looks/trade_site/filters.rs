@@ -3,7 +3,7 @@ use std::sync::Arc;
 use egui::text::{LayoutJob, TextFormat};
 use egui::{pos2, vec2, Align, Color32, Galley, Id, Rect, Sense, Ui, UiBuilder};
 use parser::Item;
-use trade_api::{is_elemental_resistance, MiscState, ResistanceMode};
+use trade_api::{is_elemental_resistance, DamageMode, MiscState, ResistanceMode};
 
 use super::item_card::{rank_color, source_mark};
 use super::kit::{
@@ -37,6 +37,25 @@ const RESISTANCE_HINT: &str = "\
 Any element counts: fire, cold and lightning match each other by value. Finds the most items.
 Exact elements: a fire roll only finds fire.
 Total only: searches by the summed elemental resistance.";
+
+const DAMAGE_MODES: &[(DamageMode, &str, &str)] = &[
+    (
+        DamageMode::AnyElement,
+        "any",
+        "Added Damage: Any Element Counts",
+    ),
+    (
+        DamageMode::WithPhysical,
+        "physical",
+        "Added Damage: Physical Counts Too",
+    ),
+    (DamageMode::Exact, "exact", "Added Damage: Exact Type"),
+];
+
+const DAMAGE_HINT: &str = "\
+Any element counts: a tier 2 lightning roll also finds tier 2 fire and cold.
+Physical counts too: the same, but physical of that tier matches as well.
+Exact type: a lightning roll only finds lightning.";
 
 const PRICE_CURRENCIES: &[(&str, &str)] = &[
     ("", "Any Currency"),
@@ -85,6 +104,29 @@ impl Edits {
         self.changed |= resp.changed();
         self.search |= resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
     }
+}
+
+fn match_row<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    id: &str,
+    mode: &mut T,
+    modes: &[(T, &str, &str)],
+    hint: &str,
+) -> bool {
+    let entries: Vec<_> = modes
+        .iter()
+        .map(|(_, id, label)| ((*id).to_string(), (*label).to_string()))
+        .collect();
+    let now = modes.iter().find(|(m, ..)| m == mode);
+    let mut picked = now.map_or("any", |(_, id, _)| id).to_string();
+    let line = indented(ui);
+    let (changed, resp) = select(ui, line, id, Align::Center, &entries, &mut picked, |_| "");
+    tip(ui, &resp, hint);
+    let picked = modes.iter().find(|(_, id, _)| *id == picked);
+    if let (true, Some((new, ..))) = (changed, picked) {
+        *mode = *new;
+    }
+    changed
 }
 
 impl Screens<'_> {
@@ -303,30 +345,12 @@ impl Screens<'_> {
             }
         });
         if app.filters.iter().any(|r| is_elemental_resistance(&r.id)) {
-            let entries: Vec<_> = RESISTANCE_MODES
-                .iter()
-                .map(|(_, id, label)| ((*id).to_string(), (*label).to_string()))
-                .collect();
-            let mode = RESISTANCE_MODES
-                .iter()
-                .find(|(m, ..)| *m == app.resistance_mode);
-            let mut picked = mode.map_or("any", |(_, id, _)| id).to_string();
-            let line = indented(ui);
-            let (changed, resp) = select(
-                ui,
-                line,
-                "resistances",
-                Align::Center,
-                &entries,
-                &mut picked,
-                |_| "",
-            );
-            tip(ui, &resp, RESISTANCE_HINT);
-            let mode = RESISTANCE_MODES.iter().find(|(_, id, _)| *id == picked);
-            if let (true, Some((mode, ..))) = (changed, mode) {
-                app.resistance_mode = *mode;
-                edits.changed = true;
-            }
+            let mode = &mut app.config.resistance_mode;
+            edits.changed |= match_row(ui, "resistances", mode, RESISTANCE_MODES, RESISTANCE_HINT);
+        }
+        if app.has_added_damage() {
+            let mode = &mut app.config.damage_mode;
+            edits.changed |= match_row(ui, "damage", mode, DAMAGE_MODES, DAMAGE_HINT);
         }
     }
 

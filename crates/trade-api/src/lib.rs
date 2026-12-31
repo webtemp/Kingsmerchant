@@ -1,5 +1,6 @@
 //! POE2 trade API client: prices a parsed [`parser::Item`] against the official trade API.
 
+pub mod added_damage;
 pub mod client;
 pub mod definitions;
 pub mod error;
@@ -18,6 +19,7 @@ pub mod scout;
 pub mod stat_text;
 mod wording;
 
+pub use added_damage::{equal_damage, is_added_damage, DamageMode, StatRange};
 pub use client::{
     fetch_definitions, fetch_definitions_cached, fetch_leagues, poesessid_format, ClientConfig,
     League, PriceCheck, SessionIdFormat, SessionStatus, TradeClient, FETCH_BATCH,
@@ -36,9 +38,9 @@ pub use model::{
 pub use mods::{Affix, ModDefinitions, ModFamily, ModTier};
 pub use poeprices::PriceEstimate;
 pub use query::{
-    build_detailed_query, build_search_query, category_for, is_elemental_resistance, name_and_type,
-    DetailedFilters, EquipmentSelection, ListingStatus, MiscSelection, MiscState, PriceFilter,
-    QueryOptions, ResistanceMode, StatSelection,
+    build_detailed_query, build_search_query, build_simple_query, category_for,
+    is_elemental_resistance, name_and_type, DetailedFilters, EquipmentSelection, ListingStatus,
+    MiscSelection, MiscState, PriceFilter, QueryOptions, ResistanceMode, StatSelection,
 };
 pub use rate_limit::{Bucket, RateLimiter};
 pub use scout::{Rates, ScoutLeague, ScoutPrice};

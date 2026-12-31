@@ -7,8 +7,8 @@ use std::time::Instant;
 use parser::{Item, ModSource, Modifier, Rarity};
 use tokio::task::AbortHandle;
 use trade_api::{
-    source_only_id, DetailedFilters, EquipmentSelection, LocalContext, MappedStat, MiscSelection,
-    StatDefinitions, StatSelection,
+    equal_damage, is_added_damage, name_and_type, source_only_id, DetailedFilters,
+    EquipmentSelection, LocalContext, MappedStat, MiscSelection, StatDefinitions, StatSelection,
 };
 
 use crate::answers::Answers;
@@ -205,7 +205,6 @@ impl QuickModeApp {
         }
         .to_string();
         self.price_filter = PriceFilterState::default();
-        self.resistance_mode = trade_api::ResistanceMode::default();
         self.filter_dirty = false;
         // Unidentified items must search the unidentified pool — the trade API
         // returns identified items by default. Reset to Any when identified.
@@ -527,10 +526,23 @@ impl QuickModeApp {
         self.detailed_with(&self.filters, &self.equipment)
     }
 
+    pub(crate) fn has_added_damage(&self) -> bool {
+        self.filters.iter().any(|r| is_added_damage(&r.id))
+    }
+
     fn selection_of(&self, row: &StatFilterRow) -> StatSelection {
         let picked = row.selection();
+        let tiers = || {
+            let item = self.item.as_ref()?;
+            let mods = self.craft.definitions()?;
+            let magic = || name_and_type(item, self.client.items()).1;
+            Some((mods, self.rolled_base(mods, item).or_else(magic)?))
+        };
+        let known = is_added_damage(&picked.id).then(tiers).flatten();
+        let known = known.as_ref().map(|(mods, base)| (*mods, base.as_str()));
         StatSelection {
             twins: self.client.stats().twins(&picked.id).to_vec(),
+            swaps: equal_damage(&picked, self.config.damage_mode, known),
             ..picked
         }
     }
@@ -553,13 +565,16 @@ impl QuickModeApp {
             waystone_tier: self.waystone_filter.value(),
             rarity: (!self.rarity_filter.is_empty()).then(|| self.rarity_filter.clone()),
             price: self.price_filter.to_filter(),
-            resistance_mode: self.resistance_mode,
+            resistance_mode: self.config.resistance_mode,
         }
     }
 
     /// Typing a bound switches its filter on and clearing it switches it off. Only a change to
     /// what is searched for starts the countdown to a new search.
     pub(crate) fn filters_edited(&mut self) {
+        if self.config_file.matching_changed(&self.config) {
+            self.save_settings(None);
+        }
         self.tidy_bounds();
         let before = std::mem::take(&mut self.filter_texts);
         let bounds = self.filter_bounds();

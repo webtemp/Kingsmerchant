@@ -45,7 +45,11 @@ pub struct MappedStat {
 
 impl MappedStat {
     pub fn filter_value(&self) -> Option<f64> {
-        self.values.first().copied()
+        match self.values[..] {
+            // The trade site compares the average of such a pair.
+            [low, high, ..] if self.template.contains("# to #") => Some(f64::midpoint(low, high)),
+            _ => self.values.first().copied(),
+        }
     }
 }
 

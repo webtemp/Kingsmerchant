@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 
 use parser::{Item, Rarity};
+use serde::{Deserialize, Serialize};
 
+use crate::added_damage::StatRange;
 use crate::definitions::{ItemDefinitions, StatDefinitions};
 use crate::model::{
     EquipmentFilters, Filters, MapFilterFields, MapFilters, MiscFilters, OptionFilter, PriceRange,
@@ -34,7 +36,8 @@ impl ListingStatus {
 }
 
 /// How Fire/Cold/Lightning resistance rolls become trade stat filters.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum ResistanceMode {
     /// Each element searched as its own literal stat, no grouping.
     Specific,
@@ -164,6 +167,8 @@ pub struct StatSelection {
     pub id: String,
     /// Other ids the site may have filed the same mod under.
     pub twins: Vec<String>,
+    /// Rolls that would do as well, this one included.
+    pub swaps: Vec<StatRange>,
     pub enabled: bool,
     pub min: Option<f64>,
     pub max: Option<f64>,
@@ -240,10 +245,54 @@ pub struct DetailedFilters {
     pub resistance_mode: ResistanceMode,
 }
 
+/// How complex a search the trade site takes from someone who is not logged in.
+const COMPLEXITY_LIMIT: u32 = 100;
+
 pub fn build_detailed_query(
     item: &Item,
     items: &ItemDefinitions,
     f: &DetailedFilters,
+) -> SearchRequest {
+    query_with_exact(item, items, f, Exact::default())
+}
+
+/// Like [`build_detailed_query`], with as few rolls matched exactly as fit the limit.
+pub fn build_simple_query(
+    item: &Item,
+    items: &ItemDefinitions,
+    f: &DetailedFilters,
+) -> SearchRequest {
+    let mut request = build_detailed_query(item, items, f);
+    for total in 1..=2 * MAX_ROLLS {
+        for resistances in 0..=total {
+            if request.complexity() <= COMPLEXITY_LIMIT {
+                return request;
+            }
+            let damage = total - resistances;
+            let exact = Exact {
+                resistances,
+                damage,
+            };
+            request = query_with_exact(item, items, f, exact);
+        }
+    }
+    request
+}
+
+const MAX_ROLLS: usize = 3;
+
+/// How many of the strongest rolls only match their own type.
+#[derive(Debug, Clone, Copy, Default)]
+struct Exact {
+    resistances: usize,
+    damage: usize,
+}
+
+fn query_with_exact(
+    item: &Item,
+    items: &ItemDefinitions,
+    f: &DetailedFilters,
+    exact: Exact,
 ) -> SearchRequest {
     let category_opt = category_for(&item.item_class);
     let (name, type_) = query_name_and_type(item, items, category_opt);
@@ -289,7 +338,7 @@ pub fn build_detailed_query(
         trade_filters,
     };
 
-    let stat_groups = build_stat_groups(&f.stats, f.resistance_mode);
+    let stat_groups = build_stat_groups(&f.stats, f.resistance_mode, exact);
 
     SearchRequest {
         query: Query {
@@ -310,17 +359,26 @@ fn one_source_only(id: &str) -> bool {
 }
 
 /// Turn the per-stat selections into trade stat groups, applying the resistance mode.
-fn build_stat_groups(selections: &[StatSelection], mode: ResistanceMode) -> Vec<StatGroup> {
+fn build_stat_groups(
+    selections: &[StatSelection],
+    mode: ResistanceMode,
+    exact: Exact,
+) -> Vec<StatGroup> {
     // Sum fungible resistances by element; everything else stays an `and` filter.
     let mut res = [0f64; 3];
     let mut others: Vec<StatFilter> = Vec::new();
     let mut either: Vec<StatGroup> = Vec::new();
+    let mut swappable: Vec<&StatSelection> = Vec::new();
     for s in selections {
         if mode != ResistanceMode::Specific && s.enabled && !one_source_only(&s.id) {
             if let (Some(el), Some(min)) = (res_element(&s.id), s.min) {
                 res[el as usize] += min;
                 continue;
             }
+        }
+        if s.enabled && !s.swaps.is_empty() {
+            swappable.push(s);
+            continue;
         }
         let filter = s.to_filter();
         if s.enabled && !s.twins.is_empty() {
@@ -338,40 +396,94 @@ fn build_stat_groups(selections: &[StatSelection], mode: ResistanceMode) -> Vec<
     let mut groups = Vec::new();
     match mode {
         ResistanceMode::Specific => {}
-        ResistanceMode::Fungible => groups.extend(fungible_resistance_groups(res)),
+        ResistanceMode::Fungible => {
+            let steps = fungible_resistance_steps(res);
+            groups.extend(split_steps(steps, exact.resistances, &mut others));
+        }
         ResistanceMode::Total => {
             if let Some(filter) = total_resistance_filter(res) {
                 others.push(filter);
             }
         }
     }
+    let damage = split_steps(damage_steps(&swappable), exact.damage, &mut others);
     if !others.is_empty() {
         groups.push(StatGroup::and(others));
     }
     groups.extend(either);
+    groups.extend(damage);
     groups
+}
+
+/// Rolls of one strength, and the group asking for as many rolls that good as the item has.
+struct Step {
+    rolls: Vec<StatFilter>,
+    any: StatGroup,
+}
+
+fn split_steps(steps: Vec<Step>, exact: usize, others: &mut Vec<StatFilter>) -> Vec<StatGroup> {
+    let mut groups = Vec::new();
+    for (i, step) in steps.into_iter().enumerate() {
+        if i < exact {
+            others.extend(step.rolls);
+        } else {
+            groups.push(step.any);
+        }
+    }
+    groups
+}
+
+fn damage_steps(rolls: &[&StatSelection]) -> Vec<Step> {
+    let mut steps: Vec<(u32, &str, Step)> = Vec::new();
+    for roll in rolls {
+        let as_good = |other: &&&StatSelection| {
+            let bar = roll.swaps.iter().find(|r| r.id == other.id);
+            bar.is_some_and(|r| other.min.unwrap_or(0.0) >= r.min.unwrap_or(0.0))
+        };
+        let count = rolls.iter().filter(as_good).count() as u32;
+        let family = roll.swaps[0].id.as_str();
+        let same = steps.iter_mut().find(|s| (s.0, s.1) == (count, family));
+        if let Some((_, _, step)) = same {
+            step.rolls.push(roll.to_filter());
+            continue;
+        }
+        let ranges = roll.swaps.iter().map(|r| StatFilter {
+            id: r.id.clone(),
+            value: (r.min.is_some() || r.max.is_some()).then(|| StatValue::range(r.min, r.max)),
+            disabled: false,
+        });
+        let step = Step {
+            rolls: vec![roll.to_filter()],
+            any: StatGroup::count(ranges.collect(), count),
+        };
+        steps.push((count, family, step));
+    }
+    steps.sort_by_key(|(count, ..)| *count);
+    steps.into_iter().map(|(.., step)| step).collect()
 }
 
 /// Cumulative `count` groups: one per distinct value `v`, requiring at least `k`
 /// elements ≥ `v` where `k` is how many of the item's own resistances reach `v`.
-fn fungible_resistance_groups(res: [f64; 3]) -> Vec<StatGroup> {
+fn fungible_resistance_steps(res: [f64; 3]) -> Vec<Step> {
     let mut thresholds: Vec<f64> = res.iter().copied().filter(|&v| v > 0.0).collect();
     thresholds.sort_by(|a, b| b.total_cmp(a));
     thresholds.dedup();
 
+    let filter = |id: &str, v: f64| StatFilter {
+        id: id.to_string(),
+        value: Some(StatValue::min(v)),
+        disabled: false,
+    };
+    let ids = [PSEUDO_FIRE, PSEUDO_COLD, PSEUDO_LIGHTNING];
     thresholds
         .into_iter()
         .map(|v| {
             let count = res.iter().filter(|&&t| t >= v).count() as u32;
-            let filters = [PSEUDO_FIRE, PSEUDO_COLD, PSEUDO_LIGHTNING]
-                .into_iter()
-                .map(|id| StatFilter {
-                    id: id.to_string(),
-                    value: Some(StatValue::min(v)),
-                    disabled: false,
-                })
-                .collect();
-            StatGroup::count(filters, count)
+            let own = ids.iter().zip(res).filter(|(_, t)| *t == v);
+            Step {
+                rolls: own.map(|(id, _)| filter(id, v)).collect(),
+                any: StatGroup::count(ids.map(|id| filter(id, v)).to_vec(), count),
+            }
         })
         .collect()
 }

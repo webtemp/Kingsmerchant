@@ -4,7 +4,7 @@ use egui::text::{CCursor, CCursorRange};
 use egui::{pos2, vec2, Align2, Color32, CursorIcon, Galley, Id, Rect, Sense, Stroke, Ui};
 use egui_phosphor::regular as ph;
 use parser::ModSource;
-use trade_api::{is_elemental_resistance, MiscState, ResistanceMode};
+use trade_api::{is_elemental_resistance, DamageMode, MiscState, ResistanceMode};
 
 use super::Screens;
 use crate::looks::common::narrow::{narrow_menu, with_hint};
@@ -28,18 +28,37 @@ const RESISTANCE_MODES: &[(ResistanceMode, &str, &str)] = &[
     (
         ResistanceMode::Fungible,
         "Resists: any element",
-        "Fungible: Fire, Cold and Lightning count as interchangeable and match by value, \
+        "Fire, Cold and Lightning count as interchangeable and match by value, \
          so you see the widest pool of comparable items.",
     ),
     (
         ResistanceMode::Specific,
         "Resists: exact",
-        "Specific: each element must match, so a Fire roll only finds Fire.",
+        "Each element must match, so a Fire roll only finds Fire.",
     ),
     (
         ResistanceMode::Total,
         "Resists: total",
-        "Total: searches by the summed elemental resistance only.",
+        "Searches by the summed elemental resistance only.",
+    ),
+];
+
+const DAMAGE_MODES: &[(DamageMode, &str, &str)] = &[
+    (
+        DamageMode::AnyElement,
+        "Dmg: any element",
+        "Fire, cold and lightning count as the same, matched by tier: a tier 2 lightning \
+         roll also finds tier 2 fire and cold.",
+    ),
+    (
+        DamageMode::WithPhysical,
+        "Dmg: any + physical",
+        "The same, but physical of that tier counts too.",
+    ),
+    (
+        DamageMode::Exact,
+        "Dmg: exact",
+        "A lightning roll only finds lightning.",
     ),
 ];
 
@@ -71,6 +90,7 @@ enum Cell {
     Quality,
     Rarity,
     Resistances,
+    Damage,
 }
 
 enum Row {
@@ -102,6 +122,9 @@ impl Screens<'_> {
             .any(|r| is_elemental_resistance(&r.id))
         {
             small.push(Cell::Resistances);
+        }
+        if self.app.has_added_damage() {
+            small.push(Cell::Damage);
         }
         rows.extend(
             small
@@ -220,13 +243,26 @@ impl Screens<'_> {
             Cell::Resistances => {
                 let current = RESISTANCE_MODES
                     .iter()
-                    .position(|(m, ..)| *m == self.app.resistance_mode);
+                    .position(|(m, ..)| *m == self.app.config.resistance_mode);
                 let labels = RESISTANCE_MODES.iter().map(|m| m.1);
                 let picked = choice(ui, rect, "resistances", current, labels);
-                let changed =
-                    picked.is_some_and(|i| self.app.resistance_mode != RESISTANCE_MODES[i].0);
+                let changed = picked
+                    .is_some_and(|i| self.app.config.resistance_mode != RESISTANCE_MODES[i].0);
                 if let Some(i) = picked {
-                    self.app.resistance_mode = RESISTANCE_MODES[i].0;
+                    self.app.config.resistance_mode = RESISTANCE_MODES[i].0;
+                }
+                changed
+            }
+            Cell::Damage => {
+                let current = DAMAGE_MODES
+                    .iter()
+                    .position(|(m, ..)| *m == self.app.config.damage_mode);
+                let labels = DAMAGE_MODES.iter().map(|m| m.1);
+                let picked = choice(ui, rect, "damage", current, labels);
+                let changed =
+                    picked.is_some_and(|i| self.app.config.damage_mode != DAMAGE_MODES[i].0);
+                if let Some(i) = picked {
+                    self.app.config.damage_mode = DAMAGE_MODES[i].0;
                 }
                 changed
             }
@@ -337,8 +373,10 @@ fn choice(
     let value = current.map_or("Any rarity", |i| options[i].0.as_str());
     let at = pos2(rect.left() + 10.0, rect.center().y - 1.0);
     let key = picker_key(ui, Align2::LEFT_CENTER, at, value, id, rect.width());
-    picker(ui, &key, Opens::Up, &options, |i| {
-        (id == "resistances").then(|| RESISTANCE_MODES[i].2)
+    picker(ui, &key, Opens::Up, &options, |i| match id {
+        "resistances" => Some(RESISTANCE_MODES[i].2),
+        "damage" => Some(DAMAGE_MODES[i].2),
+        _ => None,
     })
 }
 

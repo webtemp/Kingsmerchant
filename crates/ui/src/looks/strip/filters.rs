@@ -1,5 +1,5 @@
 use egui::{pos2, vec2, Align2, Color32, CursorIcon, Rect, Sense, Ui};
-use trade_api::{is_elemental_resistance, MiscState, ResistanceMode};
+use trade_api::{is_elemental_resistance, DamageMode, MiscState, ResistanceMode};
 
 use super::Screens;
 use crate::looks::common::dropdown;
@@ -29,6 +29,25 @@ const RESISTANCE_MODES: [(ResistanceMode, &str, &str); 3] = [
     ),
 ];
 
+const DAMAGE_MODES: [(DamageMode, &str, &str); 3] = [
+    (
+        DamageMode::AnyElement,
+        "Any element",
+        "Fire, cold and lightning count as the same, matched by tier: a tier 2 lightning \
+         roll also finds tier 2 fire and cold.",
+    ),
+    (
+        DamageMode::WithPhysical,
+        "Any + physical",
+        "The same, but physical of that tier counts too.",
+    ),
+    (
+        DamageMode::Exact,
+        "Exact",
+        "A lightning roll only finds lightning.",
+    ),
+];
+
 const PRICE_CURRENCIES: [(&str, &str, &str); 4] = [
     ("", "any", "Prices in any currency"),
     ("exalted", "ex", "Only prices in Exalted Orbs"),
@@ -47,6 +66,26 @@ const RARITIES: [(&str, &str); 5] = [
 
 const FIELD_W: f32 = 52.0;
 const MAX_LIST_H: f32 = 16.0 * ROW;
+
+fn match_row<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    label: &str,
+    mode: &mut T,
+    modes: [(T, &'static str, &'static str); 3],
+) -> bool {
+    let mut changed = false;
+    kit::row(ui, 30.0, |ui, rect| {
+        let label = line(ui, label, body(14.5), active().dim, f32::INFINITY);
+        let at = pos2(rect.left(), rect.top() + 12.0);
+        let left = put(ui, at, Align2::LEFT_CENTER, label);
+        let area = Rect::from_min_max(
+            pos2(left.right() + 12.0, rect.top()),
+            pos2(rect.right(), rect.top() + 24.0),
+        );
+        kit::ltr(ui, area, 0.0, |ui| changed = kit::choices(ui, mode, modes));
+    });
+    changed
+}
 
 impl Screens<'_> {
     pub(super) fn active_filter_count(&self) -> usize {
@@ -77,28 +116,12 @@ impl Screens<'_> {
             .iter()
             .any(|r| is_elemental_resistance(&r.id))
         {
-            kit::row(ui, 30.0, |ui, rect| {
-                let label = line(
-                    ui,
-                    "Match resistances by",
-                    body(14.5),
-                    active().dim,
-                    f32::INFINITY,
-                );
-                let left = put(
-                    ui,
-                    pos2(rect.left(), rect.top() + 12.0),
-                    Align2::LEFT_CENTER,
-                    label,
-                );
-                let area = Rect::from_min_max(
-                    pos2(left.right() + 12.0, rect.top()),
-                    pos2(rect.right(), rect.top() + 24.0),
-                );
-                kit::ltr(ui, area, 0.0, |ui| {
-                    changed |= kit::choices(ui, &mut self.app.resistance_mode, RESISTANCE_MODES);
-                });
-            });
+            let mode = &mut self.app.config.resistance_mode;
+            changed |= match_row(ui, "Match resistances by", mode, RESISTANCE_MODES);
+        }
+        if self.app.has_added_damage() {
+            let mode = &mut self.app.config.damage_mode;
+            changed |= match_row(ui, "Match added damage by", mode, DAMAGE_MODES);
         }
 
         let rows =

@@ -1,5 +1,3 @@
-use trade_api::build_detailed_query;
-
 use crate::QuickModeApp;
 
 impl QuickModeApp {
@@ -21,7 +19,7 @@ impl QuickModeApp {
         let Some(item) = &self.item else {
             return base;
         };
-        let request = build_detailed_query(item, self.client.items(), &self.detailed_filters());
+        let request = self.client.detailed_request(item, &self.detailed_filters());
         match serde_json::to_string(&request) {
             Ok(json) => format!("{base}?q={}", percent_encode(&json)),
             Err(e) => {

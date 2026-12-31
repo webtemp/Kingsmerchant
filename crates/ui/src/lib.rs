@@ -140,7 +140,6 @@ pub struct QuickModeApp {
     unnamed: Option<model::Unnamed>,
     /// The settings surface is showing the look picker.
     picking_look: bool,
-    resistance_mode: trade_api::ResistanceMode,
     filter_dirty: bool,
     /// What the search on screen was asked for, and the filter fields' text back then.
     searched: trade_api::DetailedFilters,
@@ -265,7 +264,6 @@ impl QuickModeApp {
             answers: answers::Answers::default(),
             unnamed: None,
             picking_look: false,
-            resistance_mode: trade_api::ResistanceMode::default(),
             filter_dirty: false,
             searched: trade_api::DetailedFilters::default(),
             filter_texts: Vec::new(),

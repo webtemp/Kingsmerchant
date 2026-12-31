@@ -1,7 +1,7 @@
 use egui::{pos2, vec2, Align, Color32, Id, Rect, Stroke, Ui};
 use egui_phosphor::regular as ph;
 
-use trade_api::{is_elemental_resistance, MiscState, ResistanceMode};
+use trade_api::{is_elemental_resistance, DamageMode, MiscState, ResistanceMode};
 
 use super::Screens;
 use crate::looks::common::narrow::narrow_menu;
@@ -33,6 +33,25 @@ const RESISTANCE_MODES: &[(ResistanceMode, &str, &str)] = &[
         ResistanceMode::Total,
         "total",
         "Search only by the summed total elemental resistance.",
+    ),
+];
+
+const DAMAGE_MODES: &[(DamageMode, &str, &str)] = &[
+    (
+        DamageMode::AnyElement,
+        "any element",
+        "Fire, cold and lightning count as the same, matched by tier: a tier 2 lightning \
+         roll also finds tier 2 fire and cold.",
+    ),
+    (
+        DamageMode::WithPhysical,
+        "any + physical",
+        "The same, but physical of that tier counts too.",
+    ),
+    (
+        DamageMode::Exact,
+        "exact",
+        "A lightning roll only finds lightning.",
     ),
 ];
 
@@ -95,6 +114,7 @@ impl Screens<'_> {
     pub(super) fn filter_rows(&self) -> usize {
         chip_sizes(self.chip_count()).len()
             + usize::from(self.has_resistance())
+            + usize::from(self.app.has_added_damage())
             + self.app.filters.len().max(1)
             + self.app.unfilterable_mods.len()
     }
@@ -171,9 +191,26 @@ impl Screens<'_> {
                 let label = kit::line(ui, &[("Resistances", medium(15.0), theme::dim())], 90.0);
                 kit::left(ui.painter(), rect, label);
                 let id = Id::unique("resistance-mode");
-                let mode = self.app.resistance_mode;
+                let mode = self.app.config.resistance_mode;
                 if let Some(mode) = kit::options(ui, rect, id, RESISTANCE_MODES, mode) {
-                    self.app.resistance_mode = mode;
+                    self.app.config.resistance_mode = mode;
+                    changed = true;
+                }
+            }
+            row += 1;
+        }
+
+        if self.app.has_added_damage() {
+            if let Some(blade) = wings.row(ui, Side::Left, row) {
+                blade.paint(ui.painter(), theme::ink(), theme::rim());
+                wings.content(ui);
+                let rect = blade.inner();
+                let label = kit::line(ui, &[("Added damage", medium(15.0), theme::dim())], 110.0);
+                kit::left(ui.painter(), rect, label);
+                let id = Id::unique("damage-mode");
+                let mode = self.app.config.damage_mode;
+                if let Some(mode) = kit::options(ui, rect, id, DAMAGE_MODES, mode) {
+                    self.app.config.damage_mode = mode;
                     changed = true;
                 }
             }

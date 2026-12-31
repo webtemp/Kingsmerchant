@@ -434,6 +434,37 @@ fn only_a_loading_search_counts_as_queued() {
 }
 
 #[test]
+fn how_rolls_are_matched_is_remembered() {
+    let dir = std::env::temp_dir().join(format!("kingsmerchant-match-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.json");
+    let mut site = Site::with("", sword_stats());
+    site.app.config_file = config::ConfigFile::new(path.clone());
+    assert!(site
+        .app
+        .config_file
+        .save_implicit(&site.app.config)
+        .unwrap());
+
+    site.app.config.damage_mode = trade_api::DamageMode::Exact;
+    site.app.config.resistance_mode = trade_api::ResistanceMode::Total;
+    site.app.filters_edited();
+    let saved = Config::read_from(&path).unwrap().unwrap();
+    assert_eq!(saved.damage_mode, trade_api::DamageMode::Exact);
+    assert_eq!(saved.resistance_mode, trade_api::ResistanceMode::Total);
+
+    site.app.item_text = SWORD.to_string();
+    site.app.start_price_check(&site.ctx);
+    assert_eq!(site.app.config.damage_mode, trade_api::DamageMode::Exact);
+
+    let odd = Config::parse(&path, br#"{"damage_mode": "sideways", "league": "Mirage"}"#).unwrap();
+    assert_eq!(odd.damage_mode, trade_api::DamageMode::WithPhysical);
+    assert_eq!(odd.league, "Mirage");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn changes_made_while_the_config_was_broken_survive_the_fix() {
     let dir = std::env::temp_dir().join(format!("kingsmerchant-carry-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -833,7 +864,7 @@ fn mods_are_searched_from_any_source_until_one_is_picked() {
     let normal = [
         ("explicit.stat_1".to_string(), Some(226.0)),
         ("explicit.stat_2".to_string(), Some(128.0)),
-        ("explicit.stat_3".to_string(), Some(32.0)),
+        ("explicit.stat_3".to_string(), Some(43.0)),
     ];
     assert_eq!(searched(&site), normal);
 

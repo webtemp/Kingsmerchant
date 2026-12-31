@@ -180,7 +180,24 @@ pub(super) fn plain_line(line: &str) -> String {
 }
 
 fn roll_range(line: &str) -> Option<(f64, f64)> {
-    let (open, close) = *range_spans(line).first()?;
+    let mut spans = range_spans(line).into_iter();
+    let (first, second) = (spans.next()?, spans.next());
+    let range = span_of(line, first)?;
+    // "Adds 1(1-3) to 51(48-59)" is filtered by its average.
+    match second.filter(|(open, _)| {
+        let between =
+            line[first.1..*open].trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+        between == " to "
+    }) {
+        Some(second) => {
+            let (lo, hi) = span_of(line, second)?;
+            Some((f64::midpoint(range.0, lo), f64::midpoint(range.1, hi)))
+        }
+        None => Some(range),
+    }
+}
+
+fn span_of(line: &str, (open, close): (usize, usize)) -> Option<(f64, f64)> {
     let inner = &line[open + 1..close - 1];
     let dash = inner.get(1..)?.find('-')? + 1;
     let lo: f64 = inner[..dash].trim().parse().ok()?;
@@ -227,8 +244,8 @@ mod tests {
     }
 
     #[test]
-    fn roll_range_reads_the_first_note_in_ascending_order() {
-        assert_eq!(roll_range("24(20-24) to 36(33-36)"), Some((20.0, 24.0)));
+    fn roll_range_is_ascending_and_averages_a_pair() {
+        assert_eq!(roll_range("24(20-24) to 36(33-36)"), Some((26.5, 30.0)));
         assert_eq!(roll_range("72(80-70)% reduced"), Some((70.0, 80.0)));
         assert_eq!(roll_range("-5(-9--3) to X"), Some((-9.0, -3.0)));
         assert_eq!(roll_range("+3(4) to Level"), None);
