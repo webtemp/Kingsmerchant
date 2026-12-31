@@ -293,31 +293,6 @@ fn run_watch<C>(
     }
 }
 
-// The socket file in /tmp can vanish while the X server runs on; its abstract name can't.
-fn connect_abstract(
-    display: Option<&str>,
-) -> anyhow::Result<(x11rb::rust_connection::RustConnection, usize)> {
-    use std::os::linux::net::SocketAddrExt;
-    use std::os::unix::net::{SocketAddr, UnixStream};
-    use x11rb::rust_connection::{DefaultStream, RustConnection};
-
-    let parsed = x11rb_protocol::parse_display::parse_display(display)?;
-    anyhow::ensure!(
-        matches!(parsed.host.as_str(), "" | "unix"),
-        "not a local display"
-    );
-    let name = format!("/tmp/.X11-unix/X{}", parsed.display);
-    let stream = UnixStream::connect_addr(&SocketAddr::from_abstract_name(name)?)?;
-    let (stream, (family, address)) = DefaultStream::from_unix_stream(stream)?;
-    let (auth_name, auth_data) = x11rb_protocol::xauth::get_auth(family, &address, parsed.display)
-        .unwrap_or(None)
-        .unwrap_or_default();
-    let screen = usize::from(parsed.screen);
-    let conn =
-        RustConnection::connect_to_stream_with_auth_info(stream, screen, auth_name, auth_data)?;
-    Ok((conn, screen))
-}
-
 fn connect_owner_watch(
     display: Option<&str>,
 ) -> anyhow::Result<x11rb::rust_connection::RustConnection> {
@@ -325,9 +300,7 @@ fn connect_owner_watch(
     use x11rb::protocol::xfixes::{ConnectionExt as _, SelectionEventMask};
     use x11rb::protocol::xproto::ConnectionExt as _;
 
-    let (conn, screen) = x11rb::connect(display)
-        .or_else(|e| connect_abstract(display).map_err(|_| e))
-        .context("X11 connect")?;
+    let (conn, screen) = crate::x11::connect(display)?;
     conn.xfixes_query_version(5, 0)?.reply().context("XFixes")?;
     let root = conn.setup().roots[screen].root;
     let atom = conn.intern_atom(false, b"CLIPBOARD")?.reply()?.atom;
@@ -365,7 +338,7 @@ fn pump_owner_events(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::{BufRead, BufReader};
     use std::sync::Arc;
@@ -407,7 +380,7 @@ mod tests {
             .is_some_and(|r| r.trim_start().starts_with('Z'))
     }
 
-    fn eventually(mut cond: impl FnMut() -> bool) -> bool {
+    pub(crate) fn eventually(mut cond: impl FnMut() -> bool) -> bool {
         let end = Instant::now() + Duration::from_secs(5);
         while Instant::now() < end {
             if cond() {
@@ -535,12 +508,12 @@ mod tests {
         assert_eq!(w.generation(), Some(3));
     }
 
-    fn on_path(bin: &str) -> bool {
+    pub(crate) fn on_path(bin: &str) -> bool {
         std::env::var_os("PATH")
             .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(bin).is_file()))
     }
 
-    fn start_xvfb(display: Option<&str>) -> (Child, String) {
+    pub(crate) fn start_xvfb(display: Option<&str>) -> (Child, String) {
         let mut xvfb = Command::new("Xvfb")
             .args(display)
             .args(["-displayfd", "1", "-nolisten", "tcp"])
@@ -557,7 +530,7 @@ mod tests {
         (xvfb, format!(":{}", line.trim()))
     }
 
-    fn stop_xvfb(mut xvfb: Child) {
+    pub(crate) fn stop_xvfb(mut xvfb: Child) {
         let _ = nix::sys::signal::kill(Pid::from_raw(xvfb.id() as i32), Signal::SIGTERM);
         let _ = xvfb.wait();
     }

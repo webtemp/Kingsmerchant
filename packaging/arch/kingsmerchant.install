@@ -1,57 +1,9 @@
-_loud_input_notice() {
-    cat <<'EOF'
-
-═══════════════════════════════════════════════════════════════════════════════
-  ⚠   ACTION REQUIRED  —  kingsmerchant will NOT work until you do ONE thing
-═══════════════════════════════════════════════════════════════════════════════
-
-  1.  Add your user to the  "input"  group:
-
-          sudo usermod -aG input "$USER"
-
-  2.  RESTART your computer. Logging out is often not enough.
-
-  ┌─────────────────────────────────────────────────────────────────────────┐
-  │  WITHOUT THIS, THE Ctrl+C HOTKEY SILENTLY DOES NOTHING — no error, no    │
-  │  popup, nothing. It is the #1 reason people think the app is broken.     │
-  └─────────────────────────────────────────────────────────────────────────┘
-
-  Why: the global Ctrl+C hotkey (evdev read) and the Whisper / Invite chat
-  buttons (uinput write) both require membership in the "input" group.
-
-───────────────────────────────────────────────────────────────────────────────
-  ALSO REQUIRED:  a KDE Plasma 6  *Wayland*  session. The overlay uses
-  wlr-layer-shell; GNOME/Mutter has no layer-shell and will not show the popup.
-═══════════════════════════════════════════════════════════════════════════════
-
-EOF
-}
-
-_already_ok_notice() {
-    cat <<'EOF'
-
-==> kingsmerchant: your user is in the "input" group. If you added it since the
-    last restart, RESTART your computer or Ctrl+C will do nothing.
-    (Reminder: this needs a KDE Plasma 6 *Wayland* session to show the popup.)
-
-EOF
-}
-
-# Shout the setup steps unless the user is already in the `input` group, in
-# which case a quiet confirmation is enough. During a pacman transaction the
-# scriptlet runs as root, so resolve the real invoking user via SUDO_USER.
-_notice() {
-    if id -nG "${SUDO_USER:-$USER}" 2>/dev/null | grep -qw input; then
-        _already_ok_notice
-    else
-        _loud_input_notice
-    fi
-}
-
+# pacman's own udev hook then applies our rule to /dev/uinput, so no restart is needed.
 post_install() {
-    _notice
+    modprobe uinput 2>/dev/null || true
+    echo "==> kingsmerchant needs a KDE Plasma 6 Wayland session. Start it from the app menu."
 }
 
 post_upgrade() {
-    _notice
+    modprobe uinput 2>/dev/null || true
 }

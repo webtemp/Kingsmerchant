@@ -153,6 +153,7 @@ impl SeatHandler for App {
                 k.release();
             }
             if let Some(which) = self.focused.take() {
+                self.quick.hotkeys().window_left(false);
                 self.surf_mut(which).kbd_focus = false;
                 drag_ended |= self.end_drag(which);
             }
@@ -287,10 +288,11 @@ impl KeyboardHandler for App {
         _: &wl_keyboard::WlKeyboard,
         surface: &wl_surface::WlSurface,
         _: u32,
-        _: &[u32],
+        held: &[u32],
         _: &[Keysym],
     ) {
         if let Some(which) = self.which(surface) {
+            self.quick.hotkeys().window_entered(held);
             self.focused = Some(which);
             self.surf_mut(which).kbd_focus = true;
             tracing::info!(?which, "keyboard focus GAINED");
@@ -308,6 +310,7 @@ impl KeyboardHandler for App {
         let Some(which) = self.which(surface) else {
             return;
         };
+        self.quick.hotkeys().window_left(self.surf(which).shown);
         self.surf_mut(which).kbd_focus = false;
         self.end_drag(which);
         if self.focused == Some(which) {
@@ -329,6 +332,12 @@ impl KeyboardHandler for App {
         _: u32,
         event: KeyEvent,
     ) {
+        let hotkeys = self.quick.hotkeys();
+        if self.quick.is_recording_hotkey() {
+            hotkeys.window_recorded(event.raw_code, event.time);
+        } else {
+            hotkeys.window_key(event.raw_code, true, event.time);
+        }
         self.request_repaint_at(Instant::now());
         let modifiers = self.kbd_modifiers;
         // Click-to-record hotkey capture: grab the whole combo; Esc cancels.
@@ -393,6 +402,9 @@ impl KeyboardHandler for App {
         _: u32,
         event: KeyEvent,
     ) {
+        self.quick
+            .hotkeys()
+            .window_key(event.raw_code, false, event.time);
         self.request_repaint_at(Instant::now());
         let modifiers = self.kbd_modifiers;
         let Some(which) = self.focused else {
@@ -418,6 +430,9 @@ impl KeyboardHandler for App {
         _: RawModifiers,
         _: u32,
     ) {
+        self.quick
+            .hotkeys()
+            .window_modifiers(modifiers.ctrl, modifiers.alt, modifiers.shift);
         self.kbd_modifiers = egui::Modifiers {
             alt: modifiers.alt,
             ctrl: modifiers.ctrl,

@@ -46,6 +46,9 @@ Replaces all the colours and the opacity of this look. The other looks keep thei
 pub(crate) const FOCUS: &str = "\
 Price checks and macros only work while the game is the active window, so the same keys stay free \
 in other programs. The settings hotkey always works.";
+pub(crate) const DIRECT_KEYS: &str = "\
+Only for when your hotkeys don't work. Click it to see what it does and how to set it up. Nothing \
+changes until you confirm.";
 pub(crate) const MACRO: &str = "\
 The chat line this key types in the game, such as /hideout. Switch it off and it types nothing.";
 pub(crate) const LOG_LEVEL: &str = "\

@@ -67,5 +67,6 @@ Bump `pkgver` (and reset `pkgrel=1`) → tag a new GitHub release → `updpkgsum
 ## Notes
 
 - CachyOS / EndeavourOS / Garuda users get this for free — they all use the AUR.
-- The `kingsmerchant.install` scriptlet prints the **`input` group** reminder on
-  install; pacman cannot add the user to a group itself.
+- The package ships a udev rule that lets the logged-in user type through
+  `/dev/uinput`. The `kingsmerchant.install` scriptlet loads the module, so it works
+  without a restart.

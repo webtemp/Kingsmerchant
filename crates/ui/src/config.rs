@@ -7,6 +7,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use anyhow::Context as _;
 
+use platform::KeySource;
 use serde::{Deserialize, Deserializer, Serialize};
 use trade_api::{DamageMode, ResistanceMode};
 
@@ -53,6 +54,9 @@ pub struct Config {
     pub hotkey_close: String,
     /// Opens settings; fires regardless of focused window.
     pub hotkey_settings: String,
+    /// How the hotkeys are noticed: `x11` (default) / `evdev`, which needs the `input` group.
+    #[serde(deserialize_with = "or_default")]
+    pub key_source: KeySource,
     /// `tracing` level: `auto`/`off`/`error`/`warn`/`info`/`debug`/`trace`. `RUST_LOG` overrides.
     pub log_level: String,
     /// Only fire price-check / macro hotkeys while POE2 is focused.
@@ -147,6 +151,7 @@ impl Default for Config {
             hotkey_macro2: "F2".to_string(),
             hotkey_close: "Escape".to_string(),
             hotkey_settings: "Ctrl+Alt+S".to_string(),
+            key_source: KeySource::default(),
             log_level: "auto".to_string(),
             require_poe2_focus: true,
             trade_status: "securable".to_string(),
@@ -658,6 +663,28 @@ mod tests {
         assert_eq!(back.cache_ttl_secs, DEFAULT_CACHE_TTL_SECS);
         assert_eq!(back.hotkey_quick, "Ctrl+C");
         assert_eq!(back.trade_status, "securable");
+    }
+
+    #[test]
+    fn key_source_defaults_to_x11_and_survives_a_bad_value() {
+        let read = |json: &str| serde_json::from_str::<Config>(json).expect("valid config");
+        assert_eq!(read(r#"{"hotkey_quick":"F9"}"#).key_source, KeySource::X11);
+        assert_eq!(
+            read(r#"{"key_source":"evdev"}"#).key_source,
+            KeySource::Evdev
+        );
+        for bad in [r#""magic""#, "7", "null", "{}"] {
+            let config = read(&format!(r#"{{"hotkey_quick":"F9","key_source":{bad}}}"#));
+            assert_eq!(config.key_source, KeySource::X11, "{bad}");
+            assert_eq!(config.hotkey_quick, "F9");
+        }
+        let evdev = Config {
+            key_source: KeySource::Evdev,
+            ..Config::default()
+        };
+        let json = serde_json::to_string(&evdev).expect("serialize");
+        assert!(json.contains(r#""key_source":"evdev""#), "{json}");
+        assert_eq!(read(&json).key_source, KeySource::Evdev);
     }
 
     #[test]

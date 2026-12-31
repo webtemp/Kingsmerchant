@@ -589,6 +589,11 @@ impl Screens<'_> {
                 self.app.hotkeys.apply_config(&self.app.config);
             }
         });
+        explained(ui, "Keyboard", tips::DIRECT_KEYS, |ui| {
+            edits.save |= self.app.direct_keys(|on| {
+                kit::tick(ui, on, "Read it directly");
+            });
+        });
     }
 
     fn look_tab(&mut self, ui: &mut Ui, edits: &mut Edits) {

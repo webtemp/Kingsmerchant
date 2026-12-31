@@ -58,6 +58,7 @@ ln -s kingsmerchant.svg "$app/.DirIcon"
 tools=(/usr/bin/xclip /usr/bin/xdotool /usr/bin/wl-paste)
 mapfile -t libs < <(ldd /usr/bin/xclip /usr/bin/xdotool | awk '$2 == "=>" { print $3 }' |
     grep -vE '/lib(c|m)\.so' | sort -u)
+rm -r "$app/usr/lib"
 mkdir "$app/usr/lib"
 cp -L "${tools[@]}" "$app/usr/bin"
 cp -L "${libs[@]}" "$app/usr/lib"

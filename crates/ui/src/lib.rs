@@ -140,6 +140,7 @@ pub struct QuickModeApp {
     unnamed: Option<model::Unnamed>,
     /// The settings surface is showing the look picker.
     picking_look: bool,
+    asking_direct_keys: Option<looks::direct_keys::Asking>,
     filter_dirty: bool,
     /// What the search on screen was asked for, and the filter fields' text back then.
     searched: trade_api::DetailedFilters,
@@ -264,6 +265,7 @@ impl QuickModeApp {
             answers: answers::Answers::default(),
             unnamed: None,
             picking_look: false,
+            asking_direct_keys: None,
             filter_dirty: false,
             searched: trade_api::DetailedFilters::default(),
             filter_texts: Vec::new(),
@@ -349,6 +351,9 @@ impl QuickModeApp {
 
     fn leave_picker_on(&mut self, requested: bool) {
         self.picking_look &= !requested;
+        if requested {
+            self.asking_direct_keys = None;
+        }
     }
 
     pub fn take_quit_request(&mut self) -> bool {
@@ -358,6 +363,10 @@ impl QuickModeApp {
     /// Whether a hotkey row in Settings is currently capturing a keypress.
     pub fn is_recording_hotkey(&self) -> bool {
         self.recording_hotkey.is_some()
+    }
+
+    pub fn hotkeys(&self) -> &platform::HotkeyControl {
+        self.hotkeys.control()
     }
 
     pub fn cancel_hotkey_recording(&mut self) {
@@ -606,6 +615,27 @@ impl QuickModeApp {
         }
     }
 
+    pub(crate) fn direct_keys(&mut self, switch: impl FnOnce(&mut bool)) -> bool {
+        let was = self.config.key_source == platform::KeySource::Evdev;
+        let mut on = was;
+        switch(&mut on);
+        if on && !was {
+            let access = platform::keyboard_access();
+            self.asking_direct_keys = Some(looks::direct_keys::Asking::new(access));
+        } else if was && !on {
+            self.config.key_source = platform::KeySource::X11;
+            self.hotkeys.apply_config(&self.config);
+        }
+        was && !on
+    }
+
+    pub(crate) fn turn_on_direct_keys(&mut self) {
+        self.asking_direct_keys = None;
+        self.config.key_source = platform::KeySource::Evdev;
+        self.hotkeys.apply_config(&self.config);
+        self.save_settings(None);
+    }
+
     /// Why a query fired now would be anonymous (no usable session), if it would.
     pub(crate) fn session_anonymity(&self) -> Option<&'static str> {
         anonymous_reason(self.config.poesessid.as_deref(), &self.session_status)
@@ -683,6 +713,7 @@ impl QuickModeApp {
                 }
                 Hotkey::OpenSettings => {
                     self.picking_look = false;
+                    self.asking_direct_keys = None;
                     self.settings_requested = true;
                 }
                 Hotkey::Quit => {

@@ -1,12 +1,13 @@
-//! Global hotkey detection by reading evdev keyboards (`/dev/input/event*`)
-//! directly, since KDE Plasma 6 Wayland has no usable global-shortcut path for an
-//! XWayland overlay. Requires the user to be in the `input` group. One blocking
-//! reader thread per keyboard.
+//! Global hotkey detection, since KDE Plasma 6 Wayland has no usable global-shortcut
+//! path for an XWayland overlay. Reads the keys XWayland sees, or evdev keyboards
+//! (`/dev/input/event*`) directly, which requires the user to be in the `input` group.
+
+mod x11;
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
-use std::io;
-use std::os::fd::AsFd;
+use std::io::{self, PipeReader, PipeWriter, Read, Write};
+use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, SendError, Sender};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
@@ -16,19 +17,26 @@ use std::time::{Duration, Instant};
 use evdev::raw_stream::RawDevice;
 use evdev::{AttributeSetRef, EventSummary, InputEvent, KeyCode, SynchronizationCode};
 use nix::poll::{poll, PollFd, PollFlags, PollTimeout};
-use tracing::{debug, warn};
+use serde::{Deserialize, Serialize};
+use tracing::{debug, info, warn};
+
+use crate::own_keys::OWN_KEYS;
+pub(crate) use x11::{keycode, select_raw_keys};
+use x11::{End, Keys, Listener, OwnWindow};
 
 const BY_ID_DIR: &str = "/dev/input/by-id";
 const KBD_SUFFIX: &str = "-event-kbd";
 const INPUT_DIR: &str = "/dev/input";
 const SYSFS_INPUT: &str = "/sys/class/input";
-// Must match the uinput device name in inject.rs, or we'd read our own injected keys.
+// Must match the uinput device name in typing.rs, or we'd read our own injected keys.
 const OWN_VIRTUAL_KBD: &str = "kingsmerchant-virtual-kbd";
 const RESCAN_INTERVAL: Duration = Duration::from_secs(2);
 const BACKOFF_START: Duration = Duration::from_secs(2);
 const BACKOFF_MAX: Duration = Duration::from_mins(5);
 const EARLY_EXIT: Duration = Duration::from_secs(5);
 const HELD_RECHECK: Duration = Duration::from_secs(1);
+const RECONNECT_MIN: Duration = Duration::from_secs(1);
+const RECONNECT_MAX: Duration = Duration::from_secs(30);
 
 const L_CTRL: u8 = 1;
 const R_CTRL: u8 = 1 << 1;
@@ -39,7 +47,7 @@ const R_SHIFT: u8 = 1 << 5;
 const CTRL: u8 = L_CTRL | R_CTRL;
 const ALT: u8 = L_ALT | R_ALT;
 const SHIFT: u8 = L_SHIFT | R_SHIFT;
-const MODIFIER_KEYS: [(KeyCode, u8); 6] = [
+pub(crate) const MODIFIER_KEYS: [(KeyCode, u8); 6] = [
     (KeyCode::KEY_LEFTCTRL, L_CTRL),
     (KeyCode::KEY_RIGHTCTRL, R_CTRL),
     (KeyCode::KEY_LEFTALT, L_ALT),
@@ -55,7 +63,7 @@ pub enum HotkeyEvent {
     QuickCopy,
     /// Dismiss the overlay — Escape or Alt+Tab.
     Close,
-    /// Ctrl / Alt state changed; reported from evdev since the overlay has no focus.
+    /// Ctrl / Alt state changed; reported from here since the overlay has no focus.
     Modifiers { ctrl: bool, alt: bool },
     /// F5 — run the configured chat macro (e.g. `/hideout`).
     Macro,
@@ -278,16 +286,88 @@ fn ascii_key(c: char) -> Option<KeyCode> {
     })
 }
 
-/// A shared, live-updatable set of [`HotkeyBindings`]; rebinds take effect without restart.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum KeySource {
+    #[default]
+    X11,
+    Evdev,
+}
+
+struct Source {
+    wanted: KeySource,
+    wake: Option<PipeWriter>,
+    own_window: Option<Vec<OwnWindow>>,
+}
+
+impl Source {
+    fn wake(&mut self) {
+        if let Some(wake) = &mut self.wake {
+            let _ = wake.write_all(&[0]);
+        }
+    }
+}
+
+/// The shared, live-updatable [`HotkeyBindings`] and [`KeySource`]; changes take effect without restart.
 #[derive(Clone)]
 pub struct HotkeyControl {
     bindings: Arc<RwLock<HotkeyBindings>>,
+    source: Arc<Mutex<Source>>,
 }
 
 impl HotkeyControl {
-    pub fn new(bindings: HotkeyBindings) -> Self {
+    pub fn new(bindings: HotkeyBindings, wanted: KeySource) -> Self {
         HotkeyControl {
             bindings: Arc::new(RwLock::new(bindings)),
+            source: Arc::new(Mutex::new(Source {
+                wanted,
+                wake: None,
+                own_window: None,
+            })),
+        }
+    }
+
+    pub fn set_source(&self, wanted: KeySource) {
+        let mut source = lock(&self.source);
+        if source.wanted == wanted {
+            return;
+        }
+        source.wanted = wanted;
+        source.wake();
+    }
+
+    // X11 sees few or no keys while a Wayland window has the focus, so ours pass theirs on.
+    pub fn window_entered(&self, held: &[u32]) {
+        self.tell(OwnWindow::Entered(
+            held.iter().copied().map(key_code).collect(),
+        ));
+    }
+
+    pub fn window_left(&self, shown: bool) {
+        self.tell(OwnWindow::Left { shown });
+    }
+
+    pub fn window_key(&self, code: u32, pressed: bool, time: u32) {
+        self.tell(OwnWindow::Key(key_code(code), pressed, time));
+    }
+
+    pub fn window_recorded(&self, code: u32, time: u32) {
+        self.tell(OwnWindow::Recorded(key_code(code), time));
+    }
+
+    pub fn window_modifiers(&self, ctrl: bool, alt: bool, shift: bool) {
+        let mask = [(ctrl, CTRL), (alt, ALT), (shift, SHIFT)]
+            .into_iter()
+            .filter(|(down, _)| *down)
+            .fold(0, |all, (_, bits)| all | bits);
+        self.tell(OwnWindow::Modifiers(mask));
+    }
+
+    fn tell(&self, event: OwnWindow) {
+        let mut source = lock(&self.source);
+        if let Some(events) = &mut source.own_window {
+            events.push(event);
+            source.wake();
         }
     }
 
@@ -308,13 +388,131 @@ impl HotkeyControl {
     }
 }
 
-/// Start watching every connected keyboard for the hotkeys. Returns a receiver
-/// yielding a [`HotkeyEvent`] per matching press; a detached supervisor thread
-/// keeps rescanning, so keyboards that are absent or unopenable now (KVM switch,
-/// slow enumeration, unplug/re-enumerate) are picked up as soon as they appear.
+/// Start watching the keyboard for the hotkeys. Returns a receiver yielding a
+/// [`HotkeyEvent`] per matching press; a detached thread keeps reconnecting, and
+/// follows a change of the [`KeySource`].
 pub fn watch_hotkeys(control: &HotkeyControl) -> anyhow::Result<Receiver<HotkeyEvent>> {
+    watch(control, None)
+}
+
+fn watch(
+    control: &HotkeyControl,
+    display: Option<String>,
+) -> anyhow::Result<Receiver<HotkeyEvent>> {
     let (tx, rx) = mpsc::channel();
-    let mut supervisor = Supervisor::new(tx, control.bindings.clone());
+    let (woken, wake) = io::pipe()?;
+    {
+        let mut source = lock(&control.source);
+        anyhow::ensure!(source.wake.is_none(), "already watching the hotkeys");
+        source.wake = Some(wake);
+    }
+    let watch = Watch {
+        control: control.clone(),
+        tx,
+        woken,
+        display,
+    };
+    thread::Builder::new()
+        .name("hotkeys".into())
+        .spawn(move || watch.run())?;
+    Ok(rx)
+}
+
+struct Watch {
+    control: HotkeyControl,
+    tx: Sender<HotkeyEvent>,
+    woken: PipeReader,
+    display: Option<String>,
+}
+
+impl Watch {
+    fn run(self) {
+        let mut evdev = None;
+        let mut backoff = RECONNECT_MIN;
+        loop {
+            let wanted = lock(&self.control.source).wanted;
+            if wanted == KeySource::Evdev {
+                evdev = evdev.or_else(|| self.start_evdev());
+                self.changed(None);
+                backoff = RECONNECT_MIN;
+                continue;
+            }
+            let started = Instant::now();
+            match Listener::connect(self.display.as_deref()) {
+                Ok(listener) => {
+                    evdev = None;
+                    info!("reading the hotkeys through X11");
+                    let bindings = self.control.bindings.clone();
+                    let mut keys = Keys::new(self.tx.clone(), bindings, &OWN_KEYS);
+                    lock(&self.control.source).own_window = Some(Vec::new());
+                    let end = listener.run(&mut keys, &self.woken, &self.control.source);
+                    lock(&self.control.source).own_window = None;
+                    if keys.release_all().is_err() {
+                        return;
+                    }
+                    match end {
+                        End::Closed => return,
+                        End::Changed => continue,
+                        End::Lost(err) => {
+                            warn!(error = %format!("{err:#}"), "lost the X11 connection; reconnecting");
+                        }
+                    }
+                    if started.elapsed() > EARLY_EXIT {
+                        backoff = RECONNECT_MIN;
+                    }
+                }
+                Err(err) if evdev.is_none() => {
+                    warn!(error = %format!("{err:#}"), "cannot read the hotkeys through X11; trying evdev until it works");
+                    evdev = self.start_evdev();
+                }
+                Err(err) => {
+                    debug!(error = %format!("{err:#}"), "still cannot read the hotkeys through X11");
+                }
+            }
+            if !self.changed(Some(backoff)) {
+                backoff = (backoff * 2).min(RECONNECT_MAX);
+            }
+        }
+    }
+
+    fn changed(&self, timeout: Option<Duration>) -> bool {
+        wait_for(&self.woken, None, timeout)
+    }
+
+    fn start_evdev(&self) -> Option<PipeWriter> {
+        start_evdev(self.tx.clone(), self.control.bindings.clone())
+            .inspect_err(|err| warn!(%err, "could not start reading keyboards"))
+            .ok()
+    }
+}
+
+fn key_code(code: u32) -> KeyCode {
+    KeyCode::new(u16::try_from(code).unwrap_or_default())
+}
+
+fn wait_for(
+    mut woken: &PipeReader,
+    other: Option<BorrowedFd<'_>>,
+    timeout: Option<Duration>,
+) -> bool {
+    let mut fds = vec![PollFd::new(woken.as_fd(), PollFlags::POLLIN)];
+    fds.extend(other.map(|fd| PollFd::new(fd, PollFlags::POLLIN)));
+    let _ = poll(&mut fds, poll_timeout(timeout));
+    fds[0].any() == Some(true) && woken.read(&mut [0]).is_ok()
+}
+
+fn poll_timeout(timeout: Option<Duration>) -> PollTimeout {
+    timeout.map_or(PollTimeout::NONE, |t| {
+        PollTimeout::try_from(t).unwrap_or(PollTimeout::MAX)
+    })
+}
+
+fn start_evdev(
+    tx: Sender<HotkeyEvent>,
+    bindings: Arc<RwLock<HotkeyBindings>>,
+) -> io::Result<PipeWriter> {
+    let (stopped, stop) = io::pipe()?;
+    let mut supervisor = Supervisor::new(tx, bindings, stopped);
     let devices = keyboard_paths().unwrap_or_else(|err| {
         warn!(%err, "could not list {INPUT_DIR}");
         Vec::new()
@@ -334,7 +532,24 @@ pub fn watch_hotkeys(control: &HotkeyControl) -> anyhow::Result<Receiver<HotkeyE
     thread::Builder::new()
         .name("evdev:supervisor".into())
         .spawn(move || supervisor.run())?;
-    Ok(rx)
+    Ok(stop)
+}
+
+fn fire(
+    tx: &Sender<HotkeyEvent>,
+    bindings: &RwLock<HotkeyBindings>,
+    key: KeyCode,
+    held: u8,
+) -> Result<(), SendError<HotkeyEvent>> {
+    let (ctrl, alt, shift) = (held & CTRL != 0, held & ALT != 0, held & SHIFT != 0);
+    if alt && key == KeyCode::KEY_TAB {
+        tx.send(HotkeyEvent::Close)?;
+    }
+    let matched = bindings
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .event_for(key, ctrl, alt, shift);
+    matched.map_or(Ok(()), |hotkey| tx.send(hotkey))
 }
 
 struct ModState {
@@ -401,10 +616,15 @@ struct Supervisor {
     readers: Arc<Mutex<Readers>>,
     failed: HashMap<PathBuf, Backoff>,
     next_id: u64,
+    stopped: Arc<PipeReader>,
 }
 
 impl Supervisor {
-    fn new(tx: Sender<HotkeyEvent>, bindings: Arc<RwLock<HotkeyBindings>>) -> Self {
+    fn new(
+        tx: Sender<HotkeyEvent>,
+        bindings: Arc<RwLock<HotkeyBindings>>,
+        stopped: PipeReader,
+    ) -> Self {
         Supervisor {
             mods: Arc::new(Mutex::new(ModState::new(tx.clone()))),
             tx,
@@ -412,12 +632,12 @@ impl Supervisor {
             readers: Arc::default(),
             failed: HashMap::new(),
             next_id: 0,
+            stopped: Arc::new(stopped),
         }
     }
 
     fn run(mut self) {
-        loop {
-            thread::sleep(RESCAN_INTERVAL);
+        while !wait_for(&self.stopped, None, Some(RESCAN_INTERVAL)) {
             match keyboard_paths() {
                 Ok(paths) => {
                     self.scan(paths);
@@ -518,11 +738,12 @@ impl Supervisor {
             opened: Instant::now(),
             error: None,
         };
+        let stopped = self.stopped.clone();
         thread::Builder::new()
             .name(format!("evdev:{label}"))
             .spawn(move || {
                 let mut guard = guard;
-                if let Err(Stop::Read(err)) = reader_loop(&mut device, &mut reader) {
+                if let Err(Stop::Read(err)) = reader_loop(&mut device, &mut reader, &stopped) {
                     guard.error = Some(err);
                 }
             })?;
@@ -564,7 +785,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// `by-id` `*-event-kbd` links first (nicer labels), then keyboard-like `event*` nodes.
-fn keyboard_paths() -> anyhow::Result<Vec<PathBuf>> {
+pub(crate) fn keyboard_paths() -> anyhow::Result<Vec<PathBuf>> {
     let mut paths = list_dir(BY_ID_DIR, |name| name.ends_with(KBD_SUFFIX))?;
     paths.extend(list_dir(INPUT_DIR, |name| {
         name.starts_with("event")
@@ -619,7 +840,7 @@ fn is_own_device(path: &Path) -> bool {
         .is_some_and(|name| name.trim() == OWN_VIRTUAL_KBD)
 }
 
-fn modifier_bit(key: KeyCode) -> u8 {
+pub(crate) fn modifier_bit(key: KeyCode) -> u8 {
     MODIFIER_KEYS
         .iter()
         .find(|(k, _)| *k == key)
@@ -637,10 +858,20 @@ fn key_mask(device: &RawDevice) -> Option<u8> {
     device.get_key_state().ok().map(|keys| modifier_mask(&keys))
 }
 
-fn readable(device: &RawDevice, timeout: Duration) -> bool {
-    let timeout = PollTimeout::try_from(timeout).unwrap_or(PollTimeout::MAX);
-    let mut fds = [PollFd::new(device.as_fd(), PollFlags::POLLIN)];
-    poll(&mut fds, timeout) != Ok(0)
+fn readable(
+    device: &RawDevice,
+    stopped: &PipeReader,
+    timeout: Option<Duration>,
+) -> Result<bool, Stop> {
+    let mut fds = [
+        PollFd::new(device.as_fd(), PollFlags::POLLIN),
+        PollFd::new(stopped.as_fd(), PollFlags::POLLIN),
+    ];
+    let ready = poll(&mut fds, poll_timeout(timeout));
+    if fds[1].any() == Some(true) {
+        return Err(Stop::Closed);
+    }
+    Ok(ready != Ok(0))
 }
 
 enum Stop {
@@ -731,28 +962,21 @@ impl Reader {
             return Ok(());
         }
         let merged = lock(&self.mods).merged();
-        let (ctrl, alt, shift) = (merged & CTRL != 0, merged & ALT != 0, merged & SHIFT != 0);
-        if alt && key == KeyCode::KEY_TAB {
-            self.tx.send(HotkeyEvent::Close)?;
-        }
-        let matched = self
-            .bindings
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .event_for(key, ctrl, alt, shift);
-        if let Some(hotkey) = matched {
-            self.tx.send(hotkey)?;
-        }
-        Ok(())
+        Ok(fire(&self.tx, &self.bindings, key, merged)?)
     }
 }
 
-fn reader_loop(device: &mut RawDevice, reader: &mut Reader) -> Result<(), Stop> {
+fn reader_loop(
+    device: &mut RawDevice,
+    reader: &mut Reader,
+    stopped: &PipeReader,
+) -> Result<(), Stop> {
     reader.set_mask(key_mask(device).unwrap_or(0))?;
     let mut batch = Vec::new();
     loop {
         // A grabbed device (keyd, input-remapper) never delivers the release; re-query while held.
-        if reader.mask != 0 && !readable(device, HELD_RECHECK) {
+        let recheck = (reader.mask != 0).then_some(HELD_RECHECK);
+        if !readable(device, stopped, recheck)? {
             if let Some(mask) = key_mask(device) {
                 reader.set_mask(mask)?;
             }
@@ -933,7 +1157,8 @@ mod tests {
     fn supervisor() -> (Supervisor, Receiver<HotkeyEvent>) {
         let (tx, rx) = mpsc::channel();
         let bindings = Arc::new(RwLock::new(HotkeyBindings::default()));
-        (Supervisor::new(tx, bindings), rx)
+        let (stopped, _) = io::pipe().unwrap();
+        (Supervisor::new(tx, bindings, stopped), rx)
     }
 
     fn reader(sup: &mut Supervisor) -> Reader {
@@ -1188,7 +1413,105 @@ mod tests {
 
     #[test]
     fn watch_hotkeys_succeeds_even_without_openable_keyboards() {
-        let control = HotkeyControl::new(HotkeyBindings::default());
+        let control = HotkeyControl::new(HotkeyBindings::default(), KeySource::Evdev);
         assert!(watch_hotkeys(&control).is_ok());
+    }
+
+    fn next(events: &Receiver<HotkeyEvent>) -> HotkeyEvent {
+        events.recv_timeout(Duration::from_secs(10)).unwrap()
+    }
+
+    #[test]
+    fn hotkeys_are_read_through_x11() {
+        use crate::clipboard::tests::{eventually, on_path, start_xvfb, stop_xvfb};
+        use crate::own_keys::OwnKeys;
+        use crate::typing::{tap, tap_with, XTest};
+
+        static USER: OwnKeys = OwnKeys::new();
+        if !on_path("Xvfb") {
+            eprintln!("skipping: Xvfb not installed");
+            return;
+        }
+        let (xvfb, display) = start_xvfb(None);
+        let control = HotkeyControl::new(HotkeyBindings::default(), KeySource::X11);
+        let events = watch(&control, Some(display.clone())).unwrap();
+        let user = XTest::connect(Some(&display), &USER).unwrap();
+        assert!(eventually(|| {
+            user.emit(&tap(KeyCode::KEY_F5)).unwrap();
+            events.recv_timeout(Duration::from_millis(50)) == Ok(HotkeyEvent::Macro)
+        }));
+        thread::sleep(Duration::from_millis(100));
+        while events.try_recv().is_ok() {}
+
+        user.emit(&tap_with(KeyCode::KEY_LEFTCTRL, KeyCode::KEY_C))
+            .unwrap();
+        for expected in [
+            mods(true, false),
+            HotkeyEvent::QuickCopy,
+            mods(false, false),
+        ] {
+            assert_eq!(next(&events), expected);
+        }
+
+        let mut app = XTest::connect(Some(&display), &OWN_KEYS).unwrap();
+        assert!(app.is_allowed().unwrap());
+        let typed = tap_with(KeyCode::KEY_LEFTCTRL, KeyCode::KEY_C);
+        OWN_KEYS.expect(&typed, Instant::now());
+        app.emit(&typed).unwrap();
+        control.set(HotkeyBindings::from_strings(
+            "Ctrl+C",
+            "F5",
+            "F2",
+            "F9",
+            "Ctrl+Alt+S",
+        ));
+        user.emit(&tap(KeyCode::KEY_F9)).unwrap();
+        assert_eq!(
+            next(&events),
+            HotkeyEvent::Close,
+            "our own keys are skipped"
+        );
+
+        user.emit(&[(KeyCode::KEY_LEFTALT, true)]).unwrap();
+        assert_eq!(next(&events), mods(false, true));
+        stop_xvfb(xvfb);
+        assert_eq!(next(&events), mods(false, false));
+        let (xvfb, _) = start_xvfb(Some(&display));
+        let user = XTest::connect(Some(&display), &USER).unwrap();
+        assert!(eventually(|| {
+            user.emit(&tap(KeyCode::KEY_F2)).unwrap();
+            events
+                .recv_timeout(Duration::from_millis(50))
+                .is_ok_and(|event| event == HotkeyEvent::Macro2)
+        }));
+        stop_xvfb(xvfb);
+    }
+
+    #[test]
+    fn keyboard_reading_stops_when_asked() {
+        let (tx, events) = mpsc::channel();
+        let stop = start_evdev(tx, Arc::default()).unwrap();
+        drop(stop);
+        let ended = loop {
+            match events.recv_timeout(Duration::from_secs(5)) {
+                Ok(_) => {}
+                Err(end) => break end,
+            }
+        };
+        assert_eq!(ended, mpsc::RecvTimeoutError::Disconnected);
+    }
+
+    #[test]
+    fn keys_from_our_windows_are_dropped_unless_x11_is_read() {
+        let control = HotkeyControl::new(HotkeyBindings::default(), KeySource::Evdev);
+        control.window_entered(&[1]);
+        control.window_key(1, true, 0);
+        assert!(lock(&control.source).own_window.is_none());
+        lock(&control.source).own_window = Some(Vec::new());
+        control.window_key(1, true, 0);
+        assert_eq!(
+            lock(&control.source).own_window.as_ref().map(Vec::len),
+            Some(1)
+        );
     }
 }

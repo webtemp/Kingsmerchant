@@ -82,23 +82,6 @@ One item in the other looks, with sample data. Switch between them in game.
 
 ## ⚡ Install
 
-### 1. Do this first: let it read your keyboard
-
-```sh
-sudo usermod -aG input "$USER"
-```
-
-On Bazzite, run `ujust add-user-to-input-group add` instead.
-
-Then **restart your computer**. Logging out is often not enough.
-
-> [!IMPORTANT]
-> Without this, **Ctrl+C silently does nothing**: no error, no popup. It is the
-> #1 "it doesn't work" cause. The hotkeys (evdev read) and the Whisper/Invite
-> buttons (uinput write) need your user in the `input` group.
-
-### 2. Install
-
 You need **KDE Plasma 6 on Wayland**. GNOME (stock Ubuntu and Fedora) and
 Cinnamon (Linux Mint) are **not supported yet**.
 
@@ -129,7 +112,8 @@ chmod +x kingsmerchant-*.AppImage
 ./kingsmerchant-*.AppImage
 ```
 
-If the Whisper and Invite buttons do nothing, do the
+If KDE asks about **Remote Control**, tick "Always allow" and choose **Allow**: the
+app types chat commands for you. If the Whisper and Invite buttons do nothing, do the
 [`/dev/uinput` step](assets/INSTALL.md#access-to-devuinput).
 
 #### Arch Linux (and Arch-based: Manjaro, EndeavourOS, CachyOS, Garuda)
@@ -144,8 +128,8 @@ cd Kingsmerchant
 ./build arch
 ```
 
-`./build arch` wraps `makepkg -si` in [`packaging/arch`](packaging/arch) and
-prints the one-time setup reminders. Update later with `git pull && ./build arch`.
+`./build arch` wraps `makepkg -si` in [`packaging/arch`](packaging/arch). Update
+later with `git pull && ./build arch`.
 The full walkthrough (and AUR notes) is in
 [`assets/INSTALL.md`](assets/INSTALL.md).
 
@@ -173,7 +157,6 @@ run; `RUST_LOG=debug` turns on detailed logging.
   focused POE2 window. Without `xdotool` the Ctrl+C gate never fires.
 - **`wl-clipboard`** (`wl-paste`) to paste from your browser into Settings.
 - **`xdg-utils`** (`xdg-open`) for the trade-site / Craft of Exile links.
-- Membership in the **`input`** group (step 1 above).
 - **glibc 2.39+** on x86_64 for the `.deb`, `.rpm` and AppImage. The packages
   install the tools above for you; the AppImage brings all but `xdg-open`.
 - The Rust toolchain (**1.98+**), plus **`cmake`**, **`clang`**, `git` and a C toolchain, to build
@@ -193,6 +176,9 @@ run; `RUST_LOG=debug` turns on detailed logging.
 All hotkeys are rebindable in **Settings** (the gear icon, or the tray menu).
 By default they only fire while POE2 is focused, so Ctrl+C elsewhere isn't
 hijacked.
+
+If the hotkeys do nothing, the app can
+[read the keyboard directly](assets/INSTALL.md#if-the-hotkeys-do-nothing) instead.
 
 ## 🖼️ Looks
 
@@ -226,6 +212,7 @@ panel, and **hot-reloaded** on disk change — hand edits apply live.
 | `pricing`                  | How the big price is worked out: `p25`, `median` or `trimmed` |
 | `median_size`              | How many of the cheapest listings `median` uses: 3, 5 or 10 |
 | `hotkey_*`                 | Rebindable hotkeys (e.g. `"Ctrl+C"`, `"F5"`, `"Escape"`)     |
+| `key_source`               | How hotkeys are noticed: `x11`, or `evdev` to read the keyboard directly |
 | `poesessid`                | Trade-site session cookie — only for the Teleport button     |
 | `look`                     | `market`, `trade-site`, `two-pane`, `strip`, `ledger`, `dial` or `floating` |
 | `unfold`                   | What the Strip look opens with: `listings`, `filters`, `item` or `price` |
@@ -261,9 +248,15 @@ the in-game item colours.
 <details>
 <summary><b>Platform notes</b></summary>
 
-- **Hotkeys** read `/dev/input/by-id/*-event-kbd` directly via evdev — there is
-  no usable compositor global-shortcut path for an XWayland-targeted overlay on
-  KDE Wayland. Requires the `input` group.
+- **Hotkeys** are read as raw XInput2 key events from XWayland, which gets every key
+  while the game is focused. The app's own windows add the keys they get. While another
+  Wayland window is focused, KDE only passes on Escape, the F keys and combinations with
+  Ctrl, Alt or Meta (**System Settings > Legacy X11 App Support**). A key that a KDE
+  shortcut uses is not seen at all.
+- **Read the keyboard directly** in Settings reads `/dev/input/by-id/*-event-kbd` via
+  evdev instead. It sees every key in every window, but needs the `input` group.
+- **Typing** goes through a virtual keyboard on `/dev/uinput`, or through X11 (XTest)
+  if that can't be opened. KDE asks before it allows the second.
 - **Clipboard** reads the **X11** CLIPBOARD selection directly (via `xclip`).
   POE2 runs under Proton, so it is an X11/XWayland client; reading the same
   XWayland server is the most direct path and avoids KWin's flaky X11↔Wayland
@@ -287,7 +280,7 @@ A Cargo workspace split into focused crates, each unit-tested in isolation:
 | `crates/trade-api`      | Price an `Item` against the official trade API (search/fetch, bulk exchange, rate-limit gating, poeprices.info estimates) over a mockable HTTP seam. |
 | `crates/ui`             | The egui price-check view + app logic, windowing-agnostic.                 |
 | `crates/overlay`        | Drives the `ui` on focus-less `wlr-layer-shell` surfaces (popup + settings). |
-| `crates/platform-linux` | Linux glue: evdev hotkeys, X11 clipboard, uinput chat injection, tray.     |
+| `crates/platform-linux` | Linux glue: X11 or evdev hotkeys, X11 clipboard, chat typing, tray.        |
 
 The network and OS boundaries sit behind traits, so the parsing, query-building,
 and rate-limit logic are exercised by the test suite without touching the

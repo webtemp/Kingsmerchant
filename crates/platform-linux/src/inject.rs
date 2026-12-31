@@ -1,17 +1,16 @@
-//! Fast chat-command injection into the focused window (POE2) via a persistent
-//! uinput virtual keyboard: clipboard the command, then Enter, Ctrl+V, Enter.
+//! Fast chat-command injection into the focused window (POE2): clipboard the
+//! command, then type Enter, Ctrl+V, Enter.
 
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use anyhow::{anyhow, Context, Result};
-use evdev::{uinput::VirtualDevice, AttributeSet, KeyCode, KeyEvent};
+use anyhow::{anyhow, Result};
+use evdev::KeyCode;
 
 use crate::clipboard::{read_clipboard_text, write_clipboard_text};
+use crate::own_keys::{Stroke, OWN_KEYS};
 use crate::turns::{chat_turn, ChatTurn};
-
-static DEVICE: OnceLock<Mutex<VirtualDevice>> = OnceLock::new();
+use crate::typing::{get_ready, tap, tap_with, type_keys};
 
 /// Chat prefixes that open a fresh command line in POE (no Ctrl+A clear needed).
 const AUTO_CLEAR_PREFIXES: &[char] = &['#', '%', '@', '$', '&', '/'];
@@ -33,7 +32,7 @@ const PASTE_ATTEMPTS: usize = 3;
 /// Open chat, paste `command`, and send it. Blocks ~250ms on the first call
 /// (device setup); ~80ms after. Call off the UI thread.
 pub fn send_chat_command(command: &str) -> Result<()> {
-    device()?;
+    get_ready()?;
     paste_chat(&chat_turn(), &Desktop, command)
 }
 
@@ -56,7 +55,7 @@ impl Desk for Desktop {
     }
 
     fn paste(&self, command: &str) -> Result<()> {
-        paste_and_send(&mut *lock_device()?, command)
+        paste_and_send(command)
     }
 
     fn pause(&self, time: Duration) {
@@ -107,78 +106,35 @@ fn paste_chat(turn: &ChatTurn, desk: &impl Desk, command: &str) -> Result<()> {
     sent
 }
 
-fn paste_and_send(device: &mut VirtualDevice, command: &str) -> Result<()> {
+fn paste_and_send(command: &str) -> Result<()> {
     // Fire the sequence with no gaps so POE2 drains it in one input tick and
     // closes chat before drawing a frame with it open; no pacing sleeps.
-    tap(device, KeyCode::KEY_ENTER)?;
+    type_keys(&chat_strokes(command, OWN_KEYS.held_modifiers()))
+}
+
+fn chat_strokes(command: &str, held: impl Iterator<Item = KeyCode>) -> Vec<Stroke> {
+    // A tap makes the game let go of what the user holds, or it would see Ctrl+Enter.
+    let mut strokes: Vec<Stroke> = held.flat_map(tap).collect();
+    strokes.extend(tap(KeyCode::KEY_ENTER));
     if !auto_clears(command) {
-        ctrl_tap(device, KeyCode::KEY_A)?;
+        strokes.extend(tap_with(KeyCode::KEY_LEFTCTRL, KeyCode::KEY_A));
     }
-    ctrl_tap(device, KeyCode::KEY_V)?;
-    tap(device, KeyCode::KEY_ENTER)
+    strokes.extend(tap_with(KeyCode::KEY_LEFTCTRL, KeyCode::KEY_V));
+    strokes.extend(tap(KeyCode::KEY_ENTER));
+    strokes
 }
 
 /// Synthesize Ctrl+C into the focused window so POE2 copies the item under the
 /// cursor; needed when the price-check hotkey is rebound off Ctrl+C.
 pub fn copy_item_under_cursor() -> Result<()> {
-    ctrl_tap(&mut *lock_device()?, KeyCode::KEY_C)
+    type_keys(&tap_with(OWN_KEYS.free_ctrl(), KeyCode::KEY_C))
 }
 
-fn lock_device() -> Result<MutexGuard<'static, VirtualDevice>> {
-    Ok(device()?.lock().unwrap_or_else(PoisonError::into_inner))
-}
-
-/// Create the virtual keyboard ahead of time so the first real use is instant.
+/// Prepare typing ahead of time so the first real use is instant.
 pub fn warm_up() {
-    if let Err(e) = device() {
-        tracing::warn!(error = %format!("{e:#}"), "could not pre-create injection device");
+    if let Err(e) = get_ready() {
+        tracing::warn!(error = %format!("{e:#}"), "cannot type into the game yet");
     }
-}
-
-/// The shared virtual keyboard, created on first call (one-time enumeration wait).
-fn device() -> Result<&'static Mutex<VirtualDevice>> {
-    if let Some(d) = DEVICE.get() {
-        return Ok(d);
-    }
-    let mut keys = AttributeSet::<KeyCode>::new();
-    for k in [
-        KeyCode::KEY_ENTER,
-        KeyCode::KEY_LEFTCTRL,
-        KeyCode::KEY_A,
-        KeyCode::KEY_V,
-        KeyCode::KEY_C,
-    ] {
-        keys.insert(k);
-    }
-    let device = VirtualDevice::builder()
-        .context("open /dev/uinput (in the `input` group?)")?
-        .name("kingsmerchant-virtual-kbd")
-        .with_keys(&keys)
-        .context("declare virtual keyboard keys")?
-        .build()
-        .context("create uinput keyboard")?;
-    // Let the compositor enumerate the new device before it's first used.
-    thread::sleep(Duration::from_millis(250));
-    Ok(DEVICE.get_or_init(|| Mutex::new(device)))
-}
-
-fn emit(device: &mut VirtualDevice, key: KeyCode, value: i32) -> Result<()> {
-    device
-        .emit(&[*KeyEvent::new(key, value)])
-        .context("emit key event")
-}
-
-fn tap(device: &mut VirtualDevice, key: KeyCode) -> Result<()> {
-    emit(device, key, 1)?;
-    emit(device, key, 0)
-}
-
-fn ctrl_tap(device: &mut VirtualDevice, key: KeyCode) -> Result<()> {
-    emit(device, KeyCode::KEY_LEFTCTRL, 1)?;
-    let tapped = emit(device, key, 1).and_then(|()| emit(device, key, 0));
-    // Always release Ctrl even if the tap failed, so it's never left stuck down.
-    let released = emit(device, KeyCode::KEY_LEFTCTRL, 0);
-    tapped.and(released)
 }
 
 #[cfg(test)]
@@ -352,6 +308,30 @@ mod tests {
         assert!(desk.run().is_err());
         assert!(desk.pasted.borrow().is_empty());
         assert_eq!(desk.clipboard(), "stolen");
+    }
+
+    #[test]
+    fn a_held_modifier_is_let_go_before_the_first_enter() {
+        use super::{chat_strokes, KeyCode};
+        use KeyCode as K;
+
+        let keys = |command, held: &[KeyCode]| {
+            chat_strokes(command, held.iter().copied())
+                .into_iter()
+                .map(|(key, down)| i32::from(key.code()) * if down { 1 } else { -1 })
+                .collect::<Vec<_>>()
+        };
+        let plain = [28, -28, 29, 47, -47, -29, 28, -28];
+        assert_eq!(keys("/hideout", &[]), plain);
+        for held in [K::KEY_LEFTCTRL, K::KEY_RIGHTCTRL, K::KEY_LEFTALT] {
+            let code = i32::from(held.code());
+            assert_eq!(
+                keys("/hideout", &[held]),
+                [&[code, -code], &plain[..]].concat()
+            );
+        }
+        let cleared = [28, -28, 29, 30, -30, -29, 29, 47, -47, -29, 28, -28];
+        assert_eq!(keys("hello", &[]), cleared);
     }
 
     #[test]

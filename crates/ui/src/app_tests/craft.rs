@@ -600,6 +600,24 @@ fn escape_closes_the_picker_before_the_popup() {
 }
 
 #[test]
+fn reading_the_keyboard_directly_is_explained_first() {
+    let mut site = priced(HELMET);
+    let app = &mut site.app;
+    assert!(!app.direct_keys(|on| *on = true));
+    assert!(app.asking_direct_keys.is_some());
+    assert_eq!(app.config.key_source, platform::KeySource::X11);
+
+    app.settings_close_requested = true;
+    assert!(app.take_settings_close_request());
+    assert!(app.asking_direct_keys.is_none());
+
+    app.config.key_source = platform::KeySource::Evdev;
+    assert!(app.direct_keys(|on| *on = false), "off needs no question");
+    assert!(app.asking_direct_keys.is_none());
+    assert_eq!(app.config.key_source, platform::KeySource::X11);
+}
+
+#[test]
 fn a_defence_loses_what_is_swapped_out() {
     let mut site = priced(&armoured(507, PLAIN_ARMOUR));
     let plain = Slot::Swap(site.modifier("increased Armour"));

@@ -20,3 +20,4 @@ workspace = true
 # / raw input, clipboard, SendInput, Shell_NotifyIcon, SetForegroundWindow).
 [dependencies]
 anyhow.workspace = true
+serde.workspace = true

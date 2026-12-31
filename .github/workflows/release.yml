@@ -157,7 +157,7 @@ jobs:
           ./$appimage
           \`\`\`
 
-          **First install:** your user must be in the \`input\` group, see the [README](https://github.com/$GH_REPO#-install).
+          **AppImage:** if KDE asks about "Remote Control", choose Allow, see the [README](https://github.com/$GH_REPO#-install).
           EOF
           gh release create "$TAG" ./* --verify-tag --title "$TAG" \
             --notes-file ../notes.md --generate-notes

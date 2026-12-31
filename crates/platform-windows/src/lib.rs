@@ -16,6 +16,8 @@
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, RwLock};
 
+use serde::{Deserialize, Serialize};
+
 // ---------------------------------------------------------------------------
 // clipboard
 // ---------------------------------------------------------------------------
@@ -190,6 +192,29 @@ impl HotkeyBindings {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum KeySource {
+    #[default]
+    X11,
+    Evdev,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyboardAccess {
+    Ready,
+    AfterRestart,
+    Missing,
+}
+
+pub fn keyboard_access() -> KeyboardAccess {
+    KeyboardAccess::Missing
+}
+
+pub fn input_group_command() -> &'static str {
+    ""
+}
+
 /// A shared, live-updatable set of [`HotkeyBindings`].
 #[derive(Clone)]
 pub struct HotkeyControl {
@@ -197,11 +222,23 @@ pub struct HotkeyControl {
 }
 
 impl HotkeyControl {
-    pub fn new(bindings: HotkeyBindings) -> Self {
+    pub fn new(bindings: HotkeyBindings, _source: KeySource) -> Self {
         HotkeyControl {
             bindings: Arc::new(RwLock::new(bindings)),
         }
     }
+
+    pub fn set_source(&self, _source: KeySource) {}
+
+    pub fn window_entered(&self, _held: &[u32]) {}
+
+    pub fn window_left(&self, _shown: bool) {}
+
+    pub fn window_key(&self, _code: u32, _pressed: bool, _time: u32) {}
+
+    pub fn window_recorded(&self, _code: u32, _time: u32) {}
+
+    pub fn window_modifiers(&self, _ctrl: bool, _alt: bool, _shift: bool) {}
 
     /// Replace the live bindings.
     pub fn set(&self, bindings: HotkeyBindings) {

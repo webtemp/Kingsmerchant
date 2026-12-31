@@ -45,5 +45,4 @@ case ":$PATH:" in
     *":$HOME/.local/bin:"*) ;;
     *) echo "note: add ~/.local/bin to your PATH to run 'kingsmerchant' directly." ;;
 esac
-echo "If global hotkeys don't work, add yourself to the 'input' group:"
-echo "  sudo usermod -aG input \"\$USER\"   (then restart your computer)"
+echo "If KDE asks about \"Remote Control\", choose Allow: the app types chat commands for you."

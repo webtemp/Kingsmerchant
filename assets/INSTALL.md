@@ -7,36 +7,14 @@ and Cinnamon (Linux Mint) are not supported yet.
 The steps below build from source and install the binary, the launcher entry, and
 the icon into your user prefix (`~/.local`). Run from the repo root.
 
-## 1. First: input group (global hotkeys)
-
-kingsmerchant reads keyboards directly via evdev for the global Ctrl+C hotkey,
-which needs membership in the `input` group:
-
-```sh
-sudo usermod -aG input "$USER"
-```
-
-Then **restart your computer**. Logging out is often not enough.
-
-### Access to `/dev/uinput`
-
-The Whisper and Invite buttons type through `/dev/uinput`. The `.deb` and `.rpm`
-set this up, and so do most Steam packages. With the AppImage or a source build,
-if the buttons do nothing, run this once and restart:
-
-```sh
-echo 'KERNEL=="uinput", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"' |
-  sudo tee /etc/udev/rules.d/80-kingsmerchant-uinput.rules
-```
-
-## 2. Build the release binary
+## 1. Build the release binary
 
 ```sh
 cargo build --release
 # → target/release/kingsmerchant
 ```
 
-## 3. Install (binary + .desktop + icon)
+## 2. Install (binary + .desktop + icon)
 
 The helper script does all three. If `xclip`, `wl-clipboard`, `xdotool` or `xdg-utils` is
 missing, it installs them with your package manager (asks for `sudo`):
@@ -65,10 +43,41 @@ Make sure `~/.local/bin` is on your `PATH` (most distros add it automatically).
 If you keep the binary elsewhere, edit the `Exec=` line in the installed
 `kingsmerchant.desktop` to the absolute path.
 
-## 4. Run
+## 3. Run
 
 Launch **kingsmerchant** from the KDE app launcher (or just run `kingsmerchant`). It starts
 hidden with a tray icon (a hooded merchant on a coin). Hover an item in POE2 and press
 **Ctrl+C** to pop the price check; open **Settings** from the tray menu or the
 gear button on the popup. Settings live in `~/.config/kingsmerchant/config.json` and
 hot-reload when you edit them (only a realm change needs a restart).
+
+## Access to `/dev/uinput`
+
+The app types chat commands for you, such as `/hideout` or an invite. The Arch, `.deb`
+and `.rpm` packages set this up, and so do most Steam packages.
+
+With the AppImage or a source build, KDE may ask about **Remote Control** when the app
+starts. Tick "Always allow" and choose **Allow**. If you would rather not be asked, or
+the Whisper and Invite buttons do nothing, run this once and restart the app:
+
+```sh
+echo 'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"' |
+  sudo tee /etc/udev/rules.d/70-kingsmerchant-uinput.rules
+sudo modprobe uinput
+sudo udevadm control --reload
+sudo udevadm trigger --action=change --sysname-match=uinput
+```
+
+## If the hotkeys do nothing
+
+The app can also read the keyboard directly. For that, your user must be in the
+`input` group:
+
+```sh
+sudo usermod -aG input "$USER"
+```
+
+On Bazzite, run `ujust add-user-to-input-group add` instead.
+
+**Restart your computer** (logging out is often not enough), then switch on **Read the
+keyboard directly** in Settings, next to the hotkeys.

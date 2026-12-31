@@ -26,7 +26,7 @@ pub(super) const WELL: Color32 = Color32::from_rgb(0x12, 0x13, 0x15);
 pub(super) const EDGE: Color32 = Color32::from_rgb(0x42, 0x45, 0x4b);
 pub(super) const INK: Color32 = Color32::from_rgb(0xf0, 0xf1, 0xf3);
 pub(super) const SOFT: Color32 = Color32::from_rgb(0xb2, 0xb6, 0xbd);
-const PICKED: Color32 = Color32::from_rgb(0x7c, 0xc4, 0xff);
+pub(super) const PICKED: Color32 = Color32::from_rgb(0x7c, 0xc4, 0xff);
 pub(super) const WARN: Color32 = Color32::from_rgb(0xff, 0xb4, 0x54);
 
 pub(super) fn bold(size: f32) -> FontId {

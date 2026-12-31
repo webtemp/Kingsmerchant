@@ -58,7 +58,7 @@ files=(
     /usr/share/applications/kingsmerchant.desktop
     /usr/share/icons/hicolor/scalable/apps/kingsmerchant.svg
     /usr/share/licenses/kingsmerchant/{LICENSE-MIT,GPL-3.0.txt,fonts}
-    /usr/lib/udev/rules.d/80-kingsmerchant-uinput.rules
+    /usr/lib/udev/rules.d/70-kingsmerchant-uinput.rules
 )
 ls -d "${files[@]}" /usr/share/licenses/kingsmerchant/fonts/*
 if ldd /usr/bin/kingsmerchant | grep "not found"; then fail "missing libraries"; fi

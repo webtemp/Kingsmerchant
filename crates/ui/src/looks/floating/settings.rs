@@ -675,6 +675,9 @@ impl Screens<'_> {
             edits.changed = true;
             self.app.hotkeys.apply_config(&self.app.config);
         }
+        edits.changed |= self.app.direct_keys(|on| {
+            rows.switch(ui, "Read the keyboard directly", tips::DIRECT_KEYS, on);
+        });
         rows.prose(ui, "Click a key, then press the new one. Esc cancels.", "");
     }
 

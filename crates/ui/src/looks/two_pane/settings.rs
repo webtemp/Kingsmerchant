@@ -589,6 +589,13 @@ impl Screens<'_> {
                 self.app.hotkeys.apply_config(&self.app.config);
             }
         });
+        let label = "Read the keyboard directly";
+        let help = "Only if your hotkeys don't work";
+        explained(ui, label, tips::DIRECT_KEYS, help, |ui| {
+            edits.changed |= self.app.direct_keys(|on| {
+                switch(ui, on);
+            });
+        });
     }
 
     fn binding(&mut self, ui: &mut Ui, slot: HotkeySlot) {

@@ -1957,6 +1957,7 @@ dependencies = [
  "evdev",
  "ksni",
  "nix 0.32.0",
+ "serde",
  "tracing",
  "x11rb",
  "x11rb-protocol",
@@ -1967,6 +1968,7 @@ name = "platform-windows"
 version = "0.1.1"
 dependencies = [
  "anyhow",
+ "serde",
 ]
 
 [[package]]

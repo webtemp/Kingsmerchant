@@ -1,5 +1,6 @@
 mod common;
 mod dial;
+pub(crate) mod direct_keys;
 mod floating;
 mod ledger;
 mod market;
@@ -175,23 +176,35 @@ fn surface_area() -> Area {
 enum Dress {
     Look(Look),
     Picker,
+    DirectKeys,
     Which,
 }
 
 fn wear(ctx: &Context, wanted: Dress) -> bool {
     let worn = Id::unique("dress");
-    if ctx.data(|d| d.get_temp::<Dress>(worn)) == Some(wanted) {
+    let last = ctx.data(|d| d.get_temp::<Dress>(worn));
+    if last == Some(wanted) {
         return false;
     }
+    let kept = Id::unique("kept for the way back");
+    let back = ctx
+        .data(|d| d.get_temp::<(Dress, egui::Memory)>(kept))
+        .filter(|(dress, _)| *dress == wanted);
+    let keep = last
+        .filter(|_| wanted == Dress::DirectKeys)
+        .map(|last| (last, ctx.memory(Clone::clone)));
     let icons = ctx.data(|d| d.get_temp::<IconRegistry>(Id::NULL));
-    ctx.memory_mut(|m| *m = egui::Memory::default());
+    ctx.memory_mut(|m| *m = back.map_or_else(egui::Memory::default, |(_, memory)| memory));
     ctx.clear_animations();
     match wanted {
         Dress::Look(look) => (look.design().style)(ctx),
-        Dress::Picker | Dress::Which => picker::configure_style(ctx),
+        Dress::Picker | Dress::DirectKeys | Dress::Which => picker::configure_style(ctx),
     }
     ctx.data_mut(|d| {
         d.insert_temp(worn, wanted);
+        if let Some(keep) = keep {
+            d.insert_temp(kept, keep);
+        }
         if let Some(icons) = icons {
             d.insert_temp(Id::NULL, icons);
         }
@@ -203,6 +216,8 @@ impl QuickModeApp {
     fn dress_for(&self, surface: Surface) -> Dress {
         if surface == Surface::Settings && self.picking_look {
             Dress::Picker
+        } else if surface == Surface::Settings && self.asking_direct_keys.is_some() {
+            Dress::DirectKeys
         } else if surface == Surface::Popup && self.unnamed.is_some() {
             Dress::Which
         } else {
@@ -220,6 +235,7 @@ impl QuickModeApp {
         match self.dress_for(surface) {
             Dress::Look(look) => (look.design().show)(self, ctx, surface, width),
             Dress::Picker => picker::show(self, ctx, width),
+            Dress::DirectKeys => direct_keys::show(self, ctx, width),
             Dress::Which => which::show(self, ctx, width),
         }
     }
@@ -228,6 +244,7 @@ impl QuickModeApp {
         match self.dress_for(surface) {
             Dress::Look(look) => (look.design().width)(self, surface),
             Dress::Picker => picker::WIDTH,
+            Dress::DirectKeys => direct_keys::WIDTH,
             Dress::Which => which::width(self.unnamed.as_ref().map_or(0, |u| u.names.len())),
         }
     }
@@ -273,6 +290,22 @@ mod tests {
         assert_eq!(Look::from_id(" Tooltip "), Some(Look::TradeSite));
         assert_eq!(Look::from_id("d"), None);
         assert_eq!(Look::default(), Look::Market);
+    }
+
+    #[test]
+    fn the_keyboard_page_leads_back_to_the_same_place() {
+        let ctx = Context::default();
+        let tab = Id::unique("tab");
+        let look = Dress::Look(Look::Market);
+        wear(&ctx, look);
+        ctx.data_mut(|d| d.insert_temp(tab, 3));
+        wear(&ctx, Dress::DirectKeys);
+        assert_eq!(ctx.data(|d| d.get_temp::<i32>(tab)), None);
+        wear(&ctx, look);
+        assert_eq!(ctx.data(|d| d.get_temp::<i32>(tab)), Some(3));
+        wear(&ctx, Dress::DirectKeys);
+        wear(&ctx, Dress::Look(Look::Dial));
+        assert_eq!(ctx.data(|d| d.get_temp::<i32>(tab)), None);
     }
 
     #[test]

@@ -31,7 +31,7 @@ impl HotkeyHandle {
     /// A handle with no watcher behind it, for previews.
     pub fn detached(config: &Config) -> Self {
         HotkeyHandle {
-            control: HotkeyControl::new(Self::bindings_from(config)),
+            control: HotkeyControl::new(Self::bindings_from(config), config.key_source),
             require_focus: Arc::new(AtomicBool::new(config.require_poe2_focus)),
         }
     }
@@ -46,9 +46,14 @@ impl HotkeyHandle {
         )
     }
 
+    pub fn control(&self) -> &HotkeyControl {
+        &self.control
+    }
+
     /// Apply the hotkey-relevant fields of `config` to the running watcher (live).
     pub fn apply_config(&self, config: &Config) {
         self.control.set(Self::bindings_from(config));
+        self.control.set_source(config.key_source);
         self.require_focus
             .store(config.require_poe2_focus, Ordering::Relaxed);
     }
@@ -61,7 +66,7 @@ pub fn spawn_hotkey_watcher(ctx: egui::Context, tx: Sender<Hotkey>) -> HotkeyHan
     use platform::HotkeyEvent;
     // Read-only load so this thread doesn't race the startup write or re-trigger the watcher.
     let config = Config::load_no_write();
-    let control = HotkeyControl::new(HotkeyHandle::bindings_from(&config));
+    let control = HotkeyControl::new(HotkeyHandle::bindings_from(&config), config.key_source);
     let require_focus = Arc::new(AtomicBool::new(config.require_poe2_focus));
     let handle = HotkeyHandle {
         control: control.clone(),
@@ -83,7 +88,7 @@ pub fn spawn_hotkey_watcher(ctx: egui::Context, tx: Sender<Hotkey>) -> HotkeyHan
             synthetic_copy = control.snapshot().quick_needs_synthetic_copy(),
             "listening for hotkeys"
         );
-        // Pre-create the injection device so the first macro/copy avoids the ~250ms uinput wait.
+        // Get typing ready now: a new virtual keyboard takes ~250ms, and KDE may ask to allow it.
         if control.snapshot().quick_needs_synthetic_copy()
             || config.f5_command.is_some()
             || config.macro2_command.is_some()

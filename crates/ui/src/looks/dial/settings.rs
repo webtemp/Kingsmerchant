@@ -684,6 +684,10 @@ impl Screens<'_> {
             edits.changed = true;
             self.app.hotkeys.apply_config(&self.app.config);
         }
+        let rect = sheet.label(ui, "Read the keyboard directly", tips::DIRECT_KEYS);
+        edits.changed |= self.app.direct_keys(|on| {
+            switch(ui, rect, "direct-keys", on);
+        });
         let rect = sheet.label(ui, "Log performance", tips::PERF);
         edits.changed |= switch(ui, rect, "perf", &mut self.app.config.perf_metrics).clicked();
 

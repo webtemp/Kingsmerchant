@@ -494,6 +494,10 @@ impl Screens<'_> {
             edits.changed = true;
             self.app.hotkeys.apply_config(&self.app.config);
         }
+        edits.changed |= self.app.direct_keys(|on| {
+            let resp = switch(ui, "Read the Keyboard Directly", on);
+            tip(ui, &resp, tips::DIRECT_KEYS);
+        });
     }
 
     fn look_page(&mut self, ui: &mut Ui, edits: &mut Edits) {

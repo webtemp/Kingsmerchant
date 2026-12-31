@@ -12,8 +12,6 @@ contents:
   - src: /build/root
     dst: /
     type: tree
-  - src: packaging/linux/80-kingsmerchant-uinput.rules
-    dst: /usr/lib/udev/rules.d/80-kingsmerchant-uinput.rules
 
 scripts:
   postinstall: packaging/linux/postinstall.sh

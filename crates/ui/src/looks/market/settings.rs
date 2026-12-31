@@ -543,6 +543,10 @@ impl Screens<'_> {
             e.changed = true;
             self.app.hotkeys.apply_config(&self.app.config);
         }
+        let r = option_row(ui, "Read the keyboard directly", "", tips::DIRECT_KEYS);
+        e.changed |= self.app.direct_keys(|on| {
+            toggle(ui, r, on);
+        });
     }
 
     fn display_page(&mut self, ui: &mut Ui, e: &mut Edits) {

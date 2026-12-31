@@ -72,7 +72,7 @@ build() {
     cargo build --frozen --release --package kingsmerchant
 }
 
-# No check(): the workspace's tests touch evdev/uinput and DISPLAY, which aren't
+# No check(): the workspace's tests touch evdev and Xvfb, which aren't
 # available in a clean build chroot. Run `cargo test` outside packaging instead.
 
 package() {
@@ -83,6 +83,9 @@ package() {
         "${pkgdir}/usr/share/applications/kingsmerchant.desktop"
     install -Dm644 "assets/kingsmerchant.svg" \
         "${pkgdir}/usr/share/icons/hicolor/scalable/apps/kingsmerchant.svg"
+
+    install -Dm644 "packaging/linux/70-kingsmerchant-uinput.rules" \
+        "${pkgdir}/usr/lib/udev/rules.d/70-kingsmerchant-uinput.rules"
 
     # MIT is not a "common" license on Arch, so its text must ship.
     install -Dm644 "LICENSE-MIT" \

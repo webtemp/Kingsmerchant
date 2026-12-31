@@ -638,6 +638,9 @@ impl Screens<'_> {
             edits.save = true;
             self.app.hotkeys.apply_config(&self.app.config);
         }
+        edits.save |= self.app.direct_keys(|on| {
+            ticked(ui, "Read the keyboard directly", tips::DIRECT_KEYS, on);
+        });
     }
 
     fn look_section(&mut self, ui: &mut Ui, edits: &mut Edits) {
