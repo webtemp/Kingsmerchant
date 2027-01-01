@@ -16,7 +16,7 @@ use super::Screens;
 use crate::looks::common::dropdown;
 use crate::looks::common::markup::mod_rank;
 use crate::looks::common::narrow::{narrow_menu, with_hint};
-use crate::model::{plain_line, MinFilter, StatFilterRow};
+use crate::model::{plain_line, BaseFilter, MinFilter, StatFilterRow};
 use crate::FILTER_DEBOUNCE;
 
 const RESISTANCE_MODES: &[(ResistanceMode, &str, &str)] = &[
@@ -209,12 +209,18 @@ impl Screens<'_> {
     fn type_group(&mut self, ui: &mut Ui, edits: &mut Edits) {
         let app = &mut *self.app;
         let any = |rarity: &str| matches!(rarity, "" | "any");
-        let on = app.ilvl_filter.enabled || app.quality_filter.enabled || !any(&app.rarity_filter);
+        let on = app.ilvl_filter.enabled
+            || app.quality_filter.enabled
+            || app.exact_base()
+            || !any(&app.rarity_filter);
         let head = group(ui, "Type Filters", "", on);
         tip(ui, &head, "Tick or untick all of these");
         if head.clicked() {
             for filter in [&mut app.ilvl_filter, &mut app.quality_filter] {
                 filter.enabled = !on && !filter.min.is_empty();
+            }
+            if let Some(base) = &mut app.base_filter {
+                base.enabled = !on;
             }
             if on {
                 app.rarity_filter = "any".to_string();
@@ -245,6 +251,16 @@ impl Screens<'_> {
         let [level, quality] = halves(indented(ui));
         least(ui, level, "Item Level", &mut app.ilvl_filter, edits);
         least(ui, quality, "Item Quality", &mut app.quality_filter, edits);
+        if let Some(base) = &mut app.base_filter {
+            let id = Id::unique("base-type");
+            let line = indented(ui);
+            let resp = tick_cell(ui, line, &base.label(), base.enabled, id);
+            tip(ui, &resp, BaseFilter::HELP);
+            if resp.clicked() {
+                base.enabled = !base.enabled;
+                edits.changed = true;
+            }
+        }
     }
 
     fn misc_group(&mut self, ui: &mut Ui, edits: &mut Edits) {
@@ -412,6 +428,9 @@ impl Screens<'_> {
         app.quality_filter.enabled = false;
         app.waystone_filter.enabled = false;
         app.rarity_filter = "any".to_string();
+        if let Some(base) = &mut app.base_filter {
+            base.enabled = false;
+        }
         app.price_filter = crate::model::PriceFilterState::default();
         app.filters_edited();
     }

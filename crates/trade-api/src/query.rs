@@ -108,7 +108,7 @@ pub fn build_search_query(
     opts: QueryOptions,
 ) -> SearchRequest {
     let category_opt = category_for(&item.item_class);
-    let (name, type_) = query_name_and_type(item, items, category_opt);
+    let (name, type_) = query_name_and_type(item, items, category_opt, false);
 
     let rarity = rarity_option(&item.rarity).map(OptionFilter::new);
     let type_filters = if category_opt.is_some() || rarity.is_some() {
@@ -251,6 +251,8 @@ pub struct DetailedFilters {
     pub waystone_tier: Option<f64>,
     /// `None` defaults to the item's rarity; `Some("any")` emits no filter.
     pub rarity: Option<String>,
+    /// Keeps a rare to its own base instead of its whole category.
+    pub exact_base: bool,
     pub price: PriceFilter,
     pub resistance_mode: ResistanceMode,
 }
@@ -305,7 +307,7 @@ fn query_with_exact(
     exact: Exact,
 ) -> SearchRequest {
     let category_opt = category_for(&item.item_class);
-    let (name, type_) = query_name_and_type(item, items, category_opt);
+    let (name, type_) = query_name_and_type(item, items, category_opt, f.exact_base);
 
     let trade_filters =
         PriceRange::new(f.price.min, f.price.max, f.price.currency.clone()).map(|price| {
@@ -542,15 +544,22 @@ fn build_equipment_filters(selections: &[EquipmentSelection]) -> Option<Equipmen
     }
 }
 
+/// The base that [`DetailedFilters::exact_base`] would add; `None` where it changes nothing.
+pub fn optional_base(item: &Item, items: &ItemDefinitions) -> Option<String> {
+    let whole_category = item.rarity == Rarity::Rare && category_for(&item.item_class).is_some();
+    whole_category.then(|| name_and_type(item, items).1)?
+}
+
 /// A rare with a known category drops its exact base to search the whole
-/// category; other rarities keep their exact base.
+/// category, unless `exact_base`; other rarities keep their exact base.
 fn query_name_and_type(
     item: &Item,
     items: &ItemDefinitions,
     category: Option<&str>,
+    exact_base: bool,
 ) -> (Option<String>, Option<String>) {
     let (name, type_) = name_and_type(item, items);
-    if category.is_some() && matches!(item.rarity, Rarity::Rare) {
+    if !exact_base && category.is_some() && matches!(item.rarity, Rarity::Rare) {
         (name, None)
     } else {
         (name, type_)

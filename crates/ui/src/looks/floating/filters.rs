@@ -76,7 +76,7 @@ struct Bound<'a> {
     label: String,
     color: Color32,
     enabled: &'a mut bool,
-    min: &'a mut String,
+    min: Option<&'a mut String>,
     max: Option<&'a mut String>,
     docks: bool,
 }
@@ -101,7 +101,10 @@ impl Screens<'_> {
     }
 
     fn chip_count(&self) -> usize {
-        self.app.equipment.len() + 2 + usize::from(self.is_waystone())
+        self.app.equipment.len()
+            + 2
+            + usize::from(self.is_waystone())
+            + usize::from(self.app.base_filter.is_some())
     }
 
     fn has_resistance(&self) -> bool {
@@ -148,7 +151,7 @@ impl Screens<'_> {
                     label: short_label(&r.label).to_string(),
                     color: theme::text(),
                     enabled: &mut r.enabled,
-                    min: &mut r.min,
+                    min: Some(&mut r.min),
                     max: Some(&mut r.max),
                     docks: false,
                 });
@@ -164,11 +167,22 @@ impl Screens<'_> {
                         label: label.to_string(),
                         color: theme::text(),
                         enabled: &mut filter.enabled,
-                        min: &mut filter.min,
+                        min: Some(&mut filter.min),
                         max: None,
                         docks: false,
                     });
                 }
+            }
+            if let Some(base) = &mut self.app.base_filter {
+                chips.push(Bound {
+                    id: Id::unique("general").with("base-type"),
+                    label: base.label(),
+                    color: theme::text(),
+                    enabled: &mut base.enabled,
+                    min: None,
+                    max: None,
+                    docks: false,
+                });
             }
             let mut chips = chips.into_iter();
             for size in sizes {
@@ -241,7 +255,7 @@ impl Screens<'_> {
                         affix()
                     },
                     enabled: &mut r.enabled,
-                    min: &mut r.min,
+                    min: Some(&mut r.min),
                     max: Some(&mut r.max),
                     docks: true,
                 };
@@ -429,15 +443,18 @@ fn bound(ui: &mut Ui, wings: &Wings, blade: &Blade, bound: Bound) -> bool {
             }
             right -= 15.0;
         }
-    } else {
+    } else if bound.min.is_some() {
         let spot = Rect::from_x_y_ranges(right - 13.0..=right + 3.0, rect.y_range());
         draw_plus(ui, spot, theme::dim());
         right -= 15.0;
     }
-    let spot = Rect::from_x_y_ranges(right - FIELD..=right, rect.y_range());
-    changed |= number(ui, spot, bound.id.with("min"), bound.min, "min");
+    if let Some(min) = bound.min {
+        let spot = Rect::from_x_y_ranges(right - FIELD..=right, rect.y_range());
+        changed |= number(ui, spot, bound.id.with("min"), min, "min");
+        right -= FIELD + 6.0;
+    }
 
-    let room = Rect::from_x_y_ranges(rect.min.x + 17.0..=spot.min.x - 6.0, rect.y_range());
+    let room = Rect::from_x_y_ranges(rect.min.x + 17.0..=right, rect.y_range());
     let color = bound.color.gamma_multiply(strength);
     let galley = kit::shrink(ui, &bound.label, 15.0, room.width(), color);
     if galley.elided {

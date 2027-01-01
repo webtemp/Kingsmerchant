@@ -7,7 +7,7 @@ use trade_api::{is_elemental_resistance, DamageMode, MiscState, ResistanceMode};
 use super::Screens;
 use crate::looks::common::dropdown;
 use crate::looks::common::narrow::{narrow_menu, with_hint};
-use crate::model::MinFilter;
+use crate::model::{BaseFilter, MinFilter};
 
 use super::amount::{row_at, ruled};
 use super::item_card::source_color;
@@ -308,8 +308,9 @@ impl Screens<'_> {
     }
 
     pub(super) fn more_height(&self) -> f32 {
-        let rows = if self.is_waystone() { 4.0 } else { 3.0 };
-        rows * MORE_ROW_H
+        let rows =
+            3 + usize::from(self.is_waystone()) + usize::from(self.app.base_filter.is_some());
+        rows as f32 * MORE_ROW_H
             + GROUP_GAP * 2.0
             + 24.0
             + self.app.misc.len().div_ceil(2) as f32 * MISC_ROW_H
@@ -420,6 +421,11 @@ impl Screens<'_> {
             );
             y += MORE_ROW_H;
         }
+        if let Some(base) = &mut self.app.base_filter {
+            let row = row_at(r, y, MORE_ROW_H);
+            changed |= only_base(ui, left, row, base);
+            y += MORE_ROW_H;
+        }
 
         y += GROUP_GAP;
         ruled(ui, r, y);
@@ -525,6 +531,20 @@ fn bound_row(ui: &mut Ui, row: Rect, id: Id, line: &Line, bounds: &mut Bounds) -
     changed |= field(ui, min, id.with("min"), bounds.min, "", edited).changed();
     changed |= field(ui, max, id.with("max"), bounds.max, "", true).changed();
     changed
+}
+
+fn only_base(ui: &mut Ui, left: f32, row: Rect, base: &mut BaseFilter) -> bool {
+    let t = active();
+    let color = if base.enabled { t.ink } else { t.soft };
+    let at = pos2(left + 26.0, row.top() + 19.0);
+    let word = set(ui, at, Align::Min, &base.label(), form(13.0), color);
+    let hit = Rect::from_min_max(
+        pos2(left - 4.0, row.top()),
+        pos2(word.right() + 4.0, row.bottom()),
+    );
+    let mark = pos2(left + 8.0, row.center().y);
+    let id = Id::unique("base-type");
+    tick(ui, mark, hit, id, &mut base.enabled).changed()
 }
 
 fn least(

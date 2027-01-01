@@ -1066,3 +1066,38 @@ fn a_reward_read_off_the_screen_is_priced_like_a_copied_one() {
     assert!(site.app.hint.is_none());
     assert_eq!(site.app.exchange_want_id, "vaal");
 }
+
+#[test]
+fn the_exact_base_is_searched_only_while_ticked() {
+    const RINGS: &str = r#"{"result":[{"id":"accessory","label":"Accessories","entries":[
+        {"type":"Topaz Ring"},{"type":"Ruby Ring"}]}]}"#;
+    let items = ItemDefinitions::from_json(RINGS).unwrap();
+    let mut site = Site::stocked("", StatDefinitions::default(), items).checked(Duration::ZERO);
+    site.price_a_ring();
+    let base = site.app.base_filter.as_ref().unwrap();
+    assert_eq!(base.label(), "Base type: Topaz Ring");
+    assert!(!base.enabled);
+    assert!(searched(&site).get("type").is_none());
+    let (wide, link) = (site.app.current_search(), site.app.trade_url());
+
+    site.app.base_filter.as_mut().unwrap().enabled = true;
+    site.app.filters_edited();
+    assert!(site.app.filter_dirty);
+    assert_eq!(searched(&site)["type"], "Topaz Ring");
+    assert_ne!(site.app.current_search(), wide);
+    assert_ne!(site.app.trade_url(), link);
+    site.app.rerun_query(&site.ctx);
+    site.settle();
+    assert!(site.app.exact_base() && !site.app.filter_dirty);
+
+    site.app.item_text = RING.replace("Topaz", "Ruby");
+    site.app.start_price_check(&site.ctx);
+    site.settle();
+    let base = site.app.base_filter.as_ref().unwrap();
+    assert_eq!((base.name.as_str(), base.enabled), ("Ruby Ring", false));
+
+    site.app.item_text = UNIQUE.to_string();
+    site.app.start_price_check(&site.ctx);
+    site.settle();
+    assert!(site.app.base_filter.is_none());
+}

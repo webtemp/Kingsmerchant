@@ -9,7 +9,7 @@ use trade_api::{is_elemental_resistance, DamageMode, MiscState, ResistanceMode};
 use super::Screens;
 use crate::looks::common::field;
 use crate::looks::common::narrow::{narrow_menu, with_hint};
-use crate::model::{fmt_amount, MinFilter, StatFilterRow};
+use crate::model::{fmt_amount, BaseFilter, MinFilter, StatFilterRow};
 
 use super::item_card::{mod_header, source_text_color, stat_text};
 use super::kit::{
@@ -122,7 +122,7 @@ impl Screens<'_> {
                     help: &looks.help,
                     compact: false,
                     enabled: &mut row.enabled,
-                    min: &mut row.min,
+                    min: Some(&mut row.min),
                     max: Some(&mut row.max),
                 },
             );
@@ -187,7 +187,7 @@ impl Screens<'_> {
                 help: "",
                 compact: true,
                 enabled: &mut row.enabled,
-                min: &mut row.min,
+                min: Some(&mut row.min),
                 max: Some(&mut row.max),
             })
             .collect();
@@ -206,7 +206,21 @@ impl Screens<'_> {
                 help: "",
                 compact: true,
                 enabled,
-                min,
+                min: Some(min),
+                max: None,
+            });
+        }
+        let label = self.app.base_filter.as_ref().map(BaseFilter::label);
+        if let (Some(base), Some(label)) = (&mut self.app.base_filter, &label) {
+            cells.push(RangeRow {
+                id: Id::unique("base-filter").with("base-type"),
+                text: label,
+                color: tone.ink2,
+                note: "",
+                help: BaseFilter::HELP,
+                compact: true,
+                enabled: &mut base.enabled,
+                min: None,
                 max: None,
             });
         }
@@ -369,7 +383,7 @@ struct RangeRow<'a> {
     help: &'a str,
     compact: bool,
     enabled: &'a mut bool,
-    min: &'a mut String,
+    min: Option<&'a mut String>,
     max: Option<&'a mut String>,
 }
 
@@ -382,13 +396,17 @@ fn range_row(ui: &mut Ui, row: RangeRow) -> bool {
         mix(tone.bg, row.color, 0.7)
     };
     let compact = row.compact;
-    let range_w = if row.max.is_some() { RANGE_W } else { MIN_W };
+    let range_w = match (&row.min, &row.max) {
+        (None, _) => 0.0,
+        (_, None) => MIN_W,
+        _ => RANGE_W,
+    };
     let mut job = if compact {
         LayoutJob::simple_singleline(row.text.to_string(), regular(13.0), color)
     } else {
         number_job(row.text, &regular(13.0), &semibold(13.0), color)
     };
-    job.wrap.max_width = width - MARK_W - 4.0 - if compact { MIN_W } else { RANGE_W };
+    job.wrap.max_width = width - MARK_W - 4.0 - if compact { MIN_W.min(range_w) } else { RANGE_W };
     job.wrap.max_rows = if compact { 1 } else { 2 };
     job.wrap.break_anywhere = compact;
     let text = ui.fonts_mut(|f| f.layout_job(job));
@@ -435,6 +453,9 @@ fn range_row(ui: &mut Ui, row: RangeRow) -> bool {
         centred_y(ui.painter(), text_x, rect.center().y, text);
     }
     kit::tip_beside(resp, row.help);
+    let Some(min) = row.min else {
+        return changed;
+    };
 
     let cy = rect.center().y;
     let max_shown = row.max.as_ref().is_some_and(|m| !m.trim().is_empty());
@@ -474,14 +495,14 @@ fn range_row(ui: &mut Ui, row: RangeRow) -> bool {
                 .hint_text(field::hint(hint, medium(13.0), tone.ink3));
             changed |= kit::place(ui, rect, edit).changed();
         };
-    let filled = !row.min.trim().is_empty();
+    let filled = !min.trim().is_empty();
     let align = if hot { Align::Center } else { Align::RIGHT };
     let min_rect = if hot || max_shown {
         min_slot
     } else {
         min_slot.translate(vec2(-6.0, 0.0))
     };
-    edit(ui, ids.0, row.min, min_rect, "min", align);
+    edit(ui, ids.0, min, min_rect, "min", align);
     if let Some(max) = row.max {
         if hot || max_shown {
             let at = slot(right - MAX_W, MAX_W);

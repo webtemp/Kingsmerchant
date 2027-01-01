@@ -8,7 +8,7 @@ use trade_api::{is_elemental_resistance, DamageMode, MiscState, ResistanceMode};
 
 use super::Screens;
 use crate::looks::common::narrow::{narrow_menu, with_hint};
-use crate::model::{fmt_amount, EquipmentRow, MinFilter, StatFilterRow};
+use crate::model::{fmt_amount, BaseFilter, EquipmentRow, MinFilter, StatFilterRow};
 
 use super::figures::bound_of;
 use super::kit::{
@@ -89,6 +89,7 @@ enum Cell {
     Level,
     Quality,
     Rarity,
+    Base,
     Resistances,
     Damage,
 }
@@ -115,6 +116,9 @@ impl Screens<'_> {
             small.push(Cell::Tier);
         }
         small.extend([Cell::Level, Cell::Quality, Cell::Rarity]);
+        if self.app.base_filter.is_some() {
+            small.push(Cell::Base);
+        }
         if self
             .app
             .filters
@@ -239,6 +243,10 @@ impl Screens<'_> {
                     self.app.rarity_filter = RARITIES[i].0.to_string();
                 }
                 changed
+            }
+            Cell::Base => {
+                let base = self.app.base_filter.as_mut();
+                base.is_some_and(|base| base_cell(ui, rect, base))
             }
             Cell::Resistances => {
                 let current = RESISTANCE_MODES
@@ -471,6 +479,33 @@ fn min_cell(
             about: on_item(label, roll),
         },
     )
+}
+
+fn base_cell(ui: &mut Ui, rect: Rect, base: &mut BaseFilter) -> bool {
+    let ink = ink();
+    let y = rect.center().y - 3.5;
+    let resp = ui
+        .interact(rect, Id::unique("base-type"), Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand);
+    if resp.clicked() {
+        base.enabled = !base.enabled;
+    }
+    lamp(
+        ui.painter(),
+        pos2(rect.left() + 5.0, y),
+        base.enabled.then_some(ink.mark),
+    );
+    let color = if base.enabled || resp.hovered() {
+        ink.mark
+    } else {
+        mix(ink.face, ink.mark, 0.74)
+    };
+    let label = base.label();
+    let words = words_for(ui, &label, color, rect.width() - 18.0, rect.height());
+    let at = pos2(rect.left() + 18.0, y);
+    put(ui.painter(), Align2::LEFT_CENTER, at, words);
+    tip(ui, &resp, format!("{label}\n{}", BaseFilter::HELP));
+    resp.clicked()
 }
 
 fn on_item(label: &str, roll: Option<f64>) -> String {

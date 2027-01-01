@@ -464,6 +464,21 @@ impl MinFilter {
     }
 }
 
+/// Keeps the search to the item's own base type.
+#[derive(Debug, Clone)]
+pub(crate) struct BaseFilter {
+    pub(crate) name: String,
+    pub(crate) enabled: bool,
+}
+
+impl BaseFilter {
+    pub(crate) const HELP: &'static str = "Only search this base type, not every item of its kind";
+
+    pub(crate) fn label(&self) -> String {
+        format!("Base type: {}", self.name)
+    }
+}
+
 /// Boolean item attributes for the Miscellaneous section (trade filter id, label).
 pub(crate) const MISC_OPTIONS: &[(&str, &str)] = &[
     ("corrupted", "Corrupted"),

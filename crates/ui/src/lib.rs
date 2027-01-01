@@ -138,6 +138,8 @@ pub struct QuickModeApp {
     waystone_filter: MinFilter,
     /// Selected `type_filters.rarity`; empty = item's own rarity.
     rarity_filter: String,
+    /// Only for items otherwise searched by category.
+    base_filter: Option<model::BaseFilter>,
     misc: Vec<MiscToggle>,
     looks: looks::States,
     craft: craft::Craft,
@@ -258,6 +260,7 @@ impl QuickModeApp {
             ilvl_filter: MinFilter::default(),
             waystone_filter: MinFilter::default(),
             rarity_filter: String::new(),
+            base_filter: None,
             misc: MISC_OPTIONS
                 .iter()
                 .map(|(key, label)| MiscToggle {

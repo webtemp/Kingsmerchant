@@ -2,9 +2,9 @@
 
 use parser::parse_item;
 use trade_api::{
-    build_detailed_query, build_search_query, category_for, DetailedFilters, EquipmentSelection,
-    ItemDefinitions, ListingStatus, MiscSelection, MiscState, PriceFilter, QueryOptions,
-    ResistanceMode, StatDefinitions, StatSelection, StatValue,
+    build_detailed_query, build_search_query, category_for, optional_base, DetailedFilters,
+    EquipmentSelection, ItemDefinitions, ListingStatus, MiscSelection, MiscState, PriceFilter,
+    QueryOptions, ResistanceMode, StatDefinitions, StatSelection, StatValue,
 };
 
 const FIRE_RES: &str = "explicit.stat_3372524247";
@@ -904,4 +904,40 @@ fn a_combined_chaos_resistance_that_does_not_fit_asks_for_the_chaos_part() {
     );
     assert!(!ids.contains(&LIGHTNING_CHAOS), "{ids:?}");
     assert!(req.complexity() <= 100);
+}
+
+#[test]
+fn a_rare_is_kept_to_its_own_base_only_when_asked() {
+    let wand = |rarity: &str, name: &str| {
+        parse_item(&format!("Item Class: Wands\nRarity: {rarity}\n{name}")).unwrap()
+    };
+    let body = |item: &parser::Item, exact_base| {
+        let filters = DetailedFilters {
+            exact_base,
+            ..Default::default()
+        };
+        serde_json::to_value(build_detailed_query(item, &items(), &filters)).unwrap()
+    };
+    for base in ["Volatile Wand", "Exceptional Volatile Wand"] {
+        let rare = wand("Rare", &format!("Pain Fang\n{base}"));
+        let known = optional_base(&rare, &items());
+        assert_eq!(known.as_deref(), Some("Volatile Wand"));
+        let (wide, mut exact) = (body(&rare, false), body(&rare, true));
+        assert!(wide["query"].get("type").is_none());
+        assert_eq!(exact["query"]["type"], "Volatile Wand");
+        exact["query"].as_object_mut().unwrap().remove("type");
+        assert_eq!(wide, exact, "nothing else changes");
+    }
+
+    let unknown = wand("Rare", "Pain Fang\nNew Stick");
+    assert_eq!(optional_base(&unknown, &items()), None);
+    for other in [
+        wand("Magic", "Professor's Volatile Wand of Expertise"),
+        wand("Normal", "Volatile Wand"),
+        wand("Unique", "Some Name\nVolatile Wand"),
+    ] {
+        assert_eq!(optional_base(&other, &items()), None);
+        assert_eq!(body(&other, false)["query"]["type"], "Volatile Wand");
+        assert_eq!(body(&other, false), body(&other, true));
+    }
 }

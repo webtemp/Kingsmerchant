@@ -42,8 +42,9 @@ pub use mods::{Affix, ModDefinitions, ModFamily, ModTier};
 pub use poeprices::PriceEstimate;
 pub use query::{
     build_detailed_query, build_search_query, build_simple_query, category_for,
-    is_elemental_resistance, name_and_type, DetailedFilters, EquipmentSelection, ListingStatus,
-    MiscSelection, MiscState, PriceFilter, QueryOptions, ResistanceMode, StatSelection,
+    is_elemental_resistance, name_and_type, optional_base, DetailedFilters, EquipmentSelection,
+    ListingStatus, MiscSelection, MiscState, PriceFilter, QueryOptions, ResistanceMode,
+    StatSelection,
 };
 pub use rate_limit::{Bucket, RateLimiter};
 pub use scout::{Rates, ScoutLeague, ScoutPrice};

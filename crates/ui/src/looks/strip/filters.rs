@@ -4,7 +4,7 @@ use trade_api::{is_elemental_resistance, DamageMode, MiscState, ResistanceMode};
 use super::Screens;
 use crate::looks::common::dropdown;
 use crate::looks::common::narrow::narrow_menu;
-use crate::model::MinFilter;
+use crate::model::{BaseFilter, MinFilter};
 
 use super::item_card::{source_text_color, stat_color};
 use super::kit::{self, body, line, put, strong, Explain, Tone, RADIUS, ROW};
@@ -105,6 +105,7 @@ impl Screens<'_> {
                 .count()
             + mins.iter().filter(|m| m.value().is_some()).count()
             + usize::from(!price.min.trim().is_empty() || !price.max.trim().is_empty())
+            + usize::from(self.app.exact_base())
     }
 
     pub(super) fn filters_drawer(&mut self, ui: &mut Ui) -> bool {
@@ -250,6 +251,16 @@ impl Screens<'_> {
                 }
             });
         });
+        if let Some(base) = &mut self.app.base_filter {
+            kit::row(ui, 28.0, |ui, rect| {
+                kit::ltr(ui, rect, 6.0, |ui| {
+                    let label = base.label();
+                    changed |= kit::tick(ui, &mut base.enabled, &label)
+                        .tip(BaseFilter::HELP)
+                        .changed();
+                });
+            });
+        }
         changed
     }
 

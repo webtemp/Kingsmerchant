@@ -640,6 +640,7 @@ impl Screens<'_> {
         misc.count()
             + mins.iter().filter(|m| m.value().is_some()).count()
             + usize::from(!price.min.trim().is_empty() || !price.max.trim().is_empty())
+            + usize::from(self.app.exact_base())
     }
 }
 

@@ -15,8 +15,8 @@ use trade_api::{
 use crate::answers::Answers;
 use crate::model::{
     capitalised, fmt_amount, item_hash, open_affix_slots, parse_status, scaled_min, waystone_tier,
-    EquipmentRow, ExchangePhase, MinFilter, ModOrigin, Msg, Narrowing, Phase, PriceFilterState,
-    PriceMode, ScoutPhase, SessionCheck, StatFilterRow, Unnamed,
+    BaseFilter, EquipmentRow, ExchangePhase, MinFilter, ModOrigin, Msg, Narrowing, Phase,
+    PriceFilterState, PriceMode, ScoutPhase, SessionCheck, StatFilterRow, Unnamed,
 };
 use crate::{looks, CopyStatus, QuickModeApp, SAMPLE};
 
@@ -205,6 +205,11 @@ impl QuickModeApp {
             _ => "",
         }
         .to_string();
+        let base = trade_api::optional_base(&item, self.client.items());
+        self.base_filter = base.map(|name| BaseFilter {
+            name,
+            enabled: false,
+        });
         self.price_filter = PriceFilterState::default();
         self.filter_dirty = false;
         // Unidentified items must search the unidentified pool — the trade API
@@ -232,6 +237,7 @@ impl QuickModeApp {
         self.ilvl_filter = MinFilter::default();
         self.waystone_filter = MinFilter::default();
         self.rarity_filter.clear();
+        self.base_filter = None;
         self.price_filter = PriceFilterState::default();
         self.filter_dirty = false;
     }
@@ -567,9 +573,14 @@ impl QuickModeApp {
             item_level: self.ilvl_filter.value(),
             waystone_tier: self.waystone_filter.value(),
             rarity: (!self.rarity_filter.is_empty()).then(|| self.rarity_filter.clone()),
+            exact_base: self.exact_base(),
             price: self.price_filter.to_filter(),
             resistance_mode: self.config.resistance_mode,
         }
+    }
+
+    pub(crate) fn exact_base(&self) -> bool {
+        self.base_filter.as_ref().is_some_and(|b| b.enabled)
     }
 
     /// Typing a bound switches its filter on and clearing it switches it off. Only a change to

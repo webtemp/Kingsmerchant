@@ -9,7 +9,7 @@ use super::Screens;
 use crate::craft::RowCraft;
 use crate::looks::common::dropdown;
 use crate::looks::common::narrow::{narrow_menu, with_hint};
-use crate::model::{MinFilter, StatFilterRow, View};
+use crate::model::{BaseFilter, MinFilter, StatFilterRow, View};
 
 use super::craft::{CRAFT_W, IMAGINED};
 use super::item_card::{self, rank_color, source_color};
@@ -147,7 +147,8 @@ impl Screens<'_> {
                 [&price.min, &price.max, &price.currency]
                     .iter()
                     .any(|t| !t.is_empty()),
-            );
+            )
+            + usize::from(self.app.exact_base());
         let misc = self.app.misc.iter().filter(|m| m.state != MiscState::Any);
         (props, misc.count())
     }
@@ -334,7 +335,8 @@ impl Screens<'_> {
             .item
             .as_ref()
             .is_some_and(|i| i.item_class == "Waystones");
-        let count = 5 + usize::from(is_waystone) + self.app.equipment.len();
+        let has_base = self.app.base_filter.is_some();
+        let count = 5 + usize::from(is_waystone) + usize::from(has_base) + self.app.equipment.len();
         let mut grid = Grid::new(ui, count);
 
         let r = grid.next();
@@ -390,6 +392,9 @@ impl Screens<'_> {
                 "Waystone Tier",
                 &mut self.app.waystone_filter,
             );
+        }
+        if let Some(base) = &mut self.app.base_filter {
+            changed |= base_cell(ui, grid.next(), base);
         }
         for row in &mut self.app.equipment {
             let r = grid.next();
@@ -633,10 +638,14 @@ fn cell_well(r: Rect) -> Rect {
 }
 
 fn cell_label(ui: &Ui, r: Rect, inset: f32, label: &str, live: bool) {
+    cell_words(ui, r, inset, label, live, 2.0 * FIELD_W + 14.0);
+}
+
+fn cell_words(ui: &Ui, r: Rect, inset: f32, label: &str, live: bool, taken: f32) {
     let p = ui.painter();
     strip(p, r, ui.rect_contains_pointer(r));
     let ink = if live { TAN } else { dim(TAN, 0.62) };
-    let room = r.width() - inset - 2.0 * FIELD_W - 14.0;
+    let room = r.width() - inset - taken;
     let g = elided(p, label, caps(15.0), ink, room);
     put_galley(
         p,
@@ -646,8 +655,20 @@ fn cell_label(ui: &Ui, r: Rect, inset: f32, label: &str, live: bool) {
     );
 }
 
+fn base_cell(ui: &mut Ui, r: Rect, base: &mut BaseFilter) -> bool {
+    let label = base.label();
+    cell_words(ui, r, 32.0, &label, base.enabled, 8.0);
+    let hover = ui.interact(r, Id::unique("base-type-row"), Sense::hover());
+    tip(&hover, &format!("{label}\n{}", BaseFilter::HELP));
+    cell_box(ui, r, "Base type", &mut base.enabled)
+}
+
 fn cell_tick(ui: &mut Ui, r: Rect, label: &str, on: &mut bool) -> bool {
     cell_label(ui, r, 32.0, label, *on);
+    cell_box(ui, r, label, on)
+}
+
+fn cell_box(ui: &mut Ui, r: Rect, label: &str, on: &mut bool) -> bool {
     let boxed =
         Rect::from_center_size(pos2(r.left() + 16.0, r.center().y), egui::Vec2::splat(TICK));
     tick(ui, boxed, Id::unique(("cell", label)), on).changed()
