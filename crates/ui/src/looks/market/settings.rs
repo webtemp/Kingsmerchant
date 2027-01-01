@@ -10,7 +10,9 @@ use crate::config::Config;
 use crate::looks::common::colors::{presets, to_hex};
 use crate::looks::common::tips;
 use crate::looks::common::updates::update_link;
-use crate::looks::common::{copy_session_id, session_help, SESSION_REFUSED};
+use crate::looks::common::{
+    copy_session_id, session_help, EXPERIMENTAL, READ_REWARDS, SESSION_REFUSED,
+};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
 use crate::HotkeySlot;
@@ -668,6 +670,14 @@ impl Screens<'_> {
 
         let r = option_row(ui, "Performance metrics in the log", "", tips::PERF);
         e.changed |= toggle(ui, r, &mut self.app.config.perf_metrics).changed();
+
+        ui.add_space(6.0);
+        kit::bar(ui, EXPERIMENTAL, "");
+        let r = option_row(ui, READ_REWARDS, "", tips::READ_REWARDS);
+        e.changed |= self.app.read_rewards(|on| {
+            toggle(ui, r, on);
+        });
+        help(ui, &self.app.read_rewards_note());
 
         let file = help(ui, &format!("Settings file: {}", Config::path().display()));
         tip(&file, tips::CONFIG_FILE);

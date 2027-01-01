@@ -8,7 +8,9 @@ use crate::config::{Config, MAX_CACHE_TTL_SECS};
 use crate::looks::common::colors::{parse_hex, presets, to_hex};
 use crate::looks::common::tips;
 use crate::looks::common::updates::update_link;
-use crate::looks::common::{copy_session_id, session_help, SESSION_REFUSED};
+use crate::looks::common::{
+    copy_session_id, session_help, EXPERIMENTAL, READ_REWARDS, SESSION_REFUSED,
+};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
 use crate::HotkeySlot;
@@ -36,6 +38,7 @@ const PAGE_NAMES: &[(SettingsPage, &str)] = &[
     (SettingsPage::Keys, "Keys"),
     (SettingsPage::Look, "Colours"),
     (SettingsPage::System, "System"),
+    (SettingsPage::Experimental, EXPERIMENTAL),
 ];
 
 const REALMS: &[(&str, &str, &str)] = &[
@@ -214,6 +217,7 @@ impl Screens<'_> {
             SettingsPage::Keys => self.key_settings(ui, &mut rows, &mut edits),
             SettingsPage::Look => self.look_settings(ui, &mut rows, &mut edits),
             SettingsPage::System => self.system_settings(ui, &mut rows, &mut edits),
+            SettingsPage::Experimental => self.experiments(ui, &mut rows, &mut edits),
         }
         self.settings_edges(ui, &wings);
         ui.set_opacity(1.0);
@@ -270,6 +274,7 @@ impl Screens<'_> {
             SettingsPage::Trade | SettingsPage::Look => 6,
             SettingsPage::System if self.app.config.position_mode == "fixed" => 6,
             SettingsPage::System => 4,
+            SettingsPage::Experimental => 2,
         }
     }
 
@@ -835,6 +840,13 @@ impl Screens<'_> {
             _ => &mut theme.overlay_stroke,
         };
         *slot = hex;
+    }
+
+    fn experiments(&mut self, ui: &mut Ui, rows: &mut Rows, edits: &mut Edits) {
+        edits.changed |= self.app.read_rewards(|on| {
+            rows.switch(ui, READ_REWARDS, tips::READ_REWARDS, on);
+        });
+        rows.prose(ui, &self.app.read_rewards_note(), tips::READ_REWARDS);
     }
 
     fn system_settings(&mut self, ui: &mut Ui, rows: &mut Rows, edits: &mut Edits) {

@@ -46,6 +46,7 @@ depends=(
     'xdg-utils'
     'hicolor-icon-theme'
 )
+optdepends=('tesseract-data-eng: price rewards that cannot be copied')
 # `cmake` (+ the base-devel C toolchain) build BoringSSL, pulled in by the
 # `wreq` Cloudflare-bypass transport.
 makedepends=('cargo' 'cmake' 'clang' 'git')

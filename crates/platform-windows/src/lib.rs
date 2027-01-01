@@ -97,6 +97,24 @@ pub fn poe2_window_geometry() -> Option<(i32, i32, i32, i32)> {
     None
 }
 
+pub fn can_read_screen() -> bool {
+    false
+}
+
+pub struct RowShot {
+    _private: (),
+}
+
+pub fn shoot_row_under_cursor() -> anyhow::Result<Option<RowShot>> {
+    Ok(None)
+}
+
+impl RowShot {
+    pub fn read(&self) -> anyhow::Result<Vec<String>> {
+        anyhow::bail!("platform-windows: RowShot::read not yet implemented")
+    }
+}
+
 /// Bring the POE2 window to the foreground. Returns whether it succeeded.
 pub fn focus_poe2() -> bool {
     false

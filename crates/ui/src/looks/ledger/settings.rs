@@ -11,7 +11,9 @@ use crate::looks::common::colors::{parse_hex, presets, to_hex};
 use crate::looks::common::dropdown;
 use crate::looks::common::tips;
 use crate::looks::common::updates::update_link;
-use crate::looks::common::{copy_session_id, field, session_help, SESSION_REFUSED};
+use crate::looks::common::{
+    copy_session_id, field, session_help, EXPERIMENTAL, READ_REWARDS, SESSION_REFUSED,
+};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
 use crate::HotkeySlot;
@@ -106,6 +108,7 @@ impl Screens<'_> {
                 self.hotkey_section(ui, &mut edits);
                 self.look_section(ui, &mut edits);
                 self.trouble_section(ui, &mut edits);
+                self.experimental_section(ui, &mut edits);
                 line(ui, 10.0);
             });
         self.settings_foot(ui);
@@ -769,6 +772,14 @@ impl Screens<'_> {
             4 => &mut theme.overlay_fill,
             _ => &mut theme.overlay_stroke,
         }
+    }
+
+    fn experimental_section(&mut self, ui: &mut Ui, edits: &mut Edits) {
+        section(ui, EXPERIMENTAL);
+        edits.save |= self.app.read_rewards(|on| {
+            ticked(ui, READ_REWARDS, tips::READ_REWARDS, on);
+        });
+        help(ui, &self.app.read_rewards_note());
     }
 
     fn trouble_section(&mut self, ui: &mut Ui, edits: &mut Edits) {

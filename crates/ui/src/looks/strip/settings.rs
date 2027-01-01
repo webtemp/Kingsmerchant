@@ -11,7 +11,9 @@ use crate::config::{Config, ThemeConfig, MAX_CACHE_TTL_SECS};
 use crate::looks::common::colors::{parse_hex, presets, to_hex};
 use crate::looks::common::tips;
 use crate::looks::common::updates::update_link;
-use crate::looks::common::{copy_session_id, session_help, SESSION_REFUSED};
+use crate::looks::common::{
+    copy_session_id, session_help, EXPERIMENTAL, READ_REWARDS, SESSION_REFUSED,
+};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
 use crate::HotkeySlot;
@@ -805,6 +807,14 @@ impl Screens<'_> {
             13.5,
             theme.dim,
         );
+        kit::hairline(ui, 12.0, 10.0);
+        paragraph(ui, EXPERIMENTAL, 15.0, theme.ink);
+        explained(ui, "Rewards", tips::READ_REWARDS, |ui| {
+            edits.save |= self.app.read_rewards(|on| {
+                kit::tick(ui, on, READ_REWARDS);
+            });
+        });
+        paragraph(ui, &self.app.read_rewards_note(), 13.5, theme.dim);
         kit::hairline(ui, 12.0, 10.0);
         paragraph(
             ui,

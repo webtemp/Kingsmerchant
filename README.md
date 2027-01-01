@@ -156,6 +156,9 @@ run; `RUST_LOG=debug` turns on detailed logging.
   Proton game runs). `xclip` reads POE2's clipboard; `xdotool` detects the
   focused POE2 window. Without `xdotool` the Ctrl+C gate never fires.
 - **`wl-clipboard`** (`wl-paste`) to paste from your browser into Settings.
+- **`tesseract`** with its English data (optional) to price rewards POE2 will not
+  copy, such as the Runeshape Combinations list: turn it on in **Settings** under
+  **Experimental**, then hover a row and press Ctrl+C.
 - **`xdg-utils`** (`xdg-open`) for the trade-site / Craft of Exile links.
 - **glibc 2.39+** on x86_64 for the `.deb`, `.rpm` and AppImage. The packages
   install the tools above for you; the AppImage brings all but `xdg-open`.
@@ -213,6 +216,7 @@ panel, and **hot-reloaded** on disk change — hand edits apply live.
 | `median_size`              | How many of the cheapest listings `median` uses: 3, 5 or 10 |
 | `hotkey_*`                 | Rebindable hotkeys (e.g. `"Ctrl+C"`, `"F5"`, `"Escape"`)     |
 | `update_check`             | Ask GitHub once a day whether there is a newer version (`true` / `false`) |
+| `read_rewards_on_screen`   | Price rewards POE2 will not copy by reading the screen (`true` / `false`) |
 | `key_source`               | How hotkeys are noticed: `x11`, or `evdev` to read the keyboard directly |
 | `poesessid`                | Trade-site session cookie — only for the Teleport button     |
 | `look`                     | `market`, `trade-site`, `two-pane`, `strip`, `ledger`, `dial` or `floating` |

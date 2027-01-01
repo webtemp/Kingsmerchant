@@ -128,8 +128,12 @@ fn xclip_write(text: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub(crate) fn wait_bounded(mut child: Child) -> Option<(ExitStatus, Vec<u8>)> {
-    let deadline = Instant::now() + CHILD_TIMEOUT;
+pub(crate) fn wait_bounded(child: Child) -> Option<(ExitStatus, Vec<u8>)> {
+    wait_within(child, CHILD_TIMEOUT)
+}
+
+pub(crate) fn wait_within(mut child: Child, timeout: Duration) -> Option<(ExitStatus, Vec<u8>)> {
+    let deadline = Instant::now() + timeout;
     let stdout = match child.stdout.take() {
         Some(pipe) => read_until(pipe, deadline),
         None => Some(Vec::new()),

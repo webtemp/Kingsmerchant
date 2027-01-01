@@ -14,7 +14,7 @@ use crate::looks::common::colors::{parse_hex, presets, to_hex};
 use crate::looks::common::dropdown;
 use crate::looks::common::tips;
 use crate::looks::common::updates::update_link;
-use crate::looks::common::{copy_session_id, field, session_help};
+use crate::looks::common::{copy_session_id, field, session_help, EXPERIMENTAL, READ_REWARDS};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
 use crate::HotkeySlot;
@@ -438,6 +438,18 @@ impl Screens<'_> {
                 edits.restart = true;
             }
         });
+        ui.add_space(8.0);
+        rule(ui);
+        ui.add_space(8.0);
+        let title = line(ui, EXPERIMENTAL, semibold(14.0), Tone::of(ui).ink, 200.0);
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
+        centred_y(ui.painter(), rect.left(), rect.center().y, title);
+        explained(ui, READ_REWARDS, tips::READ_REWARDS, "", |ui| {
+            edits.changed |= self.app.read_rewards(|on| {
+                switch(ui, on);
+            });
+        });
+        fine_print(ui, &self.app.read_rewards_note());
         ui.add_space(8.0);
         let path = format!("Saved in {}", Config::path().display());
         kit::tip(fine_print(ui, &path), tips::CONFIG_FILE);

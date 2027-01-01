@@ -12,5 +12,7 @@ pub(crate) mod potential;
 mod settings;
 pub(crate) mod tips;
 
-pub(crate) use settings::{copy_session_id, session_help, SESSION_REFUSED};
+pub(crate) use settings::{
+    copy_session_id, session_help, EXPERIMENTAL, READ_REWARDS, SESSION_REFUSED,
+};
 pub(crate) mod updates;

@@ -72,6 +72,8 @@ pub struct Config {
     pub unfold: String,
     /// Ask GitHub once a day whether there is a newer version.
     pub update_check: bool,
+    /// Read a reward row off the screen when Ctrl+C copies nothing. Needs `tesseract`.
+    pub read_rewards_on_screen: bool,
     /// Emit the per-second overlay performance log.
     pub perf_metrics: bool,
     /// `POESESSID` cookie (32-hex); sent only to pathofexile.com. Treat like a password.
@@ -162,6 +164,7 @@ impl Default for Config {
             fixed_y: 100,
             unfold: "listings".to_string(),
             update_check: true,
+            read_rewards_on_screen: false,
             perf_metrics: false,
             poesessid: None,
             impersonate: false,
@@ -666,6 +669,14 @@ mod tests {
         assert_eq!(back.cache_ttl_secs, DEFAULT_CACHE_TTL_SECS);
         assert_eq!(back.hotkey_quick, "Ctrl+C");
         assert_eq!(back.trade_status, "securable");
+    }
+
+    #[test]
+    fn reading_the_screen_is_off_until_asked_for() {
+        let read = |json: &str| serde_json::from_str::<Config>(json).expect("valid config");
+        assert!(!Config::default().read_rewards_on_screen);
+        assert!(!read(r#"{"hotkey_quick":"F9"}"#).read_rewards_on_screen);
+        assert!(read(r#"{"read_rewards_on_screen":true}"#).read_rewards_on_screen);
     }
 
     #[test]

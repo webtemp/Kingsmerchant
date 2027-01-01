@@ -57,6 +57,10 @@ restart.";
 pub(crate) const UPDATES: &str = "\
 Asks GitHub once a day whether there is a newer version, and tells you here and when the game \
 starts. It never downloads or installs anything by itself.";
+pub(crate) const READ_REWARDS: &str = "\
+For rewards the game won't copy, such as the Runeshape Combinations of an expedition remnant. When \
+nothing is copied, the app reads the row under your mouse off the screen and prices it. The \
+picture never leaves your computer.";
 pub(crate) const GET_UPDATE: &str = "Opens the download page in your browser.";
 pub(crate) const PERF: &str = "\
 Writes the frame rate, the slowest frame and the number of resizes to the log every second, if the \

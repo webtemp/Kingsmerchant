@@ -17,7 +17,9 @@ use crate::looks::common::colors::{presets, to_hex};
 use crate::looks::common::dropdown;
 use crate::looks::common::tips;
 use crate::looks::common::updates::update_link;
-use crate::looks::common::{copy_session_id, session_help, SESSION_REFUSED};
+use crate::looks::common::{
+    copy_session_id, session_help, EXPERIMENTAL, READ_REWARDS, SESSION_REFUSED,
+};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
 use crate::HotkeySlot;
@@ -623,6 +625,13 @@ impl Screens<'_> {
         let perf = switch(ui, "Log Performance Metrics", perf);
         tip(ui, &perf, tips::PERF);
         edits.changed |= perf.changed();
+        ui.add_space(6.0);
+        heading(ui, EXPERIMENTAL);
+        edits.changed |= self.app.read_rewards(|on| {
+            let resp = switch(ui, READ_REWARDS, on);
+            tip(ui, &resp, tips::READ_REWARDS);
+        });
+        note(ui, &self.app.read_rewards_note());
         ui.add_space(6.0);
         heading(ui, "About");
         let check = switch(

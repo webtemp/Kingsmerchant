@@ -26,6 +26,7 @@ pub(super) enum SettingsPage {
     Keys,
     Look,
     System,
+    Experimental,
 }
 
 #[derive(Default)]

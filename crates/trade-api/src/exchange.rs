@@ -70,6 +70,10 @@ impl CurrencyDefinitions {
         self.by_name.get(name.trim())
     }
 
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.by_name.keys().map(String::as_str)
+    }
+
     /// Icon URL for an exchange id such as `exalted`.
     pub fn icon(&self, id: &str) -> Option<&str> {
         self.icons.get(id).map(String::as_str)

@@ -1048,3 +1048,21 @@ fn an_unlisted_unidentified_unique_can_still_be_searched_by_its_base() {
     assert_eq!(query.get("name"), None);
     assert_eq!(query["type"], "Diamond");
 }
+
+#[test]
+fn a_reward_read_off_the_screen_is_priced_like_a_copied_one() {
+    let mut site = Site::new();
+    let (tx, rx) = channel();
+    site.app.hotkey_rx = rx;
+    let read = |line: &str| Hotkey::Read {
+        lines: vec![line.to_string()],
+    };
+    tx.send(read("nothing known here")).unwrap();
+    site.app.pump(&site.ctx);
+    assert!(site.app.hint.is_some() && site.app.item.is_none());
+
+    tx.send(read("@ 1X Vaal Orb")).unwrap();
+    site.app.pump(&site.ctx);
+    assert!(site.app.hint.is_none());
+    assert_eq!(site.app.exchange_want_id, "vaal");
+}

@@ -13,6 +13,9 @@ pub(crate) const SESSION_CARE: &str =
 
 pub(crate) const SESSION_REFUSED: &str = "Refused: expired, or copied from pathofexile2.com.";
 
+pub(crate) const EXPERIMENTAL: &str = "Experimental";
+pub(crate) const READ_REWARDS: &str = "Price rewards you can't copy";
+
 const NOTHING_TO_PASTE: &str =
     "Nothing to paste. Copy the value first. If you did, install wl-clipboard.";
 
@@ -31,6 +34,24 @@ impl QuickModeApp {
             Ok(false) => {}
             Ok(true) => self.settings_note = note.map(str::to_string),
         }
+    }
+
+    pub(crate) fn read_rewards(&mut self, switch: impl FnOnce(&mut bool)) -> bool {
+        let was = self.config.read_rewards_on_screen;
+        switch(&mut self.config.read_rewards_on_screen);
+        let changed = self.config.read_rewards_on_screen != was;
+        if changed {
+            self.hotkeys.apply_config(&self.config);
+        }
+        changed
+    }
+
+    pub(crate) fn read_rewards_note(&self) -> String {
+        if self.config.read_rewards_on_screen && !platform::can_read_screen() {
+            return "Tesseract is missing. Install tesseract and its English data.".to_string();
+        }
+        let key = &self.config.hotkey_quick;
+        format!("Hover a Runeshape Combinations row and press {key}. Needs tesseract.")
     }
 
     pub(crate) fn set_session_id(&mut self, sid: &str, ctx: &egui::Context) {

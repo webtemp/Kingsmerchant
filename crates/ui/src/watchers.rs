@@ -6,7 +6,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use platform::{HotkeyBindings, HotkeyControl};
+use platform::{HotkeyBindings, HotkeyControl, RowShot};
 
 use crate::config::{self, Config};
 use crate::model::{item_hash, normalize_item_text};
@@ -25,6 +25,7 @@ const CONFIG_DEBOUNCE: Duration = Duration::from_millis(200);
 pub struct HotkeyHandle {
     control: HotkeyControl,
     require_focus: Arc<AtomicBool>,
+    read_screen: Arc<AtomicBool>,
 }
 
 impl HotkeyHandle {
@@ -33,6 +34,7 @@ impl HotkeyHandle {
         HotkeyHandle {
             control: HotkeyControl::new(Self::bindings_from(config), config.key_source),
             require_focus: Arc::new(AtomicBool::new(config.require_poe2_focus)),
+            read_screen: Arc::new(AtomicBool::new(config.read_rewards_on_screen)),
         }
     }
 
@@ -56,6 +58,8 @@ impl HotkeyHandle {
         self.control.set_source(config.key_source);
         self.require_focus
             .store(config.require_poe2_focus, Ordering::Relaxed);
+        self.read_screen
+            .store(config.read_rewards_on_screen, Ordering::Relaxed);
     }
 }
 
@@ -68,9 +72,11 @@ pub fn spawn_hotkey_watcher(ctx: egui::Context, tx: Sender<Hotkey>) -> HotkeyHan
     let config = Config::load_no_write();
     let control = HotkeyControl::new(HotkeyHandle::bindings_from(&config), config.key_source);
     let require_focus = Arc::new(AtomicBool::new(config.require_poe2_focus));
+    let read_screen = Arc::new(AtomicBool::new(config.read_rewards_on_screen));
     let handle = HotkeyHandle {
         control: control.clone(),
         require_focus: require_focus.clone(),
+        read_screen: read_screen.clone(),
     };
 
     std::thread::spawn(move || {
@@ -146,11 +152,12 @@ pub fn spawn_hotkey_watcher(ctx: egui::Context, tx: Sender<Hotkey>) -> HotkeyHan
                     let copy = platform::begin_item_copy();
                     // Taken on the press, before POE2 can copy, so a later owner change is this copy.
                     let baseline = platform::clipboard_generation();
-                    let (tx, ctx, last, require_focus, control) = (
+                    let (tx, ctx, last, require_focus, read_screen, control) = (
                         tx.clone(),
                         ctx.clone(),
                         last_seen.clone(),
                         require_focus.clone(),
+                        read_screen.clone(),
                         control.clone(),
                     );
                     std::thread::spawn(move || {
@@ -158,6 +165,9 @@ pub fn spawn_hotkey_watcher(ctx: egui::Context, tx: Sender<Hotkey>) -> HotkeyHan
                             tracing::info!("price-check hotkey ignored — POE2 not focused");
                             return;
                         }
+                        let shot = read_screen
+                            .load(Ordering::Relaxed)
+                            .then(|| std::thread::spawn(platform::shoot_row_under_cursor));
                         copy.wait_for_chat();
                         // Synthesize the copy BEFORE showing the popup: the popup grabs
                         // keyboard focus, so a synth Ctrl+C sent afterwards lands on the
@@ -187,7 +197,7 @@ pub fn spawn_hotkey_watcher(ctx: egui::Context, tx: Sender<Hotkey>) -> HotkeyHan
                             Hotkey::Item { text }
                         } else {
                             tracing::info!("clipboard: no new item → ignored (POE2 didn't copy)");
-                            Hotkey::Missed
+                            shot.map_or(Hotkey::Missed, read_row)
                         };
                         let _ = tx.send(outcome);
                         ctx.request_repaint();
@@ -295,6 +305,18 @@ fn read_config_change(path: &Path) -> Option<(Result<Config, String>, u64)> {
     }
 }
 
+fn read_row(shot: std::thread::JoinHandle<anyhow::Result<Option<RowShot>>>) -> Hotkey {
+    let shot = shot.join().unwrap_or(Ok(None));
+    match shot.and_then(|shot| shot.map(|s| s.read()).transpose()) {
+        Ok(Some(lines)) => Hotkey::Read { lines },
+        Ok(None) => Hotkey::Missed,
+        Err(e) => {
+            tracing::warn!(error = %format!("{e:#}"), "could not read the row under the cursor");
+            Hotkey::Missed
+        }
+    }
+}
+
 /// Poll the clipboard until it holds a parseable POE2 item that is a fresh copy:
 /// different text, or the same text re-copied (clipboard owner changed since `baseline`).
 /// On timeout return `None` (→ retry hint) so a failed copy never silently shows the old item.
@@ -380,6 +402,19 @@ mod tests {
         std::fs::write(&path, "{").expect("broken edit");
         assert!(read_config_change(&path).expect("reported").0.is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reading_the_screen_follows_the_setting_live() {
+        let mut config = Config::default();
+        let handle = HotkeyHandle::detached(&config);
+        let reads = || handle.read_screen.load(Ordering::Relaxed);
+        assert!(!reads());
+        for on in [true, false] {
+            config.read_rewards_on_screen = on;
+            handle.apply_config(&config);
+            assert_eq!(reads(), on);
+        }
     }
 
     fn saved_config(name: &str) -> (PathBuf, config::ConfigFile, Vec<u8>) {

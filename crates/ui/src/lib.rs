@@ -9,6 +9,7 @@ mod looks;
 mod model;
 mod pages;
 mod query;
+mod reading;
 mod watchers;
 
 #[cfg(test)]
@@ -71,6 +72,10 @@ pub enum Hotkey {
     CopyStarted,
     Item {
         text: String,
+    },
+    /// Nothing was copied, but these lines are on screen under the cursor.
+    Read {
+        lines: Vec<String>,
     },
     /// No item before the timeout — usually POE2 skipping the copy on a static cursor.
     Missed,
@@ -649,6 +654,44 @@ impl QuickModeApp {
         }
     }
 
+    fn item_arrived(&mut self, text: String, ctx: &egui::Context) {
+        self.hint = None;
+        self.copy_status = None;
+        self.awaiting_copy = false;
+        // Always re-show the popup; only the API call is de-duped.
+        self.pop_requested = true;
+        self.looks.popped();
+        self.craft.close_picker();
+        let hash = item_hash(&text);
+        if self.last_query_hash == Some(hash) {
+            // Same item → keep cached results; refresh only if stale (TTL 0 = always stale).
+            let ttl = Duration::from_secs(u64::from(self.config.cache_ttl_secs));
+            let stale = !self.cached_results_usable()
+                || self.last_query_at.is_none_or(|t| t.elapsed() >= ttl);
+            if stale {
+                tracing::info!("same item, cache stale → refreshing");
+                self.rerun_query(ctx);
+            } else {
+                tracing::info!("same item, cache fresh → re-showing cached results");
+            }
+        } else {
+            self.item_text = text;
+            self.view = View::Item;
+            self.looks.item_copied();
+            self.start_price_check(ctx);
+        }
+    }
+
+    fn copy_missed(&mut self) {
+        self.awaiting_copy = false;
+        self.pop_requested = true;
+        self.hint = Some(
+            "No item copied — nudge the mouse over the item, then press \
+             Ctrl+C again. (POE2 skips the copy when the cursor is still.)"
+                .to_string(),
+        );
+    }
+
     /// Drain the hotkey + price-check channels. Side-effect only; safe to call every frame.
     pub fn pump(&mut self, ctx: &egui::Context) {
         self.fire_debounced_session_check(ctx);
@@ -662,42 +705,16 @@ impl QuickModeApp {
                     self.awaiting_copy = true;
                     self.pop_requested = true;
                 }
-                Hotkey::Item { text } => {
-                    self.hint = None;
-                    self.copy_status = None;
-                    self.awaiting_copy = false;
-                    // Always re-show the popup; only the API call is de-duped.
-                    self.pop_requested = true;
-                    self.looks.popped();
-                    self.craft.close_picker();
-                    let hash = item_hash(&text);
-                    if self.last_query_hash == Some(hash) {
-                        // Same item → keep cached results; refresh only if stale (TTL 0 = always stale).
-                        let ttl = Duration::from_secs(u64::from(self.config.cache_ttl_secs));
-                        let stale = !self.cached_results_usable()
-                            || self.last_query_at.is_none_or(|t| t.elapsed() >= ttl);
-                        if stale {
-                            tracing::info!("same item, cache stale → refreshing");
-                            self.rerun_query(ctx);
-                        } else {
-                            tracing::info!("same item, cache fresh → re-showing cached results");
-                        }
-                    } else {
-                        self.item_text = text;
-                        self.view = View::Item;
-                        self.looks.item_copied();
-                        self.start_price_check(ctx);
+                Hotkey::Item { text } => self.item_arrived(text, ctx),
+                Hotkey::Read { lines } => {
+                    let name = reading::reward_in(&lines, self.client.currencies().names());
+                    tracing::info!(?lines, ?name, "read the row under the cursor");
+                    match name.map(reading::as_item_text) {
+                        Some(text) => self.item_arrived(text, ctx),
+                        None => self.copy_missed(),
                     }
                 }
-                Hotkey::Missed => {
-                    self.awaiting_copy = false;
-                    self.pop_requested = true;
-                    self.hint = Some(
-                        "No item copied — nudge the mouse over the item, then press \
-                         Ctrl+C again. (POE2 skips the copy when the cursor is still.)"
-                            .to_string(),
-                    );
-                }
+                Hotkey::Missed => self.copy_missed(),
                 Hotkey::Close => {
                     // Alt+Tab leaves the popup for good.
                     if self.alt_held || !self.craft.takes_close() {

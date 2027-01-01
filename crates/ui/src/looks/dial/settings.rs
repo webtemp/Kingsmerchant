@@ -7,7 +7,9 @@ use crate::config::{Config, MAX_CACHE_TTL_SECS};
 use crate::looks::common::colors::{parse_hex, presets, to_hex};
 use crate::looks::common::tips;
 use crate::looks::common::updates::update_link;
-use crate::looks::common::{copy_session_id, field, session_help, SESSION_REFUSED};
+use crate::looks::common::{
+    copy_session_id, field, session_help, EXPERIMENTAL, READ_REWARDS, SESSION_REFUSED,
+};
 use crate::looks::LOOK_TIP;
 use crate::model::SessionCheck;
 use crate::HotkeySlot;
@@ -34,6 +36,7 @@ enum Page {
     Popup,
     Keys,
     Look,
+    Experimental,
 }
 
 const PAGES: &[(Page, &str)] = &[
@@ -42,6 +45,7 @@ const PAGES: &[(Page, &str)] = &[
     (Page::Popup, "Popup"),
     (Page::Keys, "Keys"),
     (Page::Look, "Colours"),
+    (Page::Experimental, EXPERIMENTAL),
 ];
 
 const TRADE_STATUSES: &[(&str, &str)] = &[
@@ -303,6 +307,7 @@ impl Screens<'_> {
             Page::Popup => self.popup_page(ui, &mut sheet, &mut edits),
             Page::Keys => self.keys_page(ui, &mut sheet, &mut edits),
             Page::Look => self.look_page(ui, &mut sheet, &mut edits),
+            Page::Experimental => self.experimental_page(ui, &mut sheet, &mut edits),
         }
 
         let y = full.top() + HEIGHT - 27.0;
@@ -362,7 +367,8 @@ impl Screens<'_> {
 
     fn selector(&mut self, ui: &Ui, dial: &Dial) -> Page {
         let ink = ink();
-        let angle = |i: usize| (2.0 - i as f32) * 23.0_f32.to_radians();
+        let middle = (PAGES.len() - 1) as f32 / 2.0;
+        let angle = |i: usize| (middle - i as f32) * 20.0_f32.to_radians();
         let id = Id::unique("settings-page");
         let mut current = ui.data(|d| d.get_temp::<usize>(id)).unwrap_or(0);
         for (i, (_, word)) in PAGES.iter().enumerate() {
@@ -763,6 +769,14 @@ impl Screens<'_> {
             "Click a key, then press the new one. Esc cancels. The macros type their text into \
              the game's chat.",
         );
+    }
+
+    fn experimental_page(&mut self, ui: &mut Ui, sheet: &mut Sheet, edits: &mut Edits) {
+        let rect = sheet.label(ui, READ_REWARDS, tips::READ_REWARDS);
+        edits.changed |= self.app.read_rewards(|on| {
+            switch(ui, rect, "read-rewards", on);
+        });
+        sheet.note(ui, &self.app.read_rewards_note());
     }
 
     fn look_page(&mut self, ui: &mut Ui, sheet: &mut Sheet, edits: &mut Edits) {
