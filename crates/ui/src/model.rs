@@ -12,11 +12,20 @@ const MAX_AFFIXES_PER_GROUP: usize = 3;
 const MAX_LOW_AFFIXES_PER_GROUP: usize = 2;
 
 /// Open prefix and suffix slots on a rare item, as `(prefix, suffix)`; non-rares have none.
+pub(crate) fn is_magic_flask(item: &Item) -> bool {
+    let flask = matches!(
+        item.item_class.as_str(),
+        "Life Flasks" | "Mana Flasks" | "Charms"
+    );
+    flask && item.rarity == Rarity::Magic
+}
+
 pub(crate) fn open_affix_slots(item: &Item) -> (usize, usize) {
-    if item.rarity != Rarity::Rare {
+    let max = if is_magic_flask(item) {
+        1
+    } else if item.rarity != Rarity::Rare {
         return (0, 0);
-    }
-    let max = if matches!(item.item_class.as_str(), "Tablet" | "Jewels") {
+    } else if matches!(item.item_class.as_str(), "Tablet" | "Jewels") {
         MAX_LOW_AFFIXES_PER_GROUP
     } else {
         MAX_AFFIXES_PER_GROUP
@@ -805,13 +814,18 @@ mod tests {
     }
 
     #[test]
-    fn magic_only_classes_never_report_open_slots() {
-        for class in ["Life Flasks", "Mana Flasks", "Charms", "Relics"] {
-            assert_eq!(
-                open_affix_slots(&item_with_class(class, "Magic", 1, 1)),
-                (0, 0),
-                "{class} is Magic-only and must report no open slots"
-            );
+    fn flasks_have_one_affix_per_group() {
+        for class in ["Life Flasks", "Mana Flasks", "Charms"] {
+            let open = |prefixes, suffixes| {
+                open_affix_slots(&item_with_class(class, "Magic", prefixes, suffixes))
+            };
+            assert_eq!(open(1, 1), (0, 0), "{class}");
+            assert_eq!(open(1, 0), (0, 1), "{class}");
+            assert_eq!(open(0, 1), (1, 0), "{class}");
+        }
+        for class in ["Relics", "Rings"] {
+            let item = item_with_class(class, "Magic", 1, 0);
+            assert_eq!(open_affix_slots(&item), (0, 0), "{class}");
         }
     }
 

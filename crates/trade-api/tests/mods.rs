@@ -40,7 +40,7 @@ fn tiers_count_down_from_the_highest_level() {
 // A magic item's name has its base in the middle.
 const MAGIC_BASES: &str = r#"{"result":[{"id":"any","label":"Any","entries":[
     {"type":"Cultist Focus"},{"type":"Sapphire"},{"type":"Serrated Quiver"},
-    {"type":"Branched Spear"},{"type":"Disintegrating Maul"},{"type":"Volatile Wand"}]}]}"#;
+    {"type":"Branched Spear"},{"type":"Disintegrating Maul"},{"type":"Volatile Wand"},{"type":"Colossal Life Flask"}]}]}"#;
 
 // Mods whose tier the data numbers differently or no longer lets roll on that base.
 const CHANGED: [(&str, &str); 10] = [
@@ -91,7 +91,7 @@ fn tier_numbers_agree_with_the_game() {
     }
     let differ: Vec<_> = differ.iter().map(|(f, n)| (&**f, &**n)).collect();
     assert_eq!(differ, CHANGED);
-    assert_eq!(agreed, 92);
+    assert_eq!(agreed, 94);
 }
 
 #[test]
@@ -121,4 +121,38 @@ fn a_tier_is_written_at_its_lowest_roll() {
     assert_eq!(third.name.as_deref(), Some("of the Volcano"));
     assert_eq!(third.tier, Some(3));
     assert!(fire.lowest(99).is_none());
+}
+
+#[test]
+fn flasks_and_charms_roll_only_their_own_mods() {
+    let recovery = ["FlaskRecoveryAmount", "FlaskRecoverySpeed"];
+    for (base, own) in [
+        (
+            "Ultimate Life Flask",
+            "(91-100)% more Recovery if used while on Low Life",
+        ),
+        (
+            "Ultimate Mana Flask",
+            "(91-100)% more Recovery if used while on Low Mana",
+        ),
+        ("Ruby Charm", "(36-40)% increased Duration"),
+    ] {
+        let families = mods().rollable(base);
+        let prefixes = groups(&families, Affix::Prefix);
+        assert!(recovery.iter().all(|g| prefixes.iter().any(|p| p == g)));
+        assert!(!prefixes.iter().any(|g| g == "IncreasedLife"), "{base}");
+        assert_eq!(
+            groups(&families, Affix::Suffix),
+            [
+                "FlaskChargesUsed",
+                "FlaskGainCharge",
+                "FlaskNumCharges",
+                "FlaskRechargeRate"
+            ]
+        );
+        let best: Vec<_> = families.iter().map(|f| f.tiers[0].text.as_str()).collect();
+        assert!(best.contains(&own), "{base}");
+    }
+    let helmet = mods().rollable(HELMET);
+    assert!(!groups(&helmet, Affix::Suffix).contains(&"FlaskChargesUsed".to_string()));
 }

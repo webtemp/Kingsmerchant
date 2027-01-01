@@ -7,8 +7,8 @@ use trade_api::{Affix, LocalContext, ModDefinitions, Price};
 
 use crate::answers::Search;
 use crate::model::{
-    build_equipment_rows, fmt_amount, open_affix_slots, scaled_min, EquipmentRow, Phase,
-    StatFilterRow,
+    build_equipment_rows, fmt_amount, is_magic_flask, open_affix_slots, scaled_min, EquipmentRow,
+    Phase, StatFilterRow,
 };
 use crate::query::affix_key;
 use crate::QuickModeApp;
@@ -422,7 +422,7 @@ fn imagined_at(mods: &[Imagined], own: usize, index: usize) -> Option<usize> {
 
 fn changeable(item: &Item) -> bool {
     let sealed = |flag: &String| matches!(flag.as_str(), "Sanctified" | "Unmodifiable");
-    item.rarity == Rarity::Rare
+    (item.rarity == Rarity::Rare || is_magic_flask(item))
         && !(item.corrupted || item.mirrored || item.unidentified || item.basic_format)
         && !item.flags.iter().any(sealed)
 }
@@ -444,7 +444,7 @@ impl QuickModeApp {
     }
 
     pub(crate) fn rolled_base(&self, known: &ModDefinitions, item: &Item) -> Option<String> {
-        let raw = item.base_type.as_deref()?;
+        let raw = item.base_type.as_deref().or(item.name.as_deref())?;
         if known.knows(raw) {
             return Some(raw.to_string());
         }

@@ -1,6 +1,6 @@
 [package]
 name = "platform-linux"
-version = "0.6.6"
+version = "0.7.0"
 description = "Linux platform glue for kingsmerchant: X11 or evdev hotkeys, X11 clipboard, uinput or XTest typing, tray."
 edition.workspace = true
 license.workspace = true

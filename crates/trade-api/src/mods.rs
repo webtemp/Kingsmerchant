@@ -42,11 +42,19 @@ impl Affix {
     }
 }
 
+// Required in the saved file, so one from before flasks were kept is asked for again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Domain {
+    Gear,
+    Jewel,
+    Flask,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 struct Base {
     tags: Vec<String>,
-    #[serde(default)]
-    jewel: bool,
+    domain: Domain,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -59,8 +67,7 @@ struct Entry {
     // The first tag the base has decides; empty means it never rolls.
     #[serde(default)]
     rolls: Vec<(String, bool)>,
-    #[serde(default)]
-    jewel: bool,
+    domain: Domain,
     #[serde(skip)]
     shape: String,
 }
@@ -68,7 +75,7 @@ struct Entry {
 impl Entry {
     fn rolls_on(&self, base: &Base) -> bool {
         let decides = self.rolls.iter().find(|(tag, _)| base.tags.contains(tag));
-        self.jewel == base.jewel && decides.is_some_and(|(_, rolls)| *rolls)
+        self.domain == base.domain && decides.is_some_and(|(_, rolls)| *rolls)
     }
 }
 
@@ -287,17 +294,21 @@ fn read<T: for<'a> Deserialize<'a>>(
 fn read_bases(json: &str) -> Result<BTreeMap<String, Base>, Error> {
     let mut bases = BTreeMap::new();
     for (_, raw) in read::<RawBase>("base_items", json)? {
-        let jewel = raw.domain == "misc" && raw.item_class == "Jewel";
-        let odd = matches!(raw.item_class.as_str(), "HiddenItem" | "FishingRod");
-        let gear = raw.domain == "item" && !odd;
+        let domain = match (raw.domain.as_str(), raw.item_class.as_str()) {
+            ("item", "HiddenItem" | "FishingRod") => continue,
+            ("item", _) => Domain::Gear,
+            ("misc", "Jewel") => Domain::Jewel,
+            ("flask", _) => Domain::Flask,
+            _ => continue,
+        };
         // Time-Lost jewels word their modifiers differently from this data.
         let radius = raw.tags.iter().any(|t| t == "radius_jewel");
         let Some(name) = raw.name.filter(|n| !n.is_empty()) else {
             continue;
         };
-        if (gear || jewel) && !radius {
+        if !radius {
             let tags = raw.tags;
-            bases.entry(name).or_insert(Base { tags, jewel });
+            bases.entry(name).or_insert(Base { tags, domain });
         }
     }
     Ok(bases)
@@ -314,7 +325,13 @@ fn read_mods(json: &str) -> Result<Vec<Entry>, Error> {
         let (Some(name), Some(text)) = (raw.name, raw.text) else {
             continue;
         };
-        if text.is_empty() || !matches!(raw.domain.as_str(), "item" | "misc" | "desecrated") {
+        let domain = match raw.domain.as_str() {
+            "item" | "desecrated" => Domain::Gear,
+            "misc" => Domain::Jewel,
+            "flask" => Domain::Flask,
+            _ => continue,
+        };
+        if text.is_empty() {
             continue;
         }
         let normal = raw.domain != "desecrated" && !raw.is_essence_only;
@@ -326,7 +343,7 @@ fn read_mods(json: &str) -> Result<Vec<Entry>, Error> {
             level: raw.required_level,
             groups: raw.groups,
             rolls: weights.map(|w| (w.tag, w.weight > 0)).collect(),
-            jewel: raw.domain == "misc",
+            domain,
             shape: String::new(),
         });
     }
@@ -424,6 +441,8 @@ mod tests {
         "c":{"name":"Time-Lost Ruby","domain":"misc","item_class":"Jewel",
              "tags":["radius_jewel","default"]},
         "d":{"name":"Rod","domain":"item","item_class":"FishingRod","tags":["default"]},
+        "f":{"name":"Life Flask","domain":"flask","item_class":"LifeFlask",
+             "tags":["life_flask","flask","default"]},
         "e":{"name":"Vaal Orb","domain":"undefined","item_class":"Currency","tags":["default"]}}"#;
 
     const MODS: &str = r#"{
@@ -445,6 +464,9 @@ mod tests {
         "Jewel":{"name":"of Haste","domain":"misc","generation_type":"suffix","required_level":1,
             "groups":["Haste"],"text":"(10-8)% reduced Delay",
             "spawn_weights":[{"tag":"strjewel","weight":1},{"tag":"default","weight":0}]},
+        "Flask":{"name":"of the Brewer","domain":"flask","generation_type":"suffix",
+            "groups":["FlaskChargesUsed"],"text":"(29-27)% reduced Charges per use",
+            "spawn_weights":[{"tag":"default","weight":1}]},
         "Unique":{"name":"","domain":"item","generation_type":"unique","text":"Magic"},
         "Silent":{"name":"Mute","domain":"item","generation_type":"prefix","text":null}}"#;
 
@@ -500,6 +522,7 @@ mod tests {
         let life = ["1 +(20-29) to maximum Life", "2 +(10-19) to maximum Life"];
         assert_eq!(texts("Iron Hat"), life);
         assert_eq!(texts("Ruby"), ["1 (10-8)% reduced Delay"]);
+        assert_eq!(texts("Life Flask"), ["1 (29-27)% reduced Charges per use"]);
         for left_out in ["Time-Lost Ruby", "Rod", "Vaal Orb", "Nothing"] {
             assert!(!known().knows(left_out), "{left_out}");
         }
@@ -612,6 +635,18 @@ mod tests {
         assert_eq!(up.asked(), ["mods", "bases"]);
         assert_eq!(folder.start(&up).await, (1, true));
         assert_eq!(up.asked().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_copy_saved_before_flasks_were_kept_is_replaced() {
+        let (folder, up) = (Folder::new("mods-old"), Site::new(true, true));
+        std::fs::create_dir_all(&folder.0).unwrap();
+        let old = r#"{"bases":{"Iron Hat":{"tags":["helmet"],"jewel":false}},
+            "mods":[{"name":"Hale","text":"+5 to maximum Life","affix":"prefix","level":1,
+                "groups":["Life"],"rolls":[["helmet",true]],"jewel":false}]}"#;
+        std::fs::write(folder.0.join(FILE), old).unwrap();
+        assert_eq!(folder.start(&up).await, (1, true));
+        assert_eq!(up.asked(), ["mods", "bases"]);
     }
 
     #[tokio::test]

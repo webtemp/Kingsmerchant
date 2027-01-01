@@ -1,4 +1,4 @@
-use trade_api::{Affix, ModDefinitions, ResistanceMode, StatDefinitions};
+use trade_api::{Affix, ItemDefinitions, ModDefinitions, ResistanceMode, StatDefinitions};
 
 use super::*;
 use crate::craft::{Comparison, Outcome, RowCraft, Slot};
@@ -38,8 +38,29 @@ fn bow() -> String {
     BOW.replace("--------\nCorrupted", "")
 }
 
+const FLASK_BASES: &str = r#"{"result":[{"id":"flask","label":"Flasks","entries":[
+    {"type":"Ultimate Life Flask"},{"type":"Ultimate Mana Flask"},{"type":"Ruby Charm"}]}]}"#;
+const INSTANT: &str =
+    "{ Prefix Modifier \"Effervescent\" (Tier: 2) }\n24(24-27)% of Recovery applied Instantly";
+const FEWER_CHARGES: &str =
+    "{ Suffix Modifier \"of the Distiller\" (Tier: 3) }\n24(26-24)% reduced Charges per use";
+
+fn flask(class: &str, name: &str, mods: &str) -> String {
+    format!(
+        "Item Class: {class}\nRarity: Magic\n{name}\n--------\nQuality: +7% (augmented)\n\
+         --------\nItem Level: 81\n--------\n{mods}\n"
+    )
+}
+
+fn life_flask() -> String {
+    let name = "Effervescent Ultimate Life Flask of the Distiller";
+    flask("Life Flasks", name, &format!("{INSTANT}\n{FEWER_CHARGES}"))
+}
+
 fn unpriced(text: &str) -> Site {
-    let mut site = Site::with("", StatDefinitions::from_json(STATS).unwrap());
+    let stats = StatDefinitions::from_json(STATS).unwrap();
+    let bases = ItemDefinitions::from_json(FLASK_BASES).unwrap();
+    let mut site = Site::stocked("", stats, bases);
     site.app.session_status = SessionCheck::Valid(None);
     let mut site = site.checked(Duration::ZERO);
     site.app
@@ -1199,5 +1220,64 @@ fn whatever_is_tried_the_real_item_comes_back() {
             assert!(!site.app.filter_dirty);
             assert_eq!(site.requests().0, sent);
         }
+    }
+}
+
+#[test]
+fn both_mods_of_a_flask_can_be_swapped() {
+    let mut site = priced(&life_flask());
+    let real = site.state();
+    let (instant, charges) = (
+        "#% of Recovery applied Instantly",
+        "#% increased Charges per use",
+    );
+    for label in [instant, charges] {
+        let craft = site.app.row_craft(site.row(label));
+        assert!(matches!(craft, RowCraft::Swap(_)), "{label}");
+    }
+    let prefix = Slot::Swap(site.modifier("applied Instantly"));
+    site.imagine_tier(prefix, "increased Amount Recovered", 2);
+    assert!(site.shown(instant).is_none());
+    assert_eq!(site.min("#% increased Amount Recovered"), "71");
+
+    let suffix = Slot::Swap(site.modifier("reduced Charges per use"));
+    site.imagine_tier(suffix, "reduced Charges per use", 2);
+    let row = site.row(charges);
+    assert_eq!((row.min.as_str(), row.max.as_str()), ("", "-27"));
+    site.draw();
+
+    site.app.forget_all_imagined(&site.ctx);
+    assert_eq!(site.state(), real);
+}
+
+#[test]
+fn a_flask_has_room_for_one_mod_of_each_kind() {
+    for (class, name, mods) in [
+        ("Life Flasks", "Effervescent Ultimate Life Flask", INSTANT),
+        ("Mana Flasks", "Effervescent Ultimate Mana Flask", INSTANT),
+        (
+            "Charms",
+            "Analyst's Ruby Charm",
+            "{ Prefix Modifier \"Analyst's\" (Tier: 4) }\n22(21-25)% increased Duration",
+        ),
+    ] {
+        let mut site = priced(&flask(class, name, mods));
+        assert_eq!(site.app.free_slots(Affix::Prefix), 0, "{class}");
+        assert_eq!(site.app.free_slots(Affix::Suffix), 1, "{class}");
+        assert!(site.shown("# Empty Suffix Modifiers").is_none());
+        site.imagine_tier(SUFFIX, "increased Charges gained", 2);
+        assert_eq!(site.min("#% increased Charges gained"), "55", "{class}");
+        assert_eq!(site.app.free_slots(Affix::Suffix), 0, "{class}");
+    }
+}
+
+#[test]
+fn a_corrupted_flask_or_another_magic_item_cannot_be_changed() {
+    let corrupted = format!("{}--------\nCorrupted\n", life_flask());
+    let magic_helmet = helmet(81, FIRE)
+        .replace("Rarity: Rare\nGhoul Star\n", "Rarity: Magic\n")
+        .replace("Sentinel Greathelm", "Sentinel Greathelm of the Volcano");
+    for text in [corrupted, magic_helmet] {
+        assert!(!priced(&text).app.craft.ready(), "{text}");
     }
 }

@@ -853,7 +853,11 @@ impl QuickModeApp {
         }
 
         // Open affix slots on a craftable rare: min is the open count, off by default.
-        let (empty_prefixes, empty_suffixes) = open_affix_slots(item);
+        let (empty_prefixes, empty_suffixes) = if item.rarity == Rarity::Rare {
+            open_affix_slots(item)
+        } else {
+            (0, 0)
+        };
         if empty_prefixes > 0 {
             rows.push(count_row(
                 EMPTY_PREFIX_STAT,
