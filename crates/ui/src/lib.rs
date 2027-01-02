@@ -2,6 +2,7 @@
 
 pub mod config;
 
+mod advisor;
 mod answers;
 mod asking;
 mod craft;
@@ -18,6 +19,7 @@ mod app_tests;
 pub use looks::{Look, Surface, SurfaceFrame};
 pub use watchers::{spawn_config_watcher, spawn_hotkey_watcher, HotkeyHandle};
 
+use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -144,6 +146,7 @@ pub struct QuickModeApp {
     looks: looks::States,
     craft: craft::Craft,
     answers: answers::Answers,
+    advisor: advisor::Advisor,
     unnamed: Option<model::Unnamed>,
     /// The settings surface is showing the look picker.
     picking_look: bool,
@@ -166,6 +169,8 @@ pub struct QuickModeApp {
     rates_task: TaskSlot,
     rates: Option<PriceRates>,
     rates_for: Option<String>,
+    /// One of each currency met so far in Exalted, by league.
+    units: HashMap<String, HashMap<String, f64>>,
     phase: Phase,
     pages: pages::Pages,
     tx: Sender<(u64, Msg)>,
@@ -272,6 +277,7 @@ impl QuickModeApp {
             looks: looks::States::default(),
             craft: craft::Craft::default(),
             answers: answers::Answers::default(),
+            advisor: advisor::Advisor::default(),
             unnamed: None,
             picking_look: false,
             asking_direct_keys: None,
@@ -291,6 +297,7 @@ impl QuickModeApp {
             rates_task: TaskSlot::default(),
             rates: None,
             rates_for: None,
+            units: HashMap::new(),
             phase: Phase::Idle,
             pages: pages::Pages::default(),
             tx,
@@ -532,6 +539,7 @@ impl QuickModeApp {
     pub(crate) fn session_edited(&mut self, ctx: &egui::Context) {
         self.session_gen = self.session_gen.wrapping_add(1);
         self.session_check_at = None;
+        self.drop_advice();
         let sid = self.config.poesessid.as_deref().unwrap_or_default();
         self.session_status = match trade_api::poesessid_format(sid) {
             trade_api::SessionIdFormat::Empty => SessionCheck::Idle,
@@ -655,6 +663,9 @@ impl QuickModeApp {
         if let Some(at) = rate_limit_wake(Instant::now(), self.client.retry_in()) {
             self.wake_at(ctx, at);
         }
+        if self.advisor.running() {
+            self.wake_at(ctx, Instant::now() + RATE_LIMIT_TICK);
+        }
     }
 
     fn item_arrived(&mut self, text: String, ctx: &egui::Context) {
@@ -772,6 +783,11 @@ impl QuickModeApp {
                     }
                     self.refresh_rates(ctx);
                 }
+                Msg::Advised(result) => {
+                    if self.advisor.awaits(gen) {
+                        self.advised(*result, ctx);
+                    }
+                }
                 Msg::Page(page, result) => {
                     if fresh {
                         self.page_arrived(page, result, ctx);
@@ -828,15 +844,7 @@ impl QuickModeApp {
                     };
                     self.refresh_rates(ctx);
                 }
-                Msg::Rates(currency, rates) => {
-                    if let (true, Some(rates)) = (fresh, rates) {
-                        self.rates = Some(PriceRates {
-                            league: self.config.league.clone(),
-                            currency,
-                            rates,
-                        });
-                    }
-                }
+                Msg::Rates(rates) => self.keep_rates(rates, fresh),
                 Msg::Icons(icons) => {
                     self.offer_icons(icons);
                     let url = self.item.as_ref().and_then(|item| self.named_icon(item));
@@ -944,6 +952,7 @@ impl QuickModeApp {
         }
         let look_changed = new.look != self.config.look;
         self.config = new;
+        self.drop_stale_advice();
         if look_changed {
             self.look_changed(ctx);
         }

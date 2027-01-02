@@ -35,6 +35,10 @@ whole time, and the overlay stays hidden until your first copy.
 - 🎚️ **Detailed stat filters** — a live panel with a toggle per mod, per-mod
   minimum rolls, price range, rarity/resistance handling, and misc flags. Edits
   re-run the search automatically.
+- 🔮 **What should I craft?** — add or swap a mod on a rare or magic item to see
+  what it would sell for, or let the app try promising mods, ten at a time, and rank
+  them by the price they add. It compares prices, not your odds of rolling them.
+  Market look only.
 - 💱 **Bulk currency exchange** — stackables are priced from the trades players
   made on the in-game Currency Exchange in the last full hour, with poe2scout for the history.
 - 🤖 **ML price estimate** — a poeprices.info machine-learning badge for rares,
@@ -58,6 +62,26 @@ whole time, and the overlay stays hidden until your first copy.
 <div align="center">
 <img src="assets/screenshots/market.png" width="480" alt="Price check in the Market look: price estimate, stat filters and the cheapest listings" /><br/><sub><b>Market</b>, the default look</sub>
 </div>
+
+### 🔮 What should I craft?
+
+<div align="center">
+<img src="assets/screenshots/craft.png" width="480" alt="A crossbow worth 2 chaos, with the suffixes that would raise its price the most" /><br/><sub>A crossbow worth 2 chaos, and what one more suffix could make it worth</sub>
+</div>
+
+1. Copy a rare or magic item with a free prefix or suffix. You can change its
+   mods first, to plan from a better roll.
+2. Click **What should I craft?**. In one to two minutes it looks at more expensive
+   items like yours and tries the ten most promising mods, each at the best tier the
+   item level allows.
+3. Click a result to put it on the item and see those listings. **Try More** tests
+   the next ten, and **Ask Again** looks for the next free slot.
+
+Corrupted items can't be crafted on, but you can still swap their mods to compare
+prices.
+
+Essence, desecrated and league mods are included and labelled. Half of the trade
+site's request limit stays free for your own searches.
 
 One item in the other looks, with sample data. Switch between them in game.
 

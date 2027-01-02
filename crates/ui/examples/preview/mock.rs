@@ -1,6 +1,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
@@ -29,6 +30,15 @@ pub(crate) enum Mode {
     RateLimited,
     FirstUnpriced,
     SecondPage(Trouble),
+    Crafting(Scan),
+}
+
+// How the craft advisor's scan goes after a few mods.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Scan {
+    Finishes,
+    Waits,
+    TurnedAway,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -39,16 +49,34 @@ pub(crate) enum Trouble {
     Limited,
 }
 
+// What the searches of a scan find: (price, currency, listed). The first three are the item and the scouts.
+const SCANNED: [(u32, &str, usize); 11] = [
+    (20, "exalted", 247),
+    (60, "exalted", 88),
+    (160, "exalted", 52),
+    (45, "exalted", 131),
+    (2, "divine", 18),
+    (26, "exalted", 2),
+    (0, "exalted", 0),
+    (32, "exalted", 64),
+    (18, "exalted", 40),
+    (95, "exalted", 1),
+    (24, "exalted", 12),
+];
+const HALF_USED: &str = "X-Rate-Limit-Policy: s\r\nX-Rate-Limit-Rules: Ip\r\n\
+    X-Rate-Limit-Ip: 10:60:60\r\nX-Rate-Limit-Ip-State: 6:60:0\r\n";
 const LISTED: usize = 34;
 const PER_PAGE: usize = 10;
 
 pub(crate) fn serve(mode: Mode, art: bool) -> Result<String> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let base = format!("http://{}", listener.local_addr()?);
+    let searches = Arc::new(AtomicUsize::new(0));
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
+            let searches = Arc::clone(&searches);
             std::thread::spawn(move || {
-                let _ = handle(stream, mode, art);
+                let _ = handle(stream, mode, art, &searches);
             });
         }
     });
@@ -97,7 +125,11 @@ fn respond(path: &str, mode: Mode, art: bool) -> (u16, String) {
                 429,
                 r#"{"error":{"code":3,"message":"Rate limit exceeded"}}"#.to_string(),
             ),
-            Mode::Normal | Mode::NoScout | Mode::FirstUnpriced | Mode::SecondPage(_) => {
+            Mode::Normal
+            | Mode::NoScout
+            | Mode::FirstUnpriced
+            | Mode::SecondPage(_)
+            | Mode::Crafting(_) => {
                 let ids: Vec<String> = (0..LISTED).map(|i| format!("{i:064}")).collect();
                 let body = serde_json::json!({"id": "q", "result": ids, "total": 247});
                 (200, body.to_string())
@@ -105,8 +137,8 @@ fn respond(path: &str, mode: Mode, art: bool) -> (u16, String) {
         };
     }
     if let Some(rest) = path.strip_prefix("/api/trade2/fetch/") {
-        let ids = rest.split('?').next().unwrap_or_default();
-        return fetch(ids, mode, art);
+        let (ids, query) = rest.split_once('?').unwrap_or((rest, ""));
+        return fetch(ids, query, mode, art);
     }
     if path.starts_with("/api/trade2/exchange") {
         return (200, EXCHANGE.to_string());
@@ -140,8 +172,32 @@ fn respond(path: &str, mode: Mode, art: bool) -> (u16, String) {
     (404, "{}".to_string())
 }
 
-fn fetch(ids: &str, mode: Mode, art: bool) -> (u16, String) {
+fn scanned(search: usize, scan: Scan) -> (u16, String, &'static str) {
+    if search > 0 {
+        std::thread::sleep(Duration::from_millis(700));
+    }
+    if search == 6 && scan == Scan::TurnedAway {
+        return (403, String::new(), "cf-mitigated: challenge\r\n");
+    }
+    if search == 8 {
+        return (500, "{}".to_string(), "");
+    }
+    let total = SCANNED[search % SCANNED.len()].2;
+    let ids: Vec<String> = (0..total.min(PER_PAGE))
+        .map(|i| format!("{i:064}"))
+        .collect();
+    let body = serde_json::json!({"id": format!("scan{search}"), "result": ids, "total": total});
+    let headers = match scan {
+        Scan::Waits if search == 5 => HALF_USED,
+        _ => "",
+    };
+    (200, body.to_string(), headers)
+}
+
+fn fetch(ids: &str, query: &str, mode: Mode, art: bool) -> (u16, String) {
     static FAILED: AtomicBool = AtomicBool::new(false);
+    let scan = query.split("query=scan").nth(1).unwrap_or_default();
+    let scan = scan.split('&').next().and_then(|n| n.parse::<usize>().ok());
     let places: Vec<usize> = ids.split(',').filter_map(|id| id.parse().ok()).collect();
     let second = places.first() == Some(&PER_PAGE);
     let trouble = match mode {
@@ -176,6 +232,22 @@ fn fetch(ids: &str, mode: Mode, art: bool) -> (u16, String) {
                 listing["listing"]["price"]["amount"] = (n as f64 / 2.0 - 1.5).into();
                 listing["item"]["name"] = name.into();
             }
+            if let (Mode::Crafting(_), Some(search)) = (mode, scan) {
+                let (amount, currency, _) = SCANNED[search % SCANNED.len()];
+                listing["listing"]["price"]["amount"] = amount.into();
+                listing["listing"]["price"]["currency"] = currency.into();
+                // Attack and melee skills, and Vampiric Sand Disks.
+                if search == 1 || search == 2 {
+                    listing["item"]["extended"]["hashes"] = serde_json::json!({
+                        "crafted": [["crafted.stat_3035140377", [0]]],
+                        "explicit": [
+                            ["explicit.stat_9187492", [0]],
+                            ["explicit.stat_2092597503", [1]],
+                            ["explicit.stat_4084872391", [1]],
+                        ],
+                    });
+                }
+            }
             if trouble == Some(Trouble::Unpriced) || (mode == Mode::FirstUnpriced && page == 0) {
                 listing["listing"]["price"] = serde_json::Value::Null;
             }
@@ -185,7 +257,7 @@ fn fetch(ids: &str, mode: Mode, art: bool) -> (u16, String) {
     (200, serde_json::json!({ "result": listings }).to_string())
 }
 
-fn handle(mut stream: TcpStream, mode: Mode, art: bool) -> Result<()> {
+fn handle(mut stream: TcpStream, mode: Mode, art: bool, searches: &AtomicUsize) -> Result<()> {
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut first = String::new();
     reader.read_line(&mut first)?;
@@ -210,15 +282,22 @@ fn handle(mut stream: TcpStream, mode: Mode, art: bool) -> Result<()> {
             String::from_utf8_lossy(&body)
         );
     }
-    let (status, reply) = respond(path, mode, art);
-    let retry = if status == 429 {
-        "Retry-After: 30\r\n"
-    } else {
-        ""
+    let (status, reply, extra) = match mode {
+        Mode::Crafting(scan) if path.starts_with("/api/trade2/search") => {
+            scanned(searches.fetch_add(1, Ordering::Relaxed), scan)
+        }
+        _ => {
+            let (status, reply) = respond(path, mode, art);
+            let retry = match status {
+                429 => "Retry-After: 30\r\n",
+                _ => "",
+            };
+            (status, reply, retry)
+        }
     };
     write!(
         stream,
-        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n{retry}Content-Length: {}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
         reply.len()
     )?;
     stream.write_all(reply.as_bytes())?;

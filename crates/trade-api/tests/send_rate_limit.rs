@@ -1,6 +1,7 @@
 //! `TradeClient::send` rate-limit gating under a paused tokio clock.
 
 use std::collections::VecDeque;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -8,7 +9,8 @@ use async_trait::async_trait;
 use tokio::time::Instant;
 use trade_api::http::{HttpRequest, HttpResponse, HttpTransport};
 use trade_api::{
-    ClientConfig, CurrencyDefinitions, Error, ItemDefinitions, StatDefinitions, TradeClient,
+    ClientConfig, CurrencyDefinitions, DetailedFilters, Error, ItemDefinitions, PriceCheck,
+    StatDefinitions, TradeClient,
 };
 
 type Sent = Arc<Mutex<Vec<Instant>>>;
@@ -24,7 +26,7 @@ struct Recorder {
 
 #[async_trait]
 impl HttpTransport for Recorder {
-    async fn execute(&self, _request: HttpRequest) -> Result<HttpResponse, Error> {
+    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse, Error> {
         self.sent.lock().unwrap().push(Instant::now());
         let status = self.statuses.lock().unwrap().pop_front().unwrap_or(200);
         match status {
@@ -35,7 +37,11 @@ impl HttpTransport for Recorder {
         Ok(HttpResponse {
             status,
             headers: self.headers.clone(),
-            body: r#"{"result":[]}"#.into(),
+            body: if request.url.contains("/search/") {
+                r#"{"id":"q","result":["a"],"total":1}"#.into()
+            } else {
+                r#"{"result":[]}"#.into()
+            },
         })
     }
 }
@@ -240,6 +246,80 @@ async fn teleport_does_not_retry_a_429() {
     let err = client.teleport_to_hideout("tok").await.unwrap_err();
     assert!(matches!(err, Error::Api { status: 429, .. }), "{err:?}");
     assert_eq!(Instant::now(), start);
+    assert_eq!(sent.lock().unwrap().len(), 1);
+    assert_eq!(client.retry_in(), Some(Duration::from_secs(2)));
+}
+
+async fn background(client: &TradeClient<Recorder>) -> Result<PriceCheck, Error> {
+    let text = "Item Class: Rings\nRarity: Rare\nHonour Spiral\nTopaz Ring\n";
+    let item = parser::parse_item(text).unwrap();
+    let filters = DetailedFilters::default();
+    let simplify = AtomicBool::new(false);
+    client
+        .price_check_in_background(&item, &filters, 10, &simplify)
+        .await
+}
+
+#[tokio::test(start_paused = true)]
+async fn background_checks_do_not_wait_for_unknown_limits() {
+    let (client, sent) = client_limited("", &[], &[]);
+    let start = Instant::now();
+    for _ in 0..5 {
+        background(&client).await.unwrap();
+    }
+    assert_eq!(Instant::now(), start);
+    assert_eq!(sent.lock().unwrap().len(), 10);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_background_wait_leaves_the_user_half_and_is_no_rate_limit() {
+    let (client, sent) = client_limited("6:10:60", &[], &[]);
+    let client = Arc::new(client);
+    let t0 = Instant::now();
+    background(&client).await.unwrap();
+    client.fetch(&ids(), "q").await.unwrap();
+    client.fetch(&ids(), "q").await.unwrap();
+
+    let scan = tokio::spawn({
+        let client = Arc::clone(&client);
+        async move { background(&client).await }
+    });
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(sent.lock().unwrap().len(), 4);
+    assert_eq!(client.background_wait(), Some(Duration::from_secs(9)));
+    assert_eq!(client.retry_in(), None);
+
+    client.fetch(&ids(), "q").await.unwrap();
+    assert_eq!(Instant::now() - t0, Duration::from_secs(1), "no wait");
+
+    scan.await.unwrap().unwrap();
+    let sent = sent.lock().unwrap();
+    assert_eq!(sent[5] - t0, Duration::from_secs(10));
+    assert_eq!(client.background_wait(), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_aborted_background_wait_is_forgotten() {
+    let (client, sent) = client(&[], &[]);
+    let client = Arc::new(client);
+    background(&client).await.unwrap();
+    let scan = tokio::spawn({
+        let client = Arc::clone(&client);
+        async move { background(&client).await }
+    });
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(client.background_wait(), Some(Duration::from_secs(9)));
+    scan.abort();
+    assert!(scan.await.unwrap_err().is_cancelled());
+    assert_eq!(client.background_wait(), None);
+    assert_eq!(sent.lock().unwrap().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_background_check_turned_away_is_not_sent_again() {
+    let (client, sent) = client_limited("100:10:60", &[429], &[]);
+    let err = background(&client).await.unwrap_err();
+    assert!(err.is_lockout(), "{err:?}");
     assert_eq!(sent.lock().unwrap().len(), 1);
     assert_eq!(client.retry_in(), Some(Duration::from_secs(2)));
 }

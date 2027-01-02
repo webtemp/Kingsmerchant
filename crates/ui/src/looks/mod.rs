@@ -131,11 +131,17 @@ pub(crate) struct States {
     strip: strip::State,
     trade_site: trade_site::State,
     two_pane: two_pane::State,
+    tallest: Option<f32>,
 }
 
 impl States {
+    fn tallest(&self) -> f32 {
+        self.tallest.unwrap_or(1300.0)
+    }
+
     pub(crate) fn popped(&mut self) {
         self.floating.shown();
+        self.market.let_go();
     }
 
     pub(crate) fn item_copied(&mut self) {
@@ -144,7 +150,7 @@ impl States {
 
     pub(crate) fn next_item(&mut self) {
         self.ledger.next_item();
-        self.market.filter_body_h = 0.0;
+        self.market.next_item();
     }
 }
 
@@ -254,6 +260,16 @@ impl QuickModeApp {
         self.config.look.design().resting_height
     }
 
+    // Call before `show`: how tall a surface can be and still be on screen.
+    pub fn limit_height(&mut self, tallest: f32) {
+        self.looks.tallest = Some(tallest);
+    }
+
+    // Set: the popup's top edge stays where it is, with room for this height below it.
+    pub fn held_height(&self) -> Option<f32> {
+        self.looks.market.held_height()
+    }
+
     pub fn open_look_picker(&mut self) {
         self.picking_look = true;
         self.recording_hotkey = None;
@@ -272,6 +288,7 @@ impl QuickModeApp {
     pub(crate) fn look_changed(&mut self, ctx: &Context) {
         self.looks = States::default();
         // Only the Market look can show and undo them.
+        self.drop_advice();
         self.forget_all_imagined(ctx);
         self.view = View::Item;
         tracing::info!(look = self.config.look.id(), "look changed");

@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::mods::ModDefinitions;
 use crate::query::StatSelection;
 
-/// How "Adds # to # Fire/Cold/Lightning Damage" rolls are matched.
+/// How rolls that add fire, cold or lightning damage are matched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum DamageMode {
@@ -22,24 +22,49 @@ pub struct StatRange {
 
 const PHYSICAL: usize = 3;
 const TYPES: [&str; 4] = ["fire", "cold", "lightning", "physical"];
-const TO_ATTACKS: [&str; 4] = [
+const TO_ATTACKS: &[&str] = &[
     "explicit.stat_1573130764",
     "explicit.stat_4067062424",
     "explicit.stat_1754445556",
     "explicit.stat_3032590688",
 ];
-const ON_WEAPONS: [&str; 4] = [
+const ON_WEAPONS: &[&str] = &[
     "explicit.stat_709508406",
     "explicit.stat_1037193709",
     "explicit.stat_3336890334",
     "explicit.stat_1940865751",
 ];
 
+// "Gain #% of Damage as Extra": every type rolls the same values.
+const AS_EXTRA: &[&str] = &[
+    "explicit.stat_3015669065",
+    "explicit.stat_2505884597",
+    "explicit.stat_3278136794",
+    "explicit.stat_4019237939",
+];
+const AS_EXTRA_WITH_SPELLS: &[&str] = &[
+    "explicit.stat_1321054058",
+    "explicit.stat_825116955",
+    "explicit.stat_323800555",
+];
+const AS_EXTRA_WITHOUT_WARD: &[&str] = &[
+    "explicit.stat_589361270",
+    "explicit.stat_2888350852",
+    "explicit.stat_457920946",
+];
+
 // Above the level of any tier: where the best roll of the best tier sits.
 const TOP: f64 = 100.0;
 
-fn family(id: &str) -> Option<(&'static [&'static str; 4], usize)> {
-    [&TO_ATTACKS, &ON_WEAPONS]
+fn family(id: &str) -> Option<(&'static [&'static str], usize)> {
+    let families = [
+        TO_ATTACKS,
+        ON_WEAPONS,
+        AS_EXTRA,
+        AS_EXTRA_WITH_SPELLS,
+        AS_EXTRA_WITHOUT_WARD,
+    ];
+    families
         .into_iter()
         .find_map(|ids| Some((ids, ids.iter().position(|i| *i == id)?)))
 }
@@ -61,9 +86,10 @@ pub fn equal_damage(
         DamageMode::Exact => return Vec::new(),
         DamageMode::AnyElement if own == PHYSICAL => return Vec::new(),
         DamageMode::AnyElement => 0..PHYSICAL,
-        DamageMode::WithPhysical => 0..TYPES.len(),
+        DamageMode::WithPhysical => 0..ids.len(),
     };
-    let to_attacks = *ids == TO_ATTACKS;
+    let to_attacks = ids == TO_ATTACKS;
+    let by_tier = to_attacks || ids == ON_WEAPONS;
     let ladder = |at: usize| {
         known.map_or_else(Vec::new, |(mods, base)| {
             ladder(mods, base, TYPES[at], to_attacks)
@@ -74,7 +100,7 @@ pub fn equal_damage(
         .map(|at| {
             let to = ladder(at);
             let equal = |v: f64| {
-                if at == own {
+                if at == own || !by_tier {
                     v
                 } else {
                     (convert(&from, &to, v) * 2.0).floor() / 2.0
@@ -201,6 +227,27 @@ mod tests {
             equal_damage(&lightning(26.0), DamageMode::AnyElement, None).len(),
             3
         );
+    }
+
+    #[test]
+    fn damage_gained_as_extra_counts_the_same_for_every_type() {
+        let equal = |id: &str, mode| {
+            let mut roll = lightning(53.0);
+            roll.id = id.to_string();
+            let equal = equal_damage(&roll, mode, None).into_iter();
+            equal.map(|r| (r.id, r.min)).collect::<Vec<_>>()
+        };
+        let same = |ids: &[&str]| -> Vec<_> {
+            let ids = ids.iter().map(|id| (id.to_string(), Some(53.0)));
+            ids.collect()
+        };
+        let gained = AS_EXTRA[2];
+        assert_eq!(equal(gained, DamageMode::WithPhysical), same(AS_EXTRA));
+        assert_eq!(equal(gained, DamageMode::AnyElement), same(&AS_EXTRA[..3]));
+        assert_eq!(equal(gained, DamageMode::Exact), []);
+        for ids in [AS_EXTRA_WITH_SPELLS, AS_EXTRA_WITHOUT_WARD] {
+            assert_eq!(equal(ids[0], DamageMode::WithPhysical), same(ids));
+        }
     }
 
     #[test]

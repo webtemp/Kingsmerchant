@@ -11,7 +11,7 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
-use mock::{Mode, Trouble};
+use mock::{Mode, Scan, Trouble};
 use ui::config::Config;
 use ui::{Hotkey, HotkeyHandle, Look, QuickModeApp, Surface};
 
@@ -20,6 +20,8 @@ const MIN_HEIGHT: u32 = 80;
 const MAX_HEIGHT: u32 = 1300;
 const FRAME: Duration = Duration::from_millis(16);
 const ITEMS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../parser/tests/items");
+
+const PATHS: &str = "item:<path>, craft:<path>, craftwait:<path>, craftaway:<path>";
 
 const SCENES: &[&str] = &[
     "idle",
@@ -47,7 +49,18 @@ const SCENES: &[&str] = &[
     "pagefail",
     "pageunpriced",
     "pagelimited",
+    "craft",
+    "craftwait",
+    "craftaway",
 ];
+
+fn usual_steps(scene: &str) -> &'static [&'static str] {
+    match scene.split(':').next().unwrap_or_default() {
+        "craft" => &["press:ask-advisor", "wait:8000"],
+        "craftwait" | "craftaway" => &["press:ask-advisor", "wait:4500"],
+        _ => &[],
+    }
+}
 
 struct Scene {
     surface: Surface,
@@ -93,10 +106,19 @@ fn scene(name: &str) -> Result<Scene> {
             item: None,
             mock: Mode::Normal,
         },
-        other => match other.strip_prefix("item:") {
-            Some(path) => popup(Some(PathBuf::from(path)), Mode::Normal),
-            None => bail!("unknown scene `{other}`; try one of {SCENES:?} or item:<path>"),
-        },
+        other => {
+            let (kind, path) = other.split_once(':').unwrap_or((other, ""));
+            let open = file("rare_helmet_open_prefixes.txt");
+            let own = (!path.is_empty()).then(|| PathBuf::from(path));
+            let mock = match kind {
+                "item" if own.is_some() => Mode::Normal,
+                "craft" => Mode::Crafting(Scan::Finishes),
+                "craftwait" => Mode::Crafting(Scan::Waits),
+                "craftaway" => Mode::Crafting(Scan::TurnedAway),
+                _ => bail!("unknown scene `{other}`; try one of {SCENES:?} or {PATHS}"),
+            };
+            popup(own.or(open), mock)
+        }
     })
 }
 
@@ -132,6 +154,7 @@ struct Preview {
     modifiers: egui::Modifiers,
     clock: Duration,
     next_frame: Duration,
+    tallest: u32,
 }
 
 impl Preview {
@@ -197,6 +220,7 @@ impl Preview {
             modifiers: egui::Modifiers::default(),
             clock: Duration::ZERO,
             next_frame: Duration::ZERO,
+            tallest: options.screen.min(MAX_HEIGHT),
         })
     }
 
@@ -227,6 +251,7 @@ impl Preview {
         let app = &mut self.app;
         let screen = &mut self.screens[surface as usize];
         app.dress(&screen.ctx, surface);
+        app.limit_height(self.tallest as f32);
         let mut measured = 0.0;
         let mut grabbed = false;
         let mut full = screen.ctx.run_pass(input, |c| {
@@ -416,6 +441,12 @@ impl Preview {
                 std::fs::copy(Config::path(), out.with_file_name(arg))?;
             }
             "shot" => self.save(&out.with_file_name(arg), raster::Backdrop::Game, None)?,
+            "press" => {
+                let button = self.screen().ctx.read_response(egui::Id::unique(arg));
+                let button = button.with_context(|| format!("no `{arg}` on screen"))?;
+                self.click(button.rect.center(), egui::PointerButton::Primary);
+                self.run_for(Duration::from_millis(300));
+            }
             "wait" => self.run_for(Duration::from_millis(arg.parse()?)),
             _ => bail!("unknown step `{op}`"),
         }
@@ -470,6 +501,7 @@ struct Options {
     art: bool,
     backdrop: raster::Backdrop,
     fit: Option<(u32, u32)>,
+    screen: u32,
 }
 
 impl Options {
@@ -521,15 +553,19 @@ fn render(name: &str, out: &Path, steps: &[String], options: &Options) -> Result
         tx.send(Hotkey::Item { text })?;
     }
     preview.run_for(Duration::from_millis(1500));
-    for step in steps {
+    let usual = usual_steps(name).iter().map(ToString::to_string);
+    let usual: Vec<String> = usual.filter(|_| steps.is_empty()).collect();
+    for step in steps.iter().chain(&usual) {
         preview.op(step, &tx, out)?;
     }
     preview.save(out, options.backdrop, options.fit)
 }
 
 const USAGE: &str = "usage: run.sh <scene|all> <out.png|dir> [--step hover:x,y]... [--look id] \
-[--theme file.json] [--config file.json] [--no-icons] [--no-art] [--backdrop game|dark|light|noise|bare] [--fit WxH]
-steps: hover:x,y click:x,y rclick:x,y drag:x,y>x,y scroll:x,y,dy text:abc key:Enter mods:ctrl,alt \
+[--theme file.json] [--config file.json] [--no-icons] [--no-art] [--backdrop game|dark|light|noise|bare] [--fit WxH] \
+[--screen height]
+steps: hover:x,y click:x,y rclick:x,y drag:x,y>x,y scroll:x,y,dy text:abc key:Enter \
+press:ask-advisor mods:ctrl,alt \
 game:copy|missed|settings|<item.txt> looks: badconfig: reload:<config.json> saved:<copy.json> \
 shot:<name.png> wait:ms";
 
@@ -545,6 +581,7 @@ fn main() -> Result<()> {
         art: true,
         backdrop: raster::Backdrop::Game,
         fit: None,
+        screen: MAX_HEIGHT,
     };
     while let Some(arg) = args.next() {
         let mut value = || {
@@ -563,6 +600,7 @@ fn main() -> Result<()> {
             "--backdrop" => {
                 options.backdrop = raster::Backdrop::from_name(&value()?).context(USAGE)?;
             }
+            "--screen" => options.screen = value()?.parse()?,
             "--fit" => {
                 let size = value()?;
                 let (w, h) = size.split_once('x').context("--fit WxH")?;
@@ -585,6 +623,6 @@ fn main() -> Result<()> {
                 .try_for_each(|j| j.join().expect("scene thread panicked"))
         }),
         [name, out] => render(name, &PathBuf::from(out), &steps, &options),
-        _ => bail!("{USAGE}\nscenes: {SCENES:?} or item:<path>"),
+        _ => bail!("{USAGE}\nscenes: {SCENES:?} or {PATHS}"),
     }
 }

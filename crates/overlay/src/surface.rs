@@ -512,7 +512,9 @@ impl WinSurface {
         shared: &mut Shared,
         want_width: u32,
         place: Placement,
-        render: impl FnOnce(&egui::Context, f32) -> ui::SurfaceFrame,
+        // The height to keep room for while the top edge stays where it is.
+        held: Option<f32>,
+        render: impl FnOnce(&egui::Context, f32, f32) -> ui::SurfaceFrame,
     ) -> Result<Duration> {
         let perf_t0 = Instant::now();
         if self.gl.is_none() {
@@ -532,6 +534,8 @@ impl WinSurface {
 
         // Lay content out in a tall space to measure natural height, then shrink.
         let width = want_width as f32;
+        let output = self.output_size(shared);
+        let tallest = tallest_on(output);
         let raw_input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::pos2(0.0, 0.0),
@@ -574,7 +578,7 @@ impl WinSurface {
                     });
             }
             if let Some(render) = render.take() {
-                let frame = render(c, width);
+                let frame = render(c, width, tallest as f32);
                 measured = frame.height;
                 grabbed = frame.grabbed;
                 self.solid = frame.solid;
@@ -627,13 +631,15 @@ impl WinSurface {
             let fixed = matches!(place, Placement::Fixed { .. });
             if !self.dragging {
                 let size = (self.desired_width, self.desired_height);
-                let output = self.output_size(shared);
                 let at = (self.margin_left, self.margin_top);
-                (self.margin_left, self.margin_top) = if self.dragged && !fixed {
+                let to = if self.dragged && !fixed {
                     keep_on_output(at, size, output)
                 } else {
                     position(place, size, output)
                 };
+                let room = held.map(|room| self.desired_height.max(room.ceil() as u32));
+                self.margin_left = to.0;
+                self.margin_top = room.map_or(to.1, |room| held_top(at.1, room, output.1));
             }
             self.apply_margin();
         }
@@ -821,6 +827,14 @@ fn position(place: Placement, size: (u32, u32), output: (i32, i32)) -> (i32, i32
     keep_on_output(at, size, output)
 }
 
+fn tallest_on(output: (i32, i32)) -> u32 {
+    (output.1.max(0) as u32).clamp(MIN_HEIGHT, MAX_HEIGHT)
+}
+
+fn held_top(top: i32, room: u32, output_height: i32) -> i32 {
+    top.min(output_height - room as i32).max(0)
+}
+
 fn keep_on_output((x, y): (i32, i32), (w, h): (u32, u32), (ow, oh): (i32, i32)) -> (i32, i32) {
     (
         x.clamp(0, (ow - w as i32).max(0)),
@@ -859,6 +873,22 @@ mod tests {
         assert_eq!(top(600, 1440), 436);
         assert_eq!(top(1000, 1080), 80);
         assert_eq!(top(1300, 1080), 0);
+    }
+
+    #[test]
+    fn a_held_popup_only_moves_up_to_make_room() {
+        assert_eq!(held_top(260, 1100, 1440), 260);
+        assert_eq!(held_top(260, 1250, 1440), 190);
+        assert_eq!(held_top(190, 800, 1440), 190);
+        assert_eq!(held_top(80, 1080, 1080), 0);
+        assert_eq!(held_top(80, 1300, 1080), 0);
+    }
+
+    #[test]
+    fn a_popup_is_never_taller_than_its_output() {
+        assert_eq!(tallest_on((2560, 1440)), MAX_HEIGHT);
+        assert_eq!(tallest_on((1920, 1080)), 1080);
+        assert_eq!(tallest_on((1280, 0)), MIN_HEIGHT);
     }
 
     #[test]

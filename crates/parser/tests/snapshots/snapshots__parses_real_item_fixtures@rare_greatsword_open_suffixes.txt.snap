@@ -1,0 +1,146 @@
+---
+source: crates/parser/tests/snapshots.rs
+expression: item
+input_file: crates/parser/tests/items/rare_greatsword_open_suffixes.txt
+---
+Item {
+    item_class: "Two Hand Swords",
+    rarity: Rare,
+    name: Some(
+        "Pain Fang",
+    ),
+    base_type: Some(
+        "Greatsword",
+    ),
+    item_level: Some(
+        83,
+    ),
+    quality: Some(
+        20,
+    ),
+    requirements: Requirements {
+        level: Some(
+            73,
+        ),
+        strength: Some(
+            274,
+        ),
+        dexterity: Some(
+            98,
+        ),
+        intelligence: None,
+    },
+    sockets: Some(
+        "S S",
+    ),
+    stack_size: None,
+    properties: [
+        Property {
+            name: "Physical Damage",
+            value: "326-764 (augmented)",
+        },
+        Property {
+            name: "Critical Hit Chance",
+            value: "7.50%",
+        },
+        Property {
+            name: "Attacks per Second",
+            value: "1.00",
+        },
+    ],
+    rune_mods: [],
+    modifiers: [
+        Modifier {
+            kind: Implicit,
+            source: None,
+            name: None,
+            tier: None,
+            tags: [
+                "Attack",
+            ],
+            stats: [
+                "25% increased Melee Strike Range with this weapon",
+            ],
+        },
+        Modifier {
+            kind: Prefix,
+            source: None,
+            name: Some(
+                "Deliberate",
+            ),
+            tier: Some(
+                6,
+            ),
+            tags: [
+                "Attack",
+            ],
+            stats: [
+                "+123(85-123) to Accuracy Rating",
+            ],
+        },
+        Modifier {
+            kind: Prefix,
+            source: None,
+            name: Some(
+                "Tyrannical",
+            ),
+            tier: Some(
+                2,
+            ),
+            tags: [
+                "Damage",
+                "Physical",
+                "Attack",
+            ],
+            stats: [
+                "158(155-169)% increased Physical Damage",
+            ],
+        },
+        Modifier {
+            kind: Prefix,
+            source: None,
+            name: Some(
+                "Dictator's",
+            ),
+            tier: Some(
+                1,
+            ),
+            tags: [
+                "Damage",
+                "Physical",
+                "Attack",
+            ],
+            stats: [
+                "77(75-79)% increased Physical Damage",
+                "+186(175-200) to Accuracy Rating",
+            ],
+        },
+        Modifier {
+            kind: Suffix,
+            source: None,
+            name: Some(
+                "of the Arid",
+            ),
+            tier: Some(
+                3,
+            ),
+            tags: [
+                "Mana",
+                "Physical",
+                "Attack",
+            ],
+            stats: [
+                "Leeches 6.7(6-6.9)% of Physical Damage as Mana",
+            ],
+        },
+    ],
+    flavour_text: [],
+    description: [],
+    notes: [],
+    corrupted: false,
+    mirrored: false,
+    unidentified: false,
+    fractured: false,
+    flags: [],
+    basic_format: false,
+}

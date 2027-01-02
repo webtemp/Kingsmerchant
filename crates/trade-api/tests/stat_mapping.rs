@@ -310,6 +310,23 @@ fn prefers_the_longest_matching_base() {
 }
 
 #[test]
+fn a_magic_base_is_not_mistaken_for_a_name_made_of_its_affixes() {
+    let json = r#"{"result":[{"id":"any","entries":[
+        {"type":"Claymore"},{"type":"Ferocity"},{"type":"Iron Buckler"},{"type":"Sanguine Iron"},
+        {"type":"Crown Mace"},{"type":"Heavy Crown"}
+    ]}]}"#;
+    let defs = ItemDefinitions::from_json(json).unwrap();
+    for (name, base) in [
+        ("Claymore of Ferocity", "Claymore"),
+        ("Sanguine Iron Buckler", "Iron Buckler"),
+        ("Heavy Crown Mace", "Crown Mace"),
+        ("Heavy Crown", "Heavy Crown"),
+    ] {
+        assert_eq!(defs.split_magic_base(name).as_deref(), Some(base), "{name}");
+    }
+}
+
+#[test]
 fn magic_base_split_returns_none_when_unknown() {
     let defs = items();
     assert_eq!(

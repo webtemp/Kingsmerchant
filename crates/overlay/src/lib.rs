@@ -765,7 +765,7 @@ impl App {
         if quick.dress(&toast.egui_ctx, Surface::Toast) {
             toast.rewarm();
         }
-        let drawn = toast.draw(&mut shared, width, place, |ctx, width| {
+        let drawn = toast.draw(&mut shared, width, place, None, |ctx, width, _| {
             quick.show(ctx, Surface::Toast, width)
         });
         drawn.unwrap_or_else(|e| {
@@ -927,9 +927,17 @@ impl App {
             surf.rewarm();
         }
         let want_width = quick.surface_width(surface);
-        let result = surf.draw(&mut shared, want_width, place, |ctx, width| {
-            quick.show(ctx, surface, width)
-        });
+        let held = quick.held_height().filter(|_| which == Which::Popup);
+        let result = surf.draw(
+            &mut shared,
+            want_width,
+            place,
+            held,
+            |ctx, width, tallest| {
+                quick.limit_height(tallest);
+                quick.show(ctx, surface, width)
+            },
+        );
         match result {
             Ok(delay) => {
                 self.gl_failures = 0;

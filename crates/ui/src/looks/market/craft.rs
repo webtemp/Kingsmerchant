@@ -9,10 +9,11 @@ use egui_phosphor::fill as ph;
 use trade_api::Affix;
 
 use super::super::common::dropdown;
+use super::filters::ROW_H;
 use super::kit::{
-    self, bar_at, caps, dim, elided, entry, fitted_lines, icon_button, mix, plain, put_galley,
-    runs, strip, tip, tip_beside, well_at, write, Entry, Glow, IconButton, ASH, CREAM, SOOT, TAN,
-    VALUE,
+    self, bar_at, caps, dim, elided, entry, fitted_lines, galley, icon_button, mix, plain,
+    put_galley, runs, strip, tip, tip_beside, well_at, write, Entry, Glow, IconButton, ASH, CREAM,
+    SOOT, TAN, VALUE,
 };
 use super::origin::{capitalised, without_roll_ranges};
 use super::Screens;
@@ -21,7 +22,7 @@ use crate::model::fmt_figure;
 
 pub(super) const IMAGINED: Color32 = Color32::from_rgb(0xff, 0x9c, 0xc6);
 pub(super) const CRAFT_W: f32 = 27.0;
-const ADD_H: f32 = 28.0;
+pub(super) const COMPARISON_H: f32 = 40.0;
 const ENTRY_H: f32 = 30.0;
 const LIST_H: f32 = 10.0 * ENTRY_H;
 const HEAD_H: f32 = 30.0;
@@ -30,7 +31,6 @@ const CHIP: Vec2 = vec2(23.0, 20.0);
 const MINUTE: Duration = Duration::from_mins(1);
 const CHIP_GAP: f32 = 24.0;
 const PADDING: f32 = 6.0;
-const LOWEST: f32 = 1290.0;
 
 type Figure = (TextureId, Arc<Galley>);
 
@@ -64,12 +64,20 @@ fn name_of(affix: Affix) -> &'static str {
     }
 }
 
-fn tier_tag(affix: Affix, tier: &Tier) -> String {
+pub(super) fn tier_tag(affix: Affix, tier: u32) -> String {
     let slot = match affix {
         Affix::Prefix => 'P',
         Affix::Suffix => 'S',
     };
-    format!("{slot}{}", tier.number())
+    format!("{slot}{tier}")
+}
+
+pub(super) fn offer_ink(hot: bool) -> Color32 {
+    if hot {
+        CREAM
+    } else {
+        mix(IMAGINED, TAN, 0.25)
+    }
 }
 
 fn tier_help(tier: &Tier) -> String {
@@ -148,7 +156,7 @@ impl Screens<'_> {
         let open = egui::Popup::is_id_open(ui.ctx(), list);
         let hot = resp.hovered() || open;
         well_at(ui.painter(), r, hot);
-        let tag = tier_tag(choice.affix, &choice.tiers[current]);
+        let tag = tier_tag(choice.affix, choice.tiers[current].number());
         let ink = if hot { CREAM } else { IMAGINED };
         write(
             ui.painter(),
@@ -199,14 +207,14 @@ impl Screens<'_> {
         if free.is_empty() {
             return None;
         }
-        let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), ADD_H), Sense::hover());
+        let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::hover());
         let gap = 6.0;
         let count = free.len() as f32;
         let w = (area.width() - gap * (count - 1.0)) / count;
         let open = self.app.craft.picker().and_then(|p| p.slot);
         for (i, (affix, n)) in free.into_iter().enumerate() {
             let left = area.left() + i as f32 * (w + gap);
-            let r = Rect::from_min_size(pos2(left, area.top()), vec2(w, ADD_H - 1.0));
+            let r = Rect::from_min_size(pos2(left, area.top()), vec2(w, ROW_H - 1.0));
             let resp = ui
                 .interact(r, Id::unique(("add-mod", affix)), Sense::click())
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -214,12 +222,9 @@ impl Screens<'_> {
             let hot = resp.hovered() || open == Some(slot);
             let p = ui.painter();
             strip(p, r, hot);
-            let ink = if hot { CREAM } else { mix(IMAGINED, TAN, 0.25) };
-            let icon = pos2(r.left() + 16.0, r.center().y);
-            write(p, icon, Align2::CENTER_CENTER, ph::PLUS, plain(14.0), ink);
+            let ink = offer_ink(hot);
             let words = format!("Add a {}", name_of(affix));
-            let at = pos2(r.left() + 32.0, r.center().y);
-            let words = write(p, at, Align2::LEFT_CENTER, &words, caps(15.0), ink);
+            let words = kit::lead(p, r.left_center(), (ph::PLUS, ink), (&words, ink));
             let at = pos2(words.right() + 7.0, r.center().y);
             let left = format!("({n} free)");
             write(p, at, Align2::LEFT_CENTER, &left, plain(13.5), ASH);
@@ -258,7 +263,8 @@ impl Screens<'_> {
             0.0
         };
         let tall = HEAD_H + lines_of(&row) as f32 * ENTRY_H + list + 2.0 * PADDING;
-        let top = anchor.bottom().min(LOWEST - tall);
+        let lowest = self.app.looks.tallest() - 10.0;
+        let top = anchor.bottom().min(lowest - tall).max(0.0);
         let (mut picked, mut act) = (None, None);
         let area = egui::Area::new(Id::unique("mod-picker"))
             .order(egui::Order::Foreground)
@@ -418,7 +424,8 @@ impl Screens<'_> {
             return;
         };
         ui.add_space(6.0);
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
+        let size = vec2(ui.available_width(), COMPARISON_H - 6.0);
+        let (r, _) = ui.allocate_exact_size(size, Sense::hover());
         strip(ui.painter(), r, false);
         let mark = r.with_max_x(r.left() + 3.0);
         ui.painter().rect_filled(mark, 0.0, IMAGINED);
@@ -640,6 +647,9 @@ impl TierLine<'_> {
     fn show(&self, ui: &mut Ui) -> (Rect, Pointed) {
         let tiers = &self.choice.tiers;
         let width = ui.available_width();
+        let tag = self.choice.tag();
+        let tag = tag.map(|tag| galley(ui.painter(), tag, plain(12.5), ASH));
+        let tag_w = tag.as_ref().map_or(0.0, |tag| tag.size().x + 8.0);
         let chips = tiers.len() as f32 * CHIP.x;
         let left = 12.0;
         let across = width - left - self.spare;
@@ -647,7 +657,7 @@ impl TierLine<'_> {
             let text = tiers[self.current].line();
             fitted_lines(ui.painter(), &text, 15.0, VALUE, room)
         };
-        let beside = across - chips - 6.0 - CHIP_GAP;
+        let beside = across - chips - tag_w - 6.0 - CHIP_GAP;
         let stacked = measured(beside).elided;
         let room = if stacked { across - 8.0 } else { beside };
         let lines = measured(room).size().y;
@@ -673,6 +683,10 @@ impl TierLine<'_> {
             r
         };
         let first = row.right() - self.spare - 6.0 - chips;
+        if let Some(tag) = tag {
+            let at = pos2(first - 8.0, row.center().y);
+            put_galley(ui.painter(), at, Align2::RIGHT_CENTER, tag);
+        }
         let mut shown = self.current;
         let mut picked = None;
         let mut over = resp.hovered();

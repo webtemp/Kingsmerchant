@@ -91,7 +91,7 @@ fn tier_numbers_agree_with_the_game() {
     }
     let differ: Vec<_> = differ.iter().map(|(f, n)| (&**f, &**n)).collect();
     assert_eq!(differ, CHANGED);
-    assert_eq!(agreed, 94);
+    assert_eq!(agreed, 98);
 }
 
 #[test]

@@ -11,17 +11,9 @@ const MAX_AFFIXES_PER_GROUP: usize = 3;
 /// Tablets and jewels cap at two prefixes and two suffixes (not six like normal gear).
 const MAX_LOW_AFFIXES_PER_GROUP: usize = 2;
 
-/// Open prefix and suffix slots on a rare item, as `(prefix, suffix)`; non-rares have none.
-pub(crate) fn is_magic_flask(item: &Item) -> bool {
-    let flask = matches!(
-        item.item_class.as_str(),
-        "Life Flasks" | "Mana Flasks" | "Charms"
-    );
-    flask && item.rarity == Rarity::Magic
-}
-
+/// Open prefix and suffix slots on a rare or magic item, as `(prefix, suffix)`.
 pub(crate) fn open_affix_slots(item: &Item) -> (usize, usize) {
-    let max = if is_magic_flask(item) {
+    let max = if item.rarity == Rarity::Magic {
         1
     } else if item.rarity != Rarity::Rare {
         return (0, 0);
@@ -79,6 +71,7 @@ pub(crate) struct Unnamed {
 /// Result of a background price check, sent back to the UI thread.
 pub(crate) enum Msg {
     Result(Box<Result<PriceCheck, String>>),
+    Advised(Box<Result<PriceCheck, trade_api::Error>>),
     Page(usize, Result<Vec<ResultEntry>, String>),
     /// poeprices.info ML estimate (rares); `Ok(None)` = declined.
     Estimate(Box<Result<Option<PriceEstimate>, String>>),
@@ -86,7 +79,7 @@ pub(crate) enum Msg {
     Exchange(Box<Result<ExchangeCheck, String>>),
     /// poe2scout economy price; `Ok(None)` = unknown → fall back to the exchange.
     Scout(Box<Result<Option<ScoutPrice>, String>>),
-    Rates(String, Option<trade_api::Rates>),
+    Rates(crate::PriceRates),
     Icons(trade_api::icons::ItemIcons),
     Mods(trade_api::ModDefinitions),
     Teleport(Result<(), String>),
@@ -162,7 +155,7 @@ pub(crate) struct Narrowing {
 }
 
 /// One toggleable stat filter in the detailed panel. `min`/`max` are text buffers.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct StatFilterRow {
     pub(crate) id: String,
     /// Canonical stat template, e.g. `#% to Fire Resistance`.
@@ -677,7 +670,7 @@ mod tests {
         assert_eq!(open_affix_slots(&item_with("Rare", 3, 1)), (0, 2));
         assert_eq!(open_affix_slots(&item_with("Rare", 1, 3)), (2, 0));
         assert_eq!(open_affix_slots(&item_with("Rare", 3, 3)), (0, 0));
-        assert_eq!(open_affix_slots(&item_with("Magic", 1, 0)), (0, 0));
+        assert_eq!(open_affix_slots(&item_with("Magic", 1, 0)), (0, 1));
         assert_eq!(open_affix_slots(&item_with("Normal", 0, 0)), (0, 0));
     }
 
@@ -700,6 +693,10 @@ mod tests {
             slots("{ Implicit Modifier }\n-3 Prefix Modifiers allowed"),
             (0, 3)
         );
+        let magic = "Item Class: Rings\nRarity: Magic\nRuby Ring\n--------\n\
+             +1 Suffix Modifier allowed (rune)\n";
+        let magic = parser::parse_item(magic).expect("parses");
+        assert_eq!(open_affix_slots(&magic), (1, 2));
     }
 
     #[test]
@@ -829,18 +826,14 @@ mod tests {
     }
 
     #[test]
-    fn flasks_have_one_affix_per_group() {
-        for class in ["Life Flasks", "Mana Flasks", "Charms"] {
+    fn magic_items_have_one_affix_per_group() {
+        for class in ["Life Flasks", "Charms", "Rings", "Jewels", "Bows"] {
             let open = |prefixes, suffixes| {
                 open_affix_slots(&item_with_class(class, "Magic", prefixes, suffixes))
             };
             assert_eq!(open(1, 1), (0, 0), "{class}");
             assert_eq!(open(1, 0), (0, 1), "{class}");
             assert_eq!(open(0, 1), (1, 0), "{class}");
-        }
-        for class in ["Relics", "Rings"] {
-            let item = item_with_class(class, "Magic", 1, 0);
-            assert_eq!(open_affix_slots(&item), (0, 0), "{class}");
         }
     }
 

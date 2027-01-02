@@ -4,42 +4,45 @@ use super::*;
 use crate::craft::{Comparison, Outcome, RowCraft, Slot};
 use crate::model::StatFilterRow;
 
-const MODS: &str = include_str!("../../../trade-api/tests/fixtures/api/mods.json");
+pub(super) const MODS: &str = include_str!("../../../trade-api/tests/fixtures/api/mods.json");
 const STATS: &str = include_str!("../../../trade-api/tests/fixtures/api/mod_stats.json");
-const COAT: &str = include_str!("../../../parser/tests/items/rare_body_armour.txt");
-const BOW: &str = include_str!("../../../parser/tests/items/rare_bow_corrupted.txt");
-const PREFIX: Slot = Slot::Free(Affix::Prefix);
+pub(super) const COAT: &str = include_str!("../../../parser/tests/items/rare_body_armour.txt");
+pub(super) const BOW: &str = include_str!("../../../parser/tests/items/rare_bow_corrupted.txt");
+pub(super) const PREFIX: Slot = Slot::Free(Affix::Prefix);
 const SUFFIX: Slot = Slot::Free(Affix::Suffix);
 const EMPTY_PREFIXES: &str = "# Empty Prefix Modifiers";
 const RARITY: &str = "#% increased Rarity of Items found";
 const ARMOUR: &str = "#% increased Armour (Local)";
 const LIFE: &str = "# to maximum Life";
 
-fn helmet(level: u32, mods: &str) -> String {
+pub(super) fn helmet(level: u32, mods: &str) -> String {
     format!(
         "Item Class: Helmets\nRarity: Rare\nGhoul Star\nSentinel Greathelm\n--------\n\
          Armour: 274\n--------\nItem Level: {level}\n--------\n{mods}\n"
     )
 }
 
-const FIRE: &str =
+pub(super) const FIRE: &str =
     "{ Suffix Modifier \"of the Volcano\" (Tier: 3) }\n+32(31-35)% to Fire Resistance";
 const FROZEN: &str =
     "{ Fractured Suffix Modifier \"of Magma\" (Tier: 2) }\n+38(36-40)% to Fire Resistance";
-const PLAIN_ARMOUR: &str = "{ Prefix Modifier \"Girded\" (Tier: 2) }\n85(80-91)% increased Armour";
-const HYBRID: &str = "{ Prefix Modifier \"Octopus'\" (Tier: 2) }\n\
+pub(super) const PLAIN_ARMOUR: &str =
+    "{ Prefix Modifier \"Girded\" (Tier: 2) }\n85(80-91)% increased Armour";
+pub(super) const HYBRID: &str = "{ Prefix Modifier \"Octopus'\" (Tier: 2) }\n\
                       35(33-38)% increased Armour\n+40(33-41) to maximum Life";
 
 fn armoured(shown: u32, mods: &str) -> String {
     helmet(81, mods).replace("Armour: 274", &format!("Armour: {shown}"))
 }
 
-fn bow() -> String {
+pub(super) fn bow() -> String {
     BOW.replace("--------\nCorrupted", "")
 }
 
-const FLASK_BASES: &str = r#"{"result":[{"id":"flask","label":"Flasks","entries":[
-    {"type":"Ultimate Life Flask"},{"type":"Ultimate Mana Flask"},{"type":"Ruby Charm"}]}]}"#;
+const BASES: &str = r#"{"result":[{"id":"any","label":"Any","entries":[
+    {"type":"Ultimate Life Flask"},{"type":"Ultimate Mana Flask"},{"type":"Ruby Charm"},
+    {"type":"Sentinel Greathelm"},{"type":"Topaz Ring"},{"type":"Militant Bow"},
+    {"type":"Sapphire"},{"type":"Waystone (Tier 15)"}]}]}"#;
 const INSTANT: &str =
     "{ Prefix Modifier \"Effervescent\" (Tier: 2) }\n24(24-27)% of Recovery applied Instantly";
 const FEWER_CHARGES: &str =
@@ -57,20 +60,34 @@ fn life_flask() -> String {
     flask("Life Flasks", name, &format!("{INSTANT}\n{FEWER_CHARGES}"))
 }
 
-fn unpriced(text: &str) -> Site {
+fn magic_helmet(name: &str, mods: &str) -> String {
+    let rare = "Rare\nGhoul Star\nSentinel Greathelm";
+    helmet(81, mods).replace(rare, &format!("Magic\n{name}"))
+}
+
+pub(super) fn without_mods() -> Site {
     let stats = StatDefinitions::from_json(STATS).unwrap();
-    let bases = ItemDefinitions::from_json(FLASK_BASES).unwrap();
+    let bases = ItemDefinitions::from_json(BASES).unwrap();
     let mut site = Site::stocked("", stats, bases);
     site.app.session_status = SessionCheck::Valid(None);
-    let mut site = site.checked(Duration::ZERO);
+    site.checked(Duration::ZERO)
+}
+
+fn unpriced(text: &str) -> Site {
+    let mut site = without_mods();
     site.app
         .offer_mods(ModDefinitions::from_json(MODS).unwrap());
     site.app.item_text = text.to_string();
     site
 }
 
-fn priced(text: &str) -> Site {
+pub(super) fn priced(text: &str) -> Site {
+    priced_with_rates(text, &[])
+}
+
+pub(super) fn priced_with_rates(text: &str, rates: &[(&'static str, f64)]) -> Site {
     let mut site = unpriced(text);
+    site.stalls.lock().unwrap().rates = rates.to_vec();
     site.sells_for(1);
     site.app.start_price_check(&site.ctx);
     site.settle();
@@ -79,12 +96,12 @@ fn priced(text: &str) -> Site {
 
 impl Site {
     // `ids` listings that cost 1, 2, 3 and so on.
-    fn sells_for(&mut self, ids: usize) {
+    pub(super) fn sells_for(&mut self, ids: usize) {
         let mut market = self.market.lock().unwrap();
         (market.ids, market.total) = (ids, ids as u64);
     }
 
-    fn copy(&mut self, text: &str) {
+    pub(super) fn copy(&mut self, text: &str) {
         self.app.item_text = text.to_string();
         self.app.start_price_check(&self.ctx);
         self.settle();
@@ -106,7 +123,7 @@ impl Site {
         found.unwrap_or_else(|| panic!("no `{wording}`")).0
     }
 
-    fn imagine_tier(&mut self, slot: Slot, wording: &str, number: u32) {
+    pub(super) fn imagine_tier(&mut self, slot: Slot, wording: &str, number: u32) {
         let choice = self.find(slot, wording);
         let choices = self.app.choices(slot, "");
         let (_, known) = choices.iter().find(|(i, _)| *i == choice).unwrap();
@@ -118,7 +135,7 @@ impl Site {
         self.shown(label).unwrap_or_else(|| panic!("no `{label}`"))
     }
 
-    fn shown(&self, label: &str) -> Option<&StatFilterRow> {
+    pub(super) fn shown(&self, label: &str) -> Option<&StatFilterRow> {
         self.app.filters.iter().find(|f| f.label == label)
     }
 
@@ -126,13 +143,13 @@ impl Site {
         &self.row(label).min
     }
 
-    fn state(&self) -> Vec<(String, bool, String, String)> {
+    pub(super) fn state(&self) -> Vec<(String, bool, String, String)> {
         let rows = self.app.filters.iter();
         rows.map(|f| (f.id.clone(), f.enabled, f.min.clone(), f.max.clone()))
             .collect()
     }
 
-    fn properties(&self) -> Vec<(&str, bool, &str, &str)> {
+    pub(super) fn properties(&self) -> Vec<(&str, bool, &str, &str)> {
         let rows = self.app.equipment.iter();
         rows.map(|e| (e.key.as_str(), e.enabled, e.min.as_str(), e.max.as_str()))
             .collect()
@@ -149,7 +166,7 @@ impl Site {
         modifiers.iter().position(has).unwrap()
     }
 
-    fn draw(&mut self) {
+    pub(super) fn draw(&mut self) {
         self.frame(Vec::new());
     }
 
@@ -159,7 +176,7 @@ impl Site {
     }
 }
 
-fn price(amount: f64) -> trade_api::Price {
+pub(super) fn price(amount: f64) -> trade_api::Price {
     trade_api::Price {
         type_: "~price".to_string(),
         amount,
@@ -398,14 +415,11 @@ fn only_changeable_mods_of_changeable_rares_are_offered() {
     let real = helmet(81, FIRE);
     let unidentified = helmet(81, "Unidentified");
     let unique = real.replace("Rarity: Rare", "Rarity: Unique");
-    let magic = real.replace("Rarity: Rare\nGhoul Star\n", "Rarity: Magic\n");
     let other = real.replace("Sentinel Greathelm", "Unheard Of");
     for text in [
-        format!("{real}--------\nCorrupted\n"),
         format!("{real}--------\nMirrored\n"),
         unidentified,
         unique,
-        magic,
         other,
     ] {
         let site = priced(&text);
@@ -803,11 +817,11 @@ fn an_imagined_defence_follows_the_minimum_roll_setting() {
     assert_eq!(site.defence(), (true, "137", ""));
 }
 
-const BELT: &str = include_str!("../../../parser/tests/items/rare_belt.txt");
-const BOOTS: &str = include_str!("../../../parser/tests/items/rare_boots.txt");
+pub(super) const BELT: &str = include_str!("../../../parser/tests/items/rare_belt.txt");
+pub(super) const BOOTS: &str = include_str!("../../../parser/tests/items/rare_boots.txt");
 
 impl Site {
-    fn at(&self, label: &str) -> usize {
+    pub(super) fn at(&self, label: &str) -> usize {
         let rows = &self.app.filters;
         rows.iter().position(|f| f.label == label).unwrap()
     }
@@ -827,7 +841,7 @@ impl Site {
         out.drop_without_applying_deltas();
     }
 
-    fn click(&mut self, pos: egui::Pos2) {
+    pub(super) fn click(&mut self, pos: egui::Pos2) {
         let button = |pressed| egui::Event::PointerButton {
             pos,
             button: egui::PointerButton::Primary,
@@ -840,7 +854,7 @@ impl Site {
         self.frame(Vec::new());
     }
 
-    fn place(&mut self, id: egui::Id) -> egui::Pos2 {
+    pub(super) fn place(&mut self, id: egui::Id) -> egui::Pos2 {
         // What is read back is two frames old.
         for _ in 0..3 {
             self.draw();
@@ -848,7 +862,7 @@ impl Site {
         self.ctx.read_response(id).expect("not drawn").rect.center()
     }
 
-    fn wait_out_the_delay(&mut self) {
+    pub(super) fn wait_out_the_delay(&mut self) {
         self.pause_editing();
         self.draw();
         self.draw();
@@ -1132,10 +1146,10 @@ fn an_added_mod_is_brought_into_view_once() {
     assert_eq!(site.app.craft.take_unseen(), None);
 }
 
-struct Dice(u64);
+pub(super) struct Dice(pub(super) u64);
 
 impl Dice {
-    fn roll(&mut self, sides: usize) -> usize {
+    pub(super) fn roll(&mut self, sides: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -1272,12 +1286,68 @@ fn a_flask_has_room_for_one_mod_of_each_kind() {
 }
 
 #[test]
-fn a_corrupted_flask_or_another_magic_item_cannot_be_changed() {
-    let corrupted = format!("{}--------\nCorrupted\n", life_flask());
-    let magic_helmet = helmet(81, FIRE)
-        .replace("Rarity: Rare\nGhoul Star\n", "Rarity: Magic\n")
-        .replace("Sentinel Greathelm", "Sentinel Greathelm of the Volcano");
-    for text in [corrupted, magic_helmet] {
+fn a_magic_item_of_any_name_has_room_for_one_mod_of_each_kind() {
+    let both = format!("{PLAIN_ARMOUR}\n{FIRE}");
+    for (name, mods, open) in [
+        ("Sentinel Greathelm", "", (1, 1)),
+        ("Girded Sentinel Greathelm", PLAIN_ARMOUR, (0, 1)),
+        ("Sentinel Greathelm of the Volcano", FIRE, (1, 0)),
+        (
+            "Exceptional Girded Sentinel Greathelm of the Volcano",
+            &both,
+            (0, 0),
+        ),
+    ] {
+        let site = priced(&magic_helmet(name, mods));
+        assert!(site.app.craft.ready(), "{name}");
+        let free = [Affix::Prefix, Affix::Suffix].map(|affix| site.app.free_slots(affix));
+        assert_eq!(free, [open.0, open.1], "{name}");
+    }
+    for (class, name) in [
+        ("Rings", "Topaz Ring"),
+        ("Bows", "Militant Bow"),
+        ("Jewels", "Sapphire"),
+    ] {
+        let site = priced(&flask(class, name, ""));
+        assert!(!site.texts(PREFIX, "").is_empty(), "{class}");
+        assert!(!site.texts(SUFFIX, "").is_empty(), "{class}");
+    }
+}
+
+#[test]
+fn a_magic_item_is_searched_as_before_until_a_mod_is_imagined() {
+    let text = magic_helmet("Sentinel Greathelm of the Volcano", FIRE);
+    let mut plain = without_mods();
+    plain.sells_for(1);
+    plain.copy(&text);
+    let mut site = priced(&text);
+    assert!(site.app.craft.ready() && !plain.app.craft.ready());
+    assert_eq!(site.app.applied_filters(), plain.app.applied_filters());
+    assert_eq!(site.state(), plain.state());
+
+    site.imagine_tier(PREFIX, "increased Armour", 2);
+    assert_eq!(site.app.rarity_filter, "magic");
+    assert!(site.shown(EMPTY_PREFIXES).is_none());
+    assert_eq!(site.app.free_slots(Affix::Prefix), 0);
+    let swap = Slot::Swap(site.modifier("to Fire Resistance"));
+    site.imagine_tier(swap, "to Strength", 2);
+    assert!(site.shown("#% to Fire Resistance").is_none());
+
+    site.app.forget_all_imagined(&site.ctx);
+    assert_eq!(site.app.applied_filters(), plain.app.applied_filters());
+}
+
+#[test]
+fn a_sealed_magic_item_or_one_without_mods_cannot_be_changed() {
+    let helmet = magic_helmet("Sentinel Greathelm of the Volcano", FIRE);
+    let waystone = flask("Waystones", "Waystone (Tier 15)", "");
+    for text in [
+        format!("{helmet}--------\nMirrored\n"),
+        format!("{helmet}--------\nSanctified\n"),
+        format!("{helmet}--------\nUnmodifiable\n"),
+        magic_helmet("Sentinel Greathelm", "Unidentified"),
+        waystone,
+    ] {
         assert!(!priced(&text).app.craft.ready(), "{text}");
     }
 }

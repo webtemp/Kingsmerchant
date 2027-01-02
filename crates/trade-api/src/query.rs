@@ -255,6 +255,8 @@ pub struct DetailedFilters {
     pub exact_base: bool,
     pub price: PriceFilter,
     pub resistance_mode: ResistanceMode,
+    /// Asks for this many of the stats instead of all of them.
+    pub at_least: Option<u32>,
 }
 
 /// How complex a search the trade site takes from someone who is not logged in.
@@ -350,7 +352,10 @@ fn query_with_exact(
         trade_filters,
     };
 
-    let stat_groups = build_stat_groups(&f.stats, f.resistance_mode, exact);
+    let stat_groups = match f.at_least {
+        Some(least) => some_of(&f.stats, least),
+        None => build_stat_groups(&f.stats, f.resistance_mode, exact),
+    };
 
     SearchRequest {
         query: Query {
@@ -362,6 +367,16 @@ fn query_with_exact(
         },
         sort: Some(Sort::price_asc()),
     }
+}
+
+fn some_of(selections: &[StatSelection], least: u32) -> Vec<StatGroup> {
+    let enabled = selections.iter().filter(|s| s.enabled);
+    let stats: Vec<StatFilter> = enabled.map(StatSelection::without_swaps).collect();
+    let least = least.min(stats.len() as u32);
+    if least == 0 {
+        return Vec::new();
+    }
+    vec![StatGroup::count(stats, least)]
 }
 
 fn one_source_only(id: &str) -> bool {

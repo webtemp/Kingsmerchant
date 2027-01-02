@@ -1,15 +1,17 @@
 //! The filter tabs (modifiers, properties, miscellaneous) and the search row.
 
-use egui::{pos2, vec2, Align2, Color32, Id, Rect, Sense, Ui};
+use std::sync::Arc;
+
+use egui::{pos2, vec2, Align2, Color32, Galley, Id, Rect, Sense, Ui};
 use egui_phosphor::fill as ph;
 
 use trade_api::{is_elemental_resistance, DamageMode, MiscState, ResistanceMode};
 
 use super::Screens;
-use crate::craft::RowCraft;
+use crate::craft::{Imagined, RowCraft};
 use crate::looks::common::dropdown;
 use crate::looks::common::narrow::{narrow_menu, with_hint};
-use crate::model::{BaseFilter, MinFilter, StatFilterRow, View};
+use crate::model::{open_affix_slots, BaseFilter, MinFilter, StatFilterRow, View};
 
 use super::craft::{CRAFT_W, IMAGINED};
 use super::item_card::{self, rank_color, source_color};
@@ -17,7 +19,7 @@ use super::kit::{
     button_at, caps, dim, dropdown, elided, entry, fitted_lines, icon_button, plain, put_galley,
     strip, tick, tip, well_at, write, Choice, Entry, Glow, IconButton, ASH, CREAM, SOOT, TAN,
 };
-use super::origin::{untraced, without_roll_ranges, ModOrigin};
+use super::origin::{trace_mods, untraced, without_roll_ranges, ModOrigin, Origins};
 use super::FilterTab;
 
 const RESISTANCE_MODES: &[Choice<ResistanceMode>] = &[
@@ -83,13 +85,25 @@ const MISC_CHOICES: [(MiscState, &str); 3] = [
     (MiscState::Exclude, "No"),
 ];
 
-const ROW_H: f32 = 28.0;
+pub(super) const ROW_H: f32 = 28.0;
+const PLAIN_H: f32 = ROW_H - 3.0;
+const EMPTY_H: f32 = ROW_H + 8.0;
+pub(super) const MATCH_H: f32 = ROW_H + 2.0;
 const FIELD_W: f32 = 52.0;
 const TEXT_X: f32 = 60.0;
 const TAG_X: f32 = 42.0;
 const FIELD_H: f32 = 24.0;
 const TICK: f32 = 15.0;
 const MODS_MAX_H: f32 = 12.0 * ROW_H;
+pub(super) const BAR_W: f32 = 12.0;
+
+// Of the filter tabs, as tall as seen; shorter ones pad to it so the listings stay put.
+#[derive(Default)]
+pub(super) struct Heights {
+    others: f32,
+    modifiers: f32,
+    advised: f32,
+}
 
 fn named(choices: &'static [(&'static str, &'static str)]) -> Vec<Choice<'static, String>> {
     choices
@@ -164,25 +178,66 @@ impl Screens<'_> {
             }
             return;
         }
-        // Pad to the tallest filter tab seen so the listings below don't jump.
         let top = ui.cursor().top();
+        let advised = self.app.advisor_state().is_some();
+        let offers = self.offers_h();
         let changed = match self.app.looks.market.filter_tab {
             FilterTab::Properties => self.properties_tab(ui),
             FilterTab::Misc => self.misc_tab(ui),
             FilterTab::General | FilterTab::Item => self.modifiers_tab(ui),
         };
         let used = ui.cursor().top() - top;
-        self.app.looks.market.filter_body_h = self.app.looks.market.filter_body_h.max(used);
-        ui.add_space(self.app.looks.market.filter_body_h - used);
+        let market = &mut self.app.looks.market;
+        let tabs = &mut market.tabs;
+        match (market.filter_tab, advised) {
+            (FilterTab::General, true) => tabs.advised = used,
+            (FilterTab::General, false) => tabs.modifiers = tabs.modifiers.max(used - offers),
+            _ => tabs.others = tabs.others.max(used),
+        }
+        let modifiers = if advised {
+            tabs.advised
+        } else {
+            tabs.modifiers + offers
+        };
+        ui.add_space((modifiers.max(tabs.others) - used).max(0.0));
         if changed {
             self.app.filters_edited();
         }
     }
 
+    // The modifiers up to the advisor's list, were these imagined.
+    pub(super) fn modifiers_h(&self, ui: &Ui, mods: &[Imagined]) -> f32 {
+        let (Some(item), Some((rows, _))) = (&self.app.item, self.app.filters_with(mods)) else {
+            return 0.0;
+        };
+        let item = self.app.craft.with_mods(item, mods);
+        let stats = self.app.client.stats();
+        let origins = trace_mods(stats, &item);
+        let scrolls = rows_scroll(rows.len());
+        let width = ui.available_width() - if scrolls { BAR_W } else { 0.0 };
+        let tall = |f: &StatFilterRow| {
+            let origin = origin_in(&origins, f);
+            text_h(&stat_text(ui, width, f, &origin, CRAFT_W, ASH).1)
+        };
+        let filters = match rows.iter().map(tall).sum::<f32>() {
+            _ if rows.is_empty() => EMPTY_H,
+            all if scrolls => all.min(MODS_MAX_H),
+            all => all,
+        };
+        let plain = stats.unmapped_explicit_lines(&item).len() as f32 * PLAIN_H;
+        let add = if open_affix_slots(&item) == (0, 0) {
+            0.0
+        } else {
+            ROW_H
+        };
+        filters + plain + add
+    }
+
     fn modifiers_tab(&mut self, ui: &mut Ui) -> bool {
+        let top = ui.cursor().top();
         let mut changed = false;
         if self.app.filters.is_empty() {
-            let (r, _) = row(ui, ROW_H + 8.0);
+            let (r, _) = row(ui, EMPTY_H);
             write(
                 ui.painter(),
                 r.center(),
@@ -192,7 +247,7 @@ impl Screens<'_> {
                 ASH,
             );
         }
-        let scrolls = self.app.filters.len() as f32 * ROW_H > MODS_MAX_H;
+        let scrolls = rows_scroll(self.app.filters.len());
         let origins = self.origins(ui.ctx());
         let gutter = if self.app.craft.ready() { CRAFT_W } else { 0.0 };
         let (mut act, mut anchor) = (None, None);
@@ -200,11 +255,11 @@ impl Screens<'_> {
         let mut filters = std::mem::take(&mut self.app.filters);
         let mut list = |ui: &mut Ui| {
             if scrolls {
-                ui.set_max_width(ui.available_width() - 12.0);
+                ui.set_max_width(ui.available_width() - BAR_W);
             }
             let mut added = Rect::NOTHING;
             for (i, f) in filters.iter_mut().enumerate() {
-                let origin = origins.get(&f.id).cloned().unwrap_or_else(|| untraced(f));
+                let origin = origin_in(&origins, f);
                 let craft = self.app.row_craft(f);
                 let imagined = craft.imagined();
                 let (r, edited) = stat_row(ui, i, f, &origin, gutter, !imagined.is_empty());
@@ -239,7 +294,7 @@ impl Screens<'_> {
         self.app.filters = filters;
 
         for (i, line) in self.app.unfilterable_mods.iter().enumerate() {
-            let (r, resp) = row(ui, ROW_H - 3.0);
+            let (r, resp) = row(ui, PLAIN_H);
             let p = ui.painter();
             let craft = self.app.line_craft(line);
             let line = without_roll_ranges(line);
@@ -273,12 +328,14 @@ impl Screens<'_> {
             }
         }
         let anchor = self.add_row(ui).or(anchor);
+        self.room_for_a_pick(ui, top);
+        self.advisor_panel(ui);
 
         let mods = &self.app.filters;
         let resistances = mods.iter().any(|r| is_elemental_resistance(&r.id));
         let damage = self.app.has_added_damage();
         if resistances || damage {
-            let (r, _) = row(ui, ROW_H + 2.0);
+            let (r, _) = row(ui, MATCH_H);
             let left = r.with_min_x(r.left() + TEXT_X);
             let right = r.with_min_x(r.right() - DAMAGE_W);
             if resistances {
@@ -496,6 +553,37 @@ fn row(ui: &mut Ui, h: f32) -> (Rect, egui::Response) {
     (r, resp)
 }
 
+fn rows_scroll(count: usize) -> bool {
+    count as f32 * ROW_H > MODS_MAX_H
+}
+
+fn origin_in(origins: &Origins, f: &StatFilterRow) -> ModOrigin {
+    let known = origins.get(&f.id).cloned();
+    known.unwrap_or_else(|| untraced(f))
+}
+
+fn stat_text(
+    ui: &Ui,
+    width: f32,
+    f: &StatFilterRow,
+    origin: &ModOrigin,
+    gutter: f32,
+    color: Color32,
+) -> (String, Arc<Galley>) {
+    let room = width - TEXT_X - 2.0 * FIELD_W - 16.0 - gutter;
+    let line = f.worded(&origin.line);
+    let text = fitted_lines(ui.painter(), &line, 15.5, color, room);
+    (line, text)
+}
+
+pub(super) fn text_h(text: &Galley) -> f32 {
+    if text.rows.len() > 1 {
+        ROW_H + 14.0
+    } else {
+        ROW_H
+    }
+}
+
 fn stat_row(
     ui: &mut Ui,
     index: usize,
@@ -510,17 +598,8 @@ fn stat_row(
         source_color(origin.source)
     };
     let color = if f.enabled { color } else { dim(color, 0.5) };
-    let room = ui.available_width() - TEXT_X - 2.0 * FIELD_W - 16.0 - gutter;
-    let line = f.worded(&origin.line);
-    let text = fitted_lines(ui.painter(), &line, 15.5, color, room);
-    let (r, resp) = row(
-        ui,
-        if text.rows.len() > 1 {
-            ROW_H + 14.0
-        } else {
-            ROW_H
-        },
-    );
+    let (line, text) = stat_text(ui, ui.available_width(), f, origin, gutter, color);
+    let (r, resp) = row(ui, text_h(&text));
     let mid = r.center().y;
     let id = Id::unique(("stat", index));
     let boxed = Rect::from_center_size(pos2(r.left() + 16.0, mid), egui::Vec2::splat(TICK));

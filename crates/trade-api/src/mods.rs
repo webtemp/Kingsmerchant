@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
 
-use parser::{ModKind, Modifier};
+use parser::{ModKind, ModSource, Modifier};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +17,8 @@ const MAX_AGE: Duration = Duration::from_hours(7 * 24);
 // Leaves one day until the next try.
 const AGE_ONCE_ASKED: Duration = Duration::from_hours(6 * 24);
 const FILE: &str = "mods.json";
+// The item classes of each essence mod, from the game's tables as Path of Building exports them.
+const ESSENCES: &str = include_str!("essences.json");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -42,7 +44,30 @@ impl Affix {
     }
 }
 
-// Required in the saved file, so one from before flasks were kept is asked for again.
+// Required in the saved file, so one from before it was kept is asked for again.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Origin {
+    #[default]
+    Normal,
+    League,
+    Desecrated,
+    Essence,
+}
+
+impl Origin {
+    // The game calls essence mods crafted.
+    pub fn source(self) -> Option<ModSource> {
+        match self {
+            Origin::Normal | Origin::League => None,
+            Origin::Desecrated => Some(ModSource::Desecrated),
+            Origin::Essence => Some(ModSource::Crafted),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Domain {
@@ -68,6 +93,7 @@ struct Entry {
     #[serde(default)]
     rolls: Vec<(String, bool)>,
     domain: Domain,
+    origin: Origin,
     #[serde(skip)]
     shape: String,
 }
@@ -76,6 +102,10 @@ impl Entry {
     fn rolls_on(&self, base: &Base) -> bool {
         let decides = self.rolls.iter().find(|(tag, _)| base.tags.contains(tag));
         self.domain == base.domain && decides.is_some_and(|(_, rolls)| *rolls)
+    }
+
+    fn normal_on(&self, base: &Base) -> bool {
+        self.origin == Origin::Normal && self.rolls_on(base)
     }
 }
 
@@ -90,6 +120,7 @@ pub struct ModTier {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModFamily {
     pub affix: Affix,
+    pub origin: Origin,
     pub groups: Vec<String>,
     pub tiers: Vec<ModTier>,
 }
@@ -99,7 +130,7 @@ impl ModFamily {
         let tier = self.tiers.get(at)?;
         Some(Modifier {
             kind: self.affix.kind(),
-            source: None,
+            source: self.origin.source(),
             name: Some(tier.name.clone()),
             tier: Some(tier.tier),
             tags: Vec::new(),
@@ -113,6 +144,8 @@ pub struct ModDefinitions {
     bases: BTreeMap<String, Base>,
     mods: Vec<Entry>,
 }
+
+type Key<'a> = (Affix, &'a String, &'a Vec<String>, Origin);
 
 impl ModDefinitions {
     pub fn from_json(json: &str) -> Option<Self> {
@@ -141,10 +174,10 @@ impl ModDefinitions {
         };
         let mut families: BTreeMap<_, Vec<&Entry>> = BTreeMap::new();
         for entry in self.mods.iter().filter(|m| m.rolls_on(base)) {
-            let key = (entry.affix, &entry.shape, &entry.groups);
+            let key = (entry.affix, &entry.shape, &entry.groups, entry.origin);
             families.entry(key).or_default().push(entry);
         }
-        let family = |((affix, _, groups), mut entries): ((_, _, &Vec<String>), Vec<&Entry>)| {
+        let family = |((affix, _, groups, origin), mut entries): (Key, Vec<&Entry>)| {
             entries.sort_by_key(|m| Reverse(m.level));
             let tiers = (1..).zip(entries).map(|(tier, m)| ModTier {
                 tier,
@@ -154,6 +187,7 @@ impl ModDefinitions {
             });
             ModFamily {
                 affix,
+                origin,
                 groups: groups.clone(),
                 tiers: tiers.collect(),
             }
@@ -163,7 +197,7 @@ impl ModDefinitions {
 
     pub(crate) fn rolling_on(&self, base: &str) -> impl Iterator<Item = (u32, &str)> {
         let base = self.bases.get(base);
-        let here = move |m: &&Entry| base.is_some_and(|b| m.rolls_on(b));
+        let here = move |m: &&Entry| base.is_some_and(|b| m.normal_on(b));
         let rolls = self.mods.iter().filter(here);
         rolls.map(|m| (m.level, m.text.as_str()))
     }
@@ -176,7 +210,7 @@ impl ModDefinitions {
         let worded = shape(modifier.stats.iter().map(String::as_str));
         let named = |m: &Entry| modifier.name.as_deref() == Some(&m.name);
         let shaped = |m: &Entry| m.shape == worded;
-        let here = |m: &Entry| base.is_some_and(|b| m.rolls_on(b));
+        let here = |m: &Entry| base.is_some_and(|b| m.normal_on(b));
         let known: Vec<&Entry> = self.mods.iter().filter(|m| m.affix == affix).collect();
         let pick = |fits: &dyn Fn(&Entry) -> bool| {
             let mut groups: Vec<String> = Vec::new();
@@ -270,8 +304,6 @@ struct RawMod {
     groups: Vec<String>,
     #[serde(default)]
     spawn_weights: Vec<RawWeight>,
-    #[serde(default)]
-    is_essence_only: bool,
 }
 
 #[derive(Deserialize)]
@@ -307,7 +339,8 @@ fn read_bases(json: &str) -> Result<BTreeMap<String, Base>, Error> {
             continue;
         };
         if !radius {
-            let tags = raw.tags;
+            let mut tags = raw.tags;
+            tags.push(raw.item_class);
             bases.entry(name).or_insert(Base { tags, domain });
         }
     }
@@ -315,8 +348,10 @@ fn read_bases(json: &str) -> Result<BTreeMap<String, Base>, Error> {
 }
 
 fn read_mods(json: &str) -> Result<Vec<Entry>, Error> {
+    let mut essences: HashMap<String, Vec<String>> =
+        serde_json::from_str(ESSENCES).map_err(|e| Error::decode("essences", e))?;
     let mut mods = Vec::new();
-    for (_, raw) in read::<RawMod>("mods", json)? {
+    for (id, raw) in read::<RawMod>("mods", json)? {
         let affix = match raw.generation_type.as_str() {
             "prefix" => Affix::Prefix,
             "suffix" => Affix::Suffix,
@@ -325,24 +360,36 @@ fn read_mods(json: &str) -> Result<Vec<Entry>, Error> {
         let (Some(name), Some(text)) = (raw.name, raw.text) else {
             continue;
         };
-        let domain = match raw.domain.as_str() {
-            "item" | "desecrated" => Domain::Gear,
-            "misc" => Domain::Jewel,
-            "flask" => Domain::Flask,
-            _ => continue,
-        };
         if text.is_empty() {
             continue;
         }
-        let normal = raw.domain != "desecrated" && !raw.is_essence_only;
-        let weights = raw.spawn_weights.into_iter().filter(|_| normal);
+        let weights = raw.spawn_weights.into_iter();
+        let mut rolls: Vec<(String, bool)> = weights.map(|w| (w.tag, w.weight > 0)).collect();
+        let classes = essences.remove(&id);
+        let on_jewels = rolls
+            .iter()
+            .any(|(tag, rolls)| *rolls && tag.ends_with("jewel"));
+        let (domain, origin) = match raw.domain.as_str() {
+            "item" if classes.is_some() => (Domain::Gear, Origin::Essence),
+            "item" => (Domain::Gear, Origin::Normal),
+            "misc" => (Domain::Jewel, Origin::Normal),
+            "flask" => (Domain::Flask, Origin::Normal),
+            "conquerors" => (Domain::Gear, Origin::League),
+            "desecrated" if on_jewels => (Domain::Jewel, Origin::Desecrated),
+            "desecrated" => (Domain::Gear, Origin::Desecrated),
+            _ => continue,
+        };
+        if let Some(classes) = classes {
+            rolls = classes.into_iter().map(|class| (class, true)).collect();
+        }
         mods.push(Entry {
             name,
             text: markup_re().replace_all(&text, "$1").into_owned(),
             affix,
             level: raw.required_level,
             groups: raw.groups,
-            rolls: weights.map(|w| (w.tag, w.weight > 0)).collect(),
+            rolls,
+            origin,
             domain,
             shape: String::new(),
         });
@@ -455,12 +502,23 @@ mod tests {
         "Ring":{"name":"of Rings","domain":"item","generation_type":"suffix","required_level":1,
             "groups":["Ring"],"text":"+5 to [Strength]",
             "spawn_weights":[{"tag":"helmet","weight":0},{"tag":"default","weight":1}]},
-        "Essence":{"name":"Essences","domain":"item","generation_type":"prefix",
-            "groups":["Essence"],"text":"Odd","is_essence_only":true,
-            "spawn_weights":[{"tag":"default","weight":1}]},
+        "EssenceColdRecoupLife1":{"name":"of the Essence","domain":"item",
+            "generation_type":"suffix","groups":["Essence"],"text":"+(40-50) to maximum [Life|Life]",
+            "required_level":72,"spawn_weights":[{"tag":"default","weight":0}]},
+        "OldEssence":{"name":"Essences","domain":"item","generation_type":"prefix",
+            "groups":["OldEssence"],"text":"Odd","spawn_weights":[{"tag":"default","weight":0}]},
         "Desecrated":{"name":"Kurgal's","domain":"desecrated","generation_type":"prefix",
-            "groups":["Bone"],"text":"+(3-4) to [Spirit]",
-            "spawn_weights":[{"tag":"default","weight":1}]},
+            "groups":["Bone"],"text":"+(30-40) to maximum [Life|Life]",
+            "spawn_weights":[{"tag":"kurgal_mod","weight":1},{"tag":"helmet","weight":1},
+                {"tag":"default","weight":0}]},
+        "DesecratedJewel":{"name":"of Bones","domain":"desecrated","generation_type":"suffix",
+            "groups":["JewelBone"],"text":"(1-2)% increased Haste",
+            "spawn_weights":[{"tag":"strjewel","weight":1},{"tag":"default","weight":0}]},
+        "Blood":{"name":"of Blood","domain":"conquerors","generation_type":"suffix",
+            "groups":["Blood"],"text":"[Strike|Strikes] deal Splash Damage",
+            "spawn_weights":[{"tag":"helmet","weight":1},{"tag":"default","weight":0}]},
+        "Wordless":{"name":"of Blood","domain":"conquerors","generation_type":"suffix",
+            "groups":["Blood"],"text":"","spawn_weights":[{"tag":"helmet","weight":1}]},
         "Jewel":{"name":"of Haste","domain":"misc","generation_type":"suffix","required_level":1,
             "groups":["Haste"],"text":"(10-8)% reduced Delay",
             "spawn_weights":[{"tag":"strjewel","weight":1},{"tag":"default","weight":0}]},
@@ -519,13 +577,45 @@ mod tests {
 
     #[test]
     fn the_first_tag_a_base_has_decides_what_it_rolls() {
-        let life = ["1 +(20-29) to maximum Life", "2 +(10-19) to maximum Life"];
-        assert_eq!(texts("Iron Hat"), life);
-        assert_eq!(texts("Ruby"), ["1 (10-8)% reduced Delay"]);
+        let hat = [
+            "1 +(30-40) to maximum Life",
+            "1 +(20-29) to maximum Life",
+            "2 +(10-19) to maximum Life",
+            "1 +(40-50) to maximum Life",
+            "1 Strikes deal Splash Damage",
+        ];
+        assert_eq!(texts("Iron Hat"), hat);
+        let ruby = ["1 (1-2)% increased Haste", "1 (10-8)% reduced Delay"];
+        assert_eq!(texts("Ruby"), ruby);
         assert_eq!(texts("Life Flask"), ["1 (29-27)% reduced Charges per use"]);
         for left_out in ["Time-Lost Ruby", "Rod", "Vaal Orb", "Nothing"] {
             assert!(!known().knows(left_out), "{left_out}");
         }
+    }
+
+    #[test]
+    fn each_mod_says_where_it_comes_from() {
+        let hat = known().rollable("Iron Hat");
+        let origins: Vec<_> = hat
+            .iter()
+            .map(|f| (f.origin, f.groups[0].as_str()))
+            .collect();
+        let wanted = [
+            (Origin::Desecrated, "Bone"),
+            (Origin::Normal, "Life"),
+            (Origin::Essence, "Essence"),
+            (Origin::League, "Blood"),
+        ];
+        assert_eq!(origins, wanted);
+        let sources: Vec<_> = hat.iter().map(|f| f.lowest(0).unwrap().source).collect();
+        let (desecrated, crafted) = (ModSource::Desecrated, ModSource::Crafted);
+        assert_eq!(sources, [Some(desecrated), None, Some(crafted), None]);
+        let known = known();
+        let normal: Vec<&str> = known.rolling_on("Iron Hat").map(|(_, text)| text).collect();
+        assert_eq!(
+            normal,
+            ["+(10-19) to maximum Life", "+(20-29) to maximum Life"]
+        );
     }
 
     #[test]
@@ -544,7 +634,7 @@ mod tests {
         };
         let prefix = || ModKind::Prefix;
         assert_eq!(
-            groups(prefix(), Some("Kurgal's"), "+4(3-4) to Spirit"),
+            groups(prefix(), Some("Kurgal's"), "+34(30-40) to maximum Life"),
             ["Bone"]
         );
         assert_eq!(groups(prefix(), None, "+25 to maximum Life"), ["Life"]);
@@ -638,12 +728,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_copy_saved_before_flasks_were_kept_is_replaced() {
+    async fn a_copy_saved_before_origins_were_kept_is_replaced() {
         let (folder, up) = (Folder::new("mods-old"), Site::new(true, true));
         std::fs::create_dir_all(&folder.0).unwrap();
-        let old = r#"{"bases":{"Iron Hat":{"tags":["helmet"],"jewel":false}},
+        let old = r#"{"bases":{"Iron Hat":{"tags":["helmet"],"domain":"gear"}},
             "mods":[{"name":"Hale","text":"+5 to maximum Life","affix":"prefix","level":1,
-                "groups":["Life"],"rolls":[["helmet",true]],"jewel":false}]}"#;
+                "groups":["Life"],"rolls":[["helmet",true]],"domain":"gear"}]}"#;
         std::fs::write(folder.0.join(FILE), old).unwrap();
         assert_eq!(folder.start(&up).await, (1, true));
         assert_eq!(up.asked(), ["mods", "bases"]);

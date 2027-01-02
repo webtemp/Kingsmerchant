@@ -781,6 +781,33 @@ fn asked(req: &trade_api::SearchRequest) -> Vec<(String, usize, Option<i64>)> {
 }
 
 #[test]
+fn some_of_the_stats_can_be_enough() {
+    let asks = |least: u32, stats: Vec<StatSelection>| {
+        let item = parse_item(RARE_RING).unwrap();
+        let filters = DetailedFilters {
+            stats,
+            at_least: Some(least),
+            ..Default::default()
+        };
+        asked(&trade_api::build_detailed_query(&item, &items(), &filters))
+    };
+    let stats = || {
+        let mut off = sel("explicit.stat_4", 5.0);
+        off.enabled = false;
+        vec![
+            sel("explicit.stat_3372524247", 30.0),
+            swappable(FIRE_ADDED, 7.0),
+            sel("explicit.stat_3", 5.0),
+            off,
+        ]
+    };
+    let count = "count".to_string();
+    assert_eq!(asks(2, stats()), [(count.clone(), 3, Some(2))]);
+    assert_eq!(asks(9, stats()), [(count, 3, Some(3))]);
+    assert_eq!(asks(0, Vec::new()), []);
+}
+
+#[test]
 fn a_search_too_complex_for_the_site_asks_for_the_best_rolls_exactly() {
     let rolls = || {
         vec![

@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use trade_api::rate_limit::RateLimiter;
+use trade_api::rate_limit::{Busy, RateLimiter};
 
 const S: &str = "trade2/search";
 const F: &str = "trade2/fetch";
@@ -348,4 +348,58 @@ fn release_frees_the_reserved_slot() {
     rl.release(S, t0);
     assert_eq!(rl.try_acquire(S, t0), Ok(()));
     assert!(rl.try_acquire(S, t0).is_err());
+}
+
+#[test]
+fn background_work_leaves_half_of_every_bucket_free() {
+    let t0 = Instant::now();
+    for (limit, expected) in [
+        ("1", 1),
+        ("2", 1),
+        ("3", 1),
+        ("4", 2),
+        ("5", 2),
+        ("15", 7),
+        ("30", 15),
+    ] {
+        let mut rl = RateLimiter::new();
+        rl.observe(S, &ip_headers(&format!("{limit}:10:60"), "0:10:0"), t0);
+        let granted = |_: &i32| rl.try_acquire_spare(S, &[F], t0).is_ok();
+        assert_eq!((0..60).filter(granted).count(), expected, "limit {limit}");
+    }
+}
+
+#[test]
+fn background_work_looks_at_every_bucket_and_the_other_policies() {
+    let t0 = Instant::now();
+    let mut rl = RateLimiter::new();
+    assert_eq!(rl.try_acquire_spare(S, &[F], t0), Ok(()), "none known");
+    rl.observe(S, &ip_headers("50:10:60,8:60:60", "1:10:0,1:60:0"), t0);
+    let fetches = policy_headers("trade-fetch-request-limit", "4:20:60", "3:20:0");
+    rl.observe(F, &fetches, t0);
+    let full = Err(Busy::Full(Duration::from_secs(20)));
+    assert_eq!(rl.try_acquire_spare(S, &[F], t0), full, "fetches");
+
+    let t1 = t0 + Duration::from_secs(20);
+    for _ in 0..3 {
+        assert_eq!(rl.try_acquire_spare(S, &[F], t1), Ok(()));
+    }
+    let full = Err(Busy::Full(Duration::from_secs(40)));
+    assert_eq!(rl.try_acquire_spare(S, &[F], t1), full, "the longer window");
+    assert_eq!(rl.try_acquire_spare(F, &[], t1), Ok(()), "only its own");
+    assert_eq!(rl.try_acquire(S, t1), Ok(()), "the user still may");
+}
+
+#[test]
+fn background_work_tells_a_lockout_from_a_full_bucket() {
+    let t0 = Instant::now();
+    let lockout = Err(Busy::Lockout(Duration::from_secs(30)));
+    let mut rl = RateLimiter::new();
+    rl.penalize(t0, Duration::from_secs(30));
+    assert_eq!(rl.try_acquire_spare(S, &[F], t0), lockout);
+    for locked in [S, F] {
+        let mut rl = RateLimiter::new();
+        rl.back_off(locked, t0, Duration::from_secs(30));
+        assert_eq!(rl.try_acquire_spare(S, &[F], t0), lockout, "{locked}");
+    }
 }

@@ -18,6 +18,20 @@ impl Bucket {
     fn allowance(&self) -> u32 {
         self.max - self.max.div_ceil(10).min(self.max / 3)
     }
+
+    fn half(&self) -> u32 {
+        self.max / 2 + 1
+    }
+
+    fn half_afterwards(&self) -> u32 {
+        (self.max / 2).max(1)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Busy {
+    Full(Duration),
+    Lockout(Duration),
 }
 
 #[derive(Debug)]
@@ -122,6 +136,36 @@ impl RateLimiter {
         Ok(())
     }
 
+    // Leaves half of every known bucket unused, those of `others` before the request.
+    pub fn try_acquire_spare(
+        &mut self,
+        key: &str,
+        others: &[&str],
+        now: Instant,
+    ) -> Result<(), Busy> {
+        let lockouts = others.iter().map(|k| self.lockout(k, now));
+        let lockout = lockouts.fold(self.lockout(key, now), Duration::max);
+        if !lockout.is_zero() {
+            return Err(Busy::Lockout(lockout));
+        }
+        let own = self.delay_within(key, now, Bucket::half_afterwards);
+        let waits = others
+            .iter()
+            .map(|k| self.delay_within(k, now, Bucket::half));
+        let wait = waits.fold(own, Duration::max);
+        if !wait.is_zero() {
+            return Err(Busy::Full(wait));
+        }
+        self.on_request(key, now);
+        Ok(())
+    }
+
+    fn lockout(&self, key: &str, now: Instant) -> Duration {
+        let own = self.policies.get(self.target(key));
+        let until = own.and_then(|p| p.penalty_until).max(self.penalty_until);
+        remaining(until, now)
+    }
+
     pub fn on_request(&mut self, key: &str, now: Instant) {
         let policy = self.policy_mut(key);
         policy.hits.push_back(now);
@@ -146,17 +190,21 @@ impl RateLimiter {
 
     /// How long to wait before the next `key` request is safe; `ZERO` means fire now.
     pub fn delay_for(&self, key: &str, now: Instant) -> Duration {
+        self.delay_within(key, now, Bucket::allowance)
+    }
+
+    fn delay_within(&self, key: &str, now: Instant, most: fn(&Bucket) -> u32) -> Duration {
         let global = remaining(self.penalty_until, now);
         self.policies
             .get(self.target(key))
-            .map_or(global, |p| global.max(p.delay(now)))
+            .map_or(global, |p| global.max(p.delay(now, most)))
     }
 
     /// The longest wait any route currently faces.
     pub fn delay_before_next(&self, now: Instant) -> Duration {
         self.policies
             .values()
-            .map(|p| p.delay(now))
+            .map(|p| p.delay(now, Bucket::allowance))
             .fold(remaining(self.penalty_until, now), Duration::max)
     }
 
@@ -197,10 +245,10 @@ impl RateLimiter {
 }
 
 impl Policy {
-    fn delay(&self, now: Instant) -> Duration {
+    fn delay(&self, now: Instant, most: fn(&Bucket) -> u32) -> Duration {
         self.buckets
             .iter()
-            .map(|t| t.delay(&self.hits, now))
+            .map(|t| t.delay(&self.hits, now, most(&t.bucket)))
             .fold(remaining(self.penalty_until, now), Duration::max)
     }
 
@@ -278,7 +326,7 @@ impl Tracked {
         }
     }
 
-    fn delay(&self, hits: &VecDeque<Instant>, now: Instant) -> Duration {
+    fn delay(&self, hits: &VecDeque<Instant>, now: Instant, most: u32) -> Duration {
         let mut events: Vec<(Instant, u64)> = hits
             .iter()
             .filter(|&&t| self.live(t, now))
@@ -291,7 +339,7 @@ impl Tracked {
             )
             .collect();
         let total: u64 = events.iter().map(|e| e.1).sum();
-        let max = u64::from(self.bucket.allowance());
+        let max = u64::from(most);
         if total < max {
             return Duration::ZERO;
         }

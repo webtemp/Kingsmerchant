@@ -8,6 +8,9 @@ use trade_api::{CurrencyDefinitions, ItemDefinitions, StatDefinitions};
 
 use super::*;
 
+mod advisor;
+mod advisor_list;
+mod advisor_sword;
 mod craft;
 
 const SID: &str = "0123456789abcdef0123456789abcdef";
@@ -63,11 +66,80 @@ struct Market {
     further_wait: bool,
 }
 
+// The answer to the searches whose body has all of `about`.
+#[derive(Clone)]
+struct Stall {
+    about: Vec<String>,
+    status: &'static str,
+    headers: &'static str,
+    listings: Vec<serde_json::Value>,
+    total: usize,
+}
+
+#[derive(Default)]
+struct Stalls {
+    open: Vec<Stall>,
+    searched: Vec<String>,
+    closed: bool,
+    picky: bool,
+    // One of each currency in Exalted.
+    rates: Vec<(&'static str, f64)>,
+}
+
+impl Stalls {
+    fn search(stalls: &Mutex<Stalls>, body: &str) -> Option<(Stall, String)> {
+        stalls.lock().unwrap().searched.push(body.to_string());
+        while stalls.lock().unwrap().closed {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let stalls = stalls.lock().unwrap();
+        if stalls.picky && body.matches(r#""type":"count""#).count() > 1 {
+            let refused = r#"{"error":{"message":"Query is too complex"}}"#;
+            let stall = Stall {
+                about: Vec::new(),
+                status: "400 Bad Request",
+                headers: "",
+                listings: Vec::new(),
+                total: 0,
+            };
+            return Some((stall, refused.to_string()));
+        }
+        let about = |s: &Stall| s.about.iter().all(|part| body.contains(part));
+        let at = stalls.open.iter().position(about)?;
+        let stall = stalls.open[at].clone();
+        let ids: Vec<String> = (1..=stall.listings.len()).map(|n| n.to_string()).collect();
+        let found = serde_json::json!({
+            "id": format!("stall{at}"), "result": ids, "total": stall.total,
+        });
+        Some((stall, found.to_string()))
+    }
+
+    fn fetch(stalls: &Mutex<Stalls>, path: &str) -> Option<String> {
+        let at: usize = path.split("?query=stall").nth(1)?.parse().ok()?;
+        let listings = &stalls.lock().unwrap().open[at].listings;
+        Some(serde_json::json!({ "result": listings }).to_string())
+    }
+
+    fn rate(stalls: &Mutex<Stalls>, path: &str) -> Option<String> {
+        let rates = &stalls.lock().unwrap().rates;
+        let of = |id: &str| rates.iter().find(|(known, _)| *known == id);
+        if path.ends_with("/Leagues") {
+            let (_, divine) = of("divine")?;
+            let leagues = serde_json::json!([{"Value": "Mirage", "DivinePrice": divine}]);
+            return Some(leagues.to_string());
+        }
+        let id = path.split("/Currencies/").nth(1)?.split('?').next()?;
+        let (id, rate) = of(id)?;
+        Some(serde_json::json!({"ApiId": id, "CurrentPrice": rate}).to_string())
+    }
+}
+
 struct Site {
     app: QuickModeApp,
     ctx: egui::Context,
     asked: Arc<Mutex<Vec<String>>>,
     market: Arc<Mutex<Market>>,
+    stalls: Arc<Mutex<Stalls>>,
 }
 
 const VAAL: &str = r#"{"result":[{"id":"Currency","entries":[{"id":"vaal","text":"Vaal Orb","image":"/vaal.png"}]}]}"#;
@@ -106,6 +178,7 @@ fn answer(
     fetch_headers: &str,
     asked: &Mutex<Vec<String>>,
     market: &Mutex<Market>,
+    stalls: &Mutex<Stalls>,
 ) -> Option<()> {
     let mut reader = BufReader::new(stream.try_clone().ok()?);
     let mut line = String::new();
@@ -122,9 +195,11 @@ fn answer(
             length = n.trim().parse().ok()?;
         }
     }
-    reader.read_exact(&mut vec![0; length]).ok()?;
+    let mut sent = vec![0; length];
+    reader.read_exact(&mut sent).ok()?;
     let searched = search_answer(*market.lock().unwrap());
-    let fetched;
+    let rate = Stalls::rate(stalls, &path);
+    let (fetched, stocked);
     let (status, headers, body) = if path.contains("/Currencies/arjuns-medal") {
         (
             "200 OK",
@@ -132,14 +207,22 @@ fn answer(
             r#"{"ApiId":"arjuns-medal","CurrentPrice":6.15,"IconUrl":"http://127.0.0.1/gem.png"}"#,
         )
     } else if path.contains("/trade2/search/") {
-        ("200 OK", "", searched.as_str())
+        match Stalls::search(stalls, &String::from_utf8_lossy(&sent)) {
+            Some((stall, found)) => {
+                stocked = found;
+                (stall.status, stall.headers, stocked.as_str())
+            }
+            None => ("200 OK", "", searched.as_str()),
+        }
     } else if path.contains("/trade2/fetch/") {
         asked.lock().unwrap().push(path.clone());
-        fetched = fetch_answer(&path, market);
+        fetched = Stalls::fetch(stalls, &path).or_else(|| fetch_answer(&path, market));
         match &fetched {
             Some(body) => ("200 OK", fetch_headers, body.as_str()),
             None => ("500 Internal Server Error", "", "{}"),
         }
+    } else if let Some(rate) = &rate {
+        ("200 OK", "", rate.as_str())
     } else if path == "/api/profile" {
         ("401 Unauthorized", "", "{}")
     } else {
@@ -176,10 +259,13 @@ impl Site {
         let log = Arc::clone(&asked);
         let market = Arc::new(Mutex::new(Market::default()));
         let sold = Arc::clone(&market);
+        let stalls = Arc::new(Mutex::new(Stalls::default()));
+        let street = Arc::clone(&stalls);
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let (log, sold) = (Arc::clone(&log), Arc::clone(&sold));
-                std::thread::spawn(move || answer(stream, headers, &log, &sold));
+                let street = Arc::clone(&street);
+                std::thread::spawn(move || answer(stream, headers, &log, &sold, &street));
             }
         });
 
@@ -229,6 +315,7 @@ impl Site {
             ctx: egui::Context::default(),
             asked,
             market,
+            stalls,
         }
     }
 

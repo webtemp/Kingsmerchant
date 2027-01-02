@@ -3,12 +3,12 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use parser::{Item, ModSource, Modifier, Rarity};
-use trade_api::{Affix, LocalContext, ModDefinitions, Price};
+use trade_api::{Affix, LocalContext, ModDefinitions, Origin, Price};
 
 use crate::answers::Search;
 use crate::model::{
-    build_equipment_rows, fmt_amount, is_magic_flask, open_affix_slots, scaled_min, EquipmentRow,
-    Phase, StatFilterRow,
+    build_equipment_rows, fmt_amount, open_affix_slots, scaled_min, EquipmentRow, Phase,
+    StatFilterRow,
 };
 use crate::query::affix_key;
 use crate::QuickModeApp;
@@ -30,6 +30,7 @@ pub(crate) enum Slot {
 
 pub(crate) struct Choice {
     pub(crate) affix: Affix,
+    pub(crate) origin: Origin,
     groups: Vec<String>,
     pub(crate) tiers: Vec<Tier>,
 }
@@ -57,15 +58,35 @@ impl Tier {
 
 impl Choice {
     pub(crate) fn default_tier(&self) -> Option<usize> {
-        let first = |least| {
-            let fits = |t: &Tier| t.reachable && t.number() >= least;
-            self.tiers.iter().position(fits)
-        };
-        first(DEFAULT_TIER).or_else(|| first(1))
+        let usual = |t: &Tier| t.reachable && t.number() >= DEFAULT_TIER;
+        self.tiers.iter().position(usual).or(self.best_tier())
+    }
+
+    pub(crate) fn tag(&self) -> Option<&'static str> {
+        match self.origin {
+            Origin::Normal => None,
+            Origin::League => Some("league"),
+            Origin::Desecrated => Some("desecrated"),
+            Origin::Essence => Some("essence"),
+        }
+    }
+
+    pub(crate) fn best_tier(&self) -> Option<usize> {
+        self.tiers.iter().position(|t| t.reachable)
+    }
+
+    // An item has at most one desecrated and one crafted mod.
+    fn excludes(&self, groups: &[String], source: Option<ModSource>) -> bool {
+        let same = source.is_some() && source == self.origin.source();
+        same || self.groups.iter().any(|g| groups.contains(g))
     }
 
     fn matches(&self, search: &str) -> bool {
-        let words = |tier: &Tier| format!("{} {}", tier.text, tier.name()).to_lowercase();
+        if search.trim().is_empty() {
+            return true;
+        }
+        let tag = self.tag().unwrap_or_default();
+        let words = |tier: &Tier| format!("{} {} {tag}", tier.text, tier.name()).to_lowercase();
         let known: Vec<String> = self.tiers.iter().map(words).collect();
         let search = search.to_lowercase();
         search
@@ -74,16 +95,21 @@ impl Choice {
     }
 }
 
+struct Own {
+    groups: Vec<String>,
+    source: Option<ModSource>,
+}
+
 struct Bench {
     choices: Vec<Choice>,
-    groups: Vec<Vec<String>>,
+    own: Vec<Own>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Imagined {
-    slot: Slot,
-    choice: usize,
-    tier: usize,
+    pub(crate) slot: Slot,
+    pub(crate) choice: usize,
+    pub(crate) tier: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -178,6 +204,7 @@ impl Known {
     }
 }
 
+#[derive(Clone)]
 struct PropertyRow {
     seed: Fields,
     // The real item's row, while imagined mods change it.
@@ -235,6 +262,16 @@ struct Rows {
     rows: Vec<StatFilterRow>,
     seeds: Vec<(RowKey, Fields)>,
     known: HashMap<RowKey, Known>,
+}
+
+// The filters of some imagined mods, to return to exactly.
+pub(crate) struct Laid {
+    mods: Vec<Imagined>,
+    filters: Vec<StatFilterRow>,
+    seeds: Vec<(RowKey, Fields)>,
+    kept: HashMap<RowKey, Known>,
+    equipment: Vec<EquipmentRow>,
+    properties: Vec<PropertyRow>,
 }
 
 pub(crate) struct Picker {
@@ -318,6 +355,10 @@ impl Craft {
         !self.mods.is_empty()
     }
 
+    pub(crate) fn mods(&self) -> &[Imagined] {
+        &self.mods
+    }
+
     pub(crate) fn ready(&self) -> bool {
         self.bench.is_some()
     }
@@ -382,7 +423,7 @@ impl Craft {
         Some(&self.choice(mods)?.tiers.get(mods.tier)?.modifier)
     }
 
-    fn with_mods(&self, item: &Item, mods: &[Imagined]) -> Item {
+    pub(crate) fn with_mods(&self, item: &Item, mods: &[Imagined]) -> Item {
         let mut item = item.clone();
         for (mods, modifier) in mods.iter().filter_map(|m| Some((m, self.modifier(m)?))) {
             match mods.slot {
@@ -393,18 +434,19 @@ impl Craft {
         item
     }
 
-    fn own_groups_left(&self) -> impl Iterator<Item = &String> {
-        let groups = self.bench.iter().flat_map(|b| b.groups.iter().enumerate());
-        groups
-            .filter(|(i, _)| !self.mods.iter().any(|m| m.slot == Slot::Swap(*i)))
-            .flat_map(|(_, groups)| groups)
+    fn own_left(&self) -> impl Iterator<Item = &Own> {
+        let own = self.bench.iter().flat_map(|b| b.own.iter().enumerate());
+        own.filter(|(i, _)| !self.mods.iter().any(|m| m.slot == Slot::Swap(*i)))
+            .map(|(_, own)| own)
     }
 
     // A mod that came back may rule out one imagined while it was gone.
     fn drop_conflicts(&mut self) {
         while let Some(at) = self.mods.iter().position(|m| {
-            self.choice(m)
-                .is_some_and(|c| self.own_groups_left().any(|g| c.groups.contains(g)))
+            self.choice(m).is_some_and(|c| {
+                self.own_left()
+                    .any(|own| c.excludes(&own.groups, own.source))
+            })
         }) {
             self.mods.remove(at);
         }
@@ -422,8 +464,8 @@ fn imagined_at(mods: &[Imagined], own: usize, index: usize) -> Option<usize> {
 
 fn changeable(item: &Item) -> bool {
     let sealed = |flag: &String| matches!(flag.as_str(), "Sanctified" | "Unmodifiable");
-    (item.rarity == Rarity::Rare || is_magic_flask(item))
-        && !(item.corrupted || item.mirrored || item.unidentified || item.basic_format)
+    matches!(item.rarity, Rarity::Rare | Rarity::Magic)
+        && !(item.mirrored || item.unidentified || item.basic_format)
         && !item.flags.iter().any(sealed)
 }
 
@@ -434,8 +476,13 @@ fn swappable(modifier: &Modifier) -> bool {
 impl QuickModeApp {
     pub fn offer_mods(&mut self, definitions: ModDefinitions) {
         self.craft.definitions = Some(definitions);
+        self.drop_advice();
         if !self.craft.any() {
             self.set_up_bench();
+        }
+        // They can change which added damage counts as equal.
+        if matches!(self.phase, Phase::Loading | Phase::Done(_)) {
+            self.filters_edited();
         }
     }
 
@@ -457,7 +504,10 @@ impl QuickModeApp {
         let base = self.rolled_base(known, item)?;
         let local = LocalContext::for_item(item);
         let mut choices = Vec::new();
-        for family in known.rollable(&base) {
+        // Bones and the essences with mods of their own only work on rare items.
+        let magic = item.rarity == Rarity::Magic;
+        let families = known.rollable(&base).into_iter();
+        for family in families.filter(|f| !magic || f.origin.source().is_none()) {
             let tier = |(at, tier): (usize, &trade_api::ModTier)| {
                 let modifier = family.lowest(at)?;
                 let lines = self.client.stats().map_lines(&modifier, local);
@@ -476,6 +526,7 @@ impl QuickModeApp {
             let tiers: Vec<Tier> = family.tiers.iter().enumerate().filter_map(tier).collect();
             let choice = Choice {
                 affix: family.affix,
+                origin: family.origin,
                 tiers,
                 groups: family.groups,
             };
@@ -483,10 +534,13 @@ impl QuickModeApp {
                 choices.push(choice);
             }
         }
-        let groups = item.modifiers.iter().map(|m| known.groups_of(&base, m));
+        let own = item.modifiers.iter().map(|m| Own {
+            groups: known.groups_of(&base, m),
+            source: m.source,
+        });
         (!choices.is_empty()).then(|| Bench {
             choices,
-            groups: groups.collect(),
+            own: own.collect(),
         })
     }
 
@@ -520,18 +574,22 @@ impl QuickModeApp {
             let leaving = |m: &Imagined| m.slot == Slot::Swap(i);
             slot == Slot::Swap(i) || self.craft.mods.iter().any(leaving)
         };
-        let own = bench.groups.iter().enumerate();
-        let own = own.filter(|(i, _)| !out(*i)).flat_map(|(_, g)| g);
+        let own = bench.own.iter().enumerate();
+        let own = own.filter(|(i, _)| !out(*i));
+        let own = own.map(|(_, own)| (&own.groups, own.source));
         let others = self
             .craft
             .mods
             .iter()
             .filter(|m| matches!(m.slot, Slot::Free(_)) || m.slot != slot);
         let others = others.filter_map(|m| self.craft.choice(m));
-        let taken: Vec<&String> = own.chain(others.flat_map(|c| &c.groups)).collect();
+        let others = others.map(|c| (&c.groups, c.origin.source()));
+        let taken: Vec<_> = own.chain(others).collect();
         let fits = |c: &Choice| {
             Some(c.affix) == affix
-                && !c.groups.iter().any(|g| taken.contains(&g))
+                && !taken
+                    .iter()
+                    .any(|(groups, source)| c.excludes(groups, *source))
                 && c.matches(search)
         };
         let all = bench.choices.iter().enumerate();
@@ -682,9 +740,18 @@ impl QuickModeApp {
     }
 
     fn lay_out_properties(&mut self) {
-        let (Some(item), Some(imagined)) = (&self.item, self.imagined_item()) else {
-            return;
-        };
+        if let Some(item) = &self.item {
+            let laid = self.properties_with(item, &self.craft.mods);
+            (self.equipment, self.craft.properties) = laid;
+        }
+    }
+
+    fn properties_with(
+        &self,
+        item: &Item,
+        mods: &[Imagined],
+    ) -> (Vec<EquipmentRow>, Vec<PropertyRow>) {
+        let imagined = self.craft.with_mods(item, mods);
         let percent = self.config.filter_min_percent;
         let seed = |row: &EquipmentRow| match imagined_value(item, &imagined, &row.label) {
             Value::Same => None,
@@ -696,21 +763,11 @@ impl QuickModeApp {
                 only: None,
             }),
         };
-        let seeds: Vec<_> = self.equipment.iter().map(seed).collect();
-        let rows = self.equipment.iter_mut().zip(&mut self.craft.properties);
-        for ((row, property), seed) in rows.zip(seeds) {
-            property.follow(row, seed);
+        let (mut rows, mut properties) = (self.equipment.clone(), self.craft.properties.clone());
+        for (row, property) in rows.iter_mut().zip(&mut properties) {
+            property.follow(row, seed(row));
         }
-    }
-
-    fn real_properties(&self) -> Vec<EquipmentRow> {
-        let mut rows = self.equipment.clone();
-        for (row, property) in rows.iter_mut().zip(&self.craft.properties) {
-            if let Some(real) = &property.real {
-                real.now.clone().put_property(row);
-            }
-        }
-        rows
+        (rows, properties)
     }
 
     fn rows_with(&self, item: &Item, mods: &[Imagined]) -> Rows {
@@ -760,16 +817,49 @@ impl QuickModeApp {
         Rows { rows, seeds, known }
     }
 
-    fn mods_imagined(&mut self, ctx: &egui::Context) {
+    pub(crate) fn mods_imagined(&mut self, ctx: &egui::Context) {
         self.lay_out_rows();
         self.remember_filter_texts();
         self.filters_edited();
         self.recall_answer(!self.craft.any(), ctx);
     }
 
+    pub(crate) fn filters_with(
+        &self,
+        mods: &[Imagined],
+    ) -> Option<(Vec<StatFilterRow>, Vec<EquipmentRow>)> {
+        let item = self.item.as_ref()?;
+        let rows = self.rows_with(item, mods).rows;
+        Some((rows, self.properties_with(item, mods).0))
+    }
+
+    pub(crate) fn search_with(&self, mods: &[Imagined]) -> Option<Search> {
+        let (rows, equipment) = self.filters_with(mods)?;
+        self.search_for(&rows, &equipment)
+    }
+
     pub(crate) fn real_search(&self) -> Option<Search> {
-        let rows = self.rows_with(self.item.as_ref()?, &[]).rows;
-        self.search_for(&rows, &self.real_properties())
+        self.search_with(&[])
+    }
+
+    pub(crate) fn laid(&self) -> Laid {
+        Laid {
+            mods: self.craft.mods.clone(),
+            filters: self.filters.clone(),
+            seeds: self.craft.seeds.clone(),
+            kept: self.craft.kept.clone(),
+            equipment: self.equipment.clone(),
+            properties: self.craft.properties.clone(),
+        }
+    }
+
+    pub(crate) fn lay_back(&mut self, laid: Laid) {
+        self.craft.mods = laid.mods;
+        self.filters = laid.filters;
+        self.craft.seeds = laid.seeds;
+        self.craft.kept = laid.kept;
+        self.equipment = laid.equipment;
+        self.craft.properties = laid.properties;
     }
 
     pub(crate) fn comparison(&self) -> Option<Comparison> {

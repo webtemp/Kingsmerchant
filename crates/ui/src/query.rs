@@ -8,8 +8,8 @@ use parser::{Item, ModSource, Modifier, Rarity};
 use tokio::task::AbortHandle;
 use trade_api::{
     equal_damage, equal_resistances, is_added_damage, name_and_type, source_only_id,
-    DetailedFilters, EquipmentSelection, LocalContext, MappedStat, MiscSelection, StatDefinitions,
-    StatSelection,
+    DetailedFilters, EquipmentSelection, LocalContext, MappedStat, MiscSelection, Rates,
+    StatDefinitions, StatSelection,
 };
 
 use crate::answers::Answers;
@@ -18,11 +18,11 @@ use crate::model::{
     BaseFilter, EquipmentRow, ExchangePhase, MinFilter, ModOrigin, Msg, Narrowing, Phase,
     PriceFilterState, PriceMode, ScoutPhase, SessionCheck, StatFilterRow, Unnamed,
 };
-use crate::{looks, CopyStatus, QuickModeApp, SAMPLE};
+use crate::{looks, CopyStatus, PriceRates, QuickModeApp, SAMPLE};
 
 /// Pseudo stat ids for open prefix / suffix slots on craftable rares.
-const EMPTY_PREFIX_STAT: &str = "pseudo.pseudo_number_of_empty_prefix_mods";
-const EMPTY_SUFFIX_STAT: &str = "pseudo.pseudo_number_of_empty_suffix_mods";
+pub(crate) const EMPTY_PREFIX_STAT: &str = "pseudo.pseudo_number_of_empty_prefix_mods";
+pub(crate) const EMPTY_SUFFIX_STAT: &str = "pseudo.pseudo_number_of_empty_suffix_mods";
 
 /// Pseudo stat ids for unrevealed (hidden) desecrated prefix / suffix counts.
 const UNREVEALED_PREFIX_STAT: &str = "pseudo.pseudo_number_of_unrevealed_prefix_mods";
@@ -87,6 +87,7 @@ impl QuickModeApp {
         self.copy_status = None;
         self.looks.next_item();
         self.craft.next_item();
+        self.drop_advice();
         self.answers = Answers::default();
         self.phase = Phase::Idle;
         self.scout_phase = ScoutPhase::Idle;
@@ -310,19 +311,50 @@ impl QuickModeApp {
     pub(crate) fn refresh_rates(&mut self, ctx: &egui::Context) {
         self.rates_task.abort();
         self.rates_for = self.priced_in();
-        let Some(currency) = self.rates_for.clone() else {
-            return;
-        };
+        if let Some(currency) = self.rates_for.clone() {
+            self.rates_task.set(self.fetch_rates(currency, ctx));
+        }
+    }
+
+    pub(crate) fn fetch_rates(&self, currency: String, ctx: &egui::Context) -> AbortHandle {
         let client = Arc::clone(&self.client);
         let tx = self.tx.clone();
         let ctx = ctx.clone();
         let gen = self.query_gen;
+        let league = self.config.league.clone();
         let task = self.rt.spawn(async move {
-            let rates = client.rates(&currency).await;
-            let _ = tx.send((gen, Msg::Rates(currency, rates)));
-            ctx.request_repaint();
+            if let Some(rates) = client.rates(&currency).await {
+                let rates = PriceRates {
+                    league,
+                    currency,
+                    rates,
+                };
+                let _ = tx.send((gen, Msg::Rates(rates)));
+                ctx.request_repaint();
+            }
         });
-        self.rates_task.set(task.abort_handle());
+        task.abort_handle()
+    }
+
+    pub(crate) fn keep_rates(&mut self, found: PriceRates, fresh: bool) {
+        let Rates {
+            unit,
+            chaos,
+            divine,
+        } = found.rates;
+        let known = [
+            (found.currency.as_str(), Some(unit)),
+            ("chaos", chaos),
+            ("divine", divine),
+        ];
+        let known = known
+            .into_iter()
+            .filter_map(|(currency, unit)| Some((currency.to_string(), unit?)));
+        let units = self.units.entry(found.league.clone()).or_default();
+        units.extend(known);
+        if fresh && self.rates_for.as_ref() == Some(&found.currency) {
+            self.rates = Some(found);
+        }
     }
 
     // The pricing setting can move the price into another currency.
@@ -334,14 +366,10 @@ impl QuickModeApp {
 
     /// One unit of `currency` in Exalted, while its rate is known.
     pub(crate) fn in_exalted(&self, currency: &str) -> Option<f64> {
-        let known = self.rates.as_ref();
-        let known = known.filter(|r| r.league == self.config.league)?;
-        match currency {
-            "exalted" => Some(1.0),
-            "chaos" => known.rates.chaos,
-            "divine" => known.rates.divine,
-            id => (known.currency == id).then_some(known.rates.unit),
+        if currency == "exalted" {
+            return Some(1.0);
         }
+        self.units.get(&self.config.league)?.get(currency).copied()
     }
 
     /// What the exchange pays for the loaded stackable, else its value converted.
@@ -489,6 +517,7 @@ impl QuickModeApp {
 
     /// Re-run the price check for the already-loaded item, keeping current state.
     pub(crate) fn rerun_query(&mut self, ctx: &egui::Context) {
+        self.drop_stale_advice();
         self.supersede_search();
         self.filter_dirty = false;
         // Every league switch (popup, Settings, config reload) re-prices through here.
@@ -514,6 +543,7 @@ impl QuickModeApp {
         if self.item.is_none() {
             return;
         }
+        self.drop_advice();
         self.seed_rows();
         self.rerun_query(ctx);
     }
@@ -556,7 +586,11 @@ impl QuickModeApp {
         }
     }
 
-    fn detailed_with(&self, rows: &[StatFilterRow], equipment: &[EquipmentRow]) -> DetailedFilters {
+    pub(crate) fn detailed_with(
+        &self,
+        rows: &[StatFilterRow],
+        equipment: &[EquipmentRow],
+    ) -> DetailedFilters {
         DetailedFilters {
             status: parse_status(&self.config.trade_status),
             stats: rows.iter().map(|row| self.selection_of(row)).collect(),
@@ -576,6 +610,7 @@ impl QuickModeApp {
             exact_base: self.exact_base(),
             price: self.price_filter.to_filter(),
             resistance_mode: self.config.resistance_mode,
+            at_least: None,
         }
     }
 
@@ -600,6 +635,7 @@ impl QuickModeApp {
         self.remember_filter_texts();
         self.filter_dirty = self.applied_filters() != self.searched;
         self.filter_changed_at = Instant::now();
+        self.drop_stale_advice();
     }
 
     fn tidy_bounds(&mut self) {

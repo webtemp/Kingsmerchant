@@ -38,7 +38,7 @@ pub use impersonate::{ImpersonateSettings, ImpersonateTransport};
 pub use model::{
     Presence, Price, ResultEntry, SearchRequest, SearchResponse, StatGroup, StatValue,
 };
-pub use mods::{Affix, ModDefinitions, ModFamily, ModTier};
+pub use mods::{Affix, ModDefinitions, ModFamily, ModTier, Origin};
 pub use poeprices::PriceEstimate;
 pub use query::{
     build_detailed_query, build_search_query, build_simple_query, category_for,
@@ -46,5 +46,5 @@ pub use query::{
     ListingStatus, MiscSelection, MiscState, PriceFilter, QueryOptions, ResistanceMode,
     StatSelection,
 };
-pub use rate_limit::{Bucket, RateLimiter};
+pub use rate_limit::{Bucket, Busy, RateLimiter};
 pub use scout::{Rates, ScoutLeague, ScoutPrice};

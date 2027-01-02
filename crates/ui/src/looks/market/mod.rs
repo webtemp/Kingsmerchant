@@ -1,3 +1,4 @@
+mod advisor;
 mod art;
 mod craft;
 mod exchange;
@@ -92,8 +93,25 @@ enum FilterTab {
 #[derive(Default)]
 pub(super) struct State {
     filter_tab: FilterTab,
-    // Tallest filter tab seen; shorter ones pad to it so the height stays put.
-    pub(super) filter_body_h: f32,
+    tabs: filters::Heights,
+    advice: advisor::Place,
+    items: u32,
+}
+
+impl State {
+    pub(super) fn next_item(&mut self) {
+        self.tabs = filters::Heights::default();
+        self.items = self.items.wrapping_add(1);
+        self.let_go();
+    }
+
+    pub(super) fn let_go(&mut self) {
+        self.advice.room = None;
+    }
+
+    pub(super) fn held_height(&self) -> Option<f32> {
+        self.advice.room
+    }
 }
 
 type Screens<'a> = super::Screens<'a, Theme>;
@@ -121,7 +139,11 @@ fn show(app: &mut QuickModeApp, ctx: &Context, surface: Surface, width: f32) -> 
         let (fill, stroke) = (theme.overlay_fill, theme.overlay_stroke);
         kit::surface_frame(ui, width, fill, stroke, |ui| screens.draw(surface, ui));
     });
-    SurfaceFrame::of(&area.response)
+    let frame = SurfaceFrame::of(&area.response);
+    if surface == Surface::Popup {
+        screens.hold_popup(frame.height);
+    }
+    frame
 }
 
 impl Screens<'_> {
@@ -186,13 +208,18 @@ impl Screens<'_> {
             self.app.open_look_picker();
         }
 
-        egui::Frame::NONE
-            .inner_margin(egui::Margin::symmetric(PAD as i8, 0))
-            .show(ui, |ui| {
+        let most = self.app.looks.tallest() - ui.cursor().top() - kit::EDGE;
+        let item = self.app.looks.market.items;
+        kit::scrolled(ui, ("body", item), most, |ui| {
+            let margin = egui::Margin::symmetric(PAD as i8, 0);
+            egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 self.body(ui, &ctx, &headline);
                 ui.add_space(9.0);
+                self.keep_scrolled(ui, most);
             });
+        });
+        self.stop_second_click(ui);
     }
 
     fn headline(&self) -> Headline {
@@ -400,7 +427,8 @@ impl Screens<'_> {
     }
 
     fn worth_row(&self, ui: &mut egui::Ui, headline: &Headline) {
-        if self.app.item.is_none() || !(headline.lit || headline.busy) {
+        let advised = self.app.advisor_state().is_some();
+        if self.app.item.is_none() || !(headline.lit || headline.busy || advised) {
             return;
         }
         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
@@ -439,7 +467,8 @@ impl Screens<'_> {
         let idle = self.app.item.is_none();
         let searching = headline.busy && self.app.mode == PriceMode::Item;
         let estimate = self.app.estimate_loading || self.app.estimate.is_some();
-        if !(idle || searching || estimate) && headline.caption.is_empty() {
+        let advised = self.app.advisor_state().is_some();
+        if !(idle || searching || estimate || advised) && headline.caption.is_empty() {
             ui.add_space(6.0);
             return;
         }

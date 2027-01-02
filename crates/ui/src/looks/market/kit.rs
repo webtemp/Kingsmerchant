@@ -25,7 +25,7 @@ pub(super) const WARN: Color32 = Color32::from_rgb(0xe2, 0xa6, 0x4c);
 pub(super) const BAD: Color32 = Color32::from_rgb(0xe6, 0x5a, 0x48);
 pub(super) const GOOD: Color32 = Color32::from_rgb(0x9c, 0xc8, 0x6a);
 
-const EDGE: f32 = 6.0;
+pub(super) const EDGE: f32 = 6.0;
 pub(super) const PAD: f32 = 10.0;
 
 pub(super) fn caps(size: f32) -> FontId {
@@ -746,6 +746,20 @@ pub(super) fn strip(p: &Painter, r: Rect, hot: bool) {
     p.rect_filled(edge, 0.0, mix(lift, CREAM, 0.17));
 }
 
+pub(super) fn lead(p: &Painter, at: Pos2, icon: (&str, Color32), words: (&str, Color32)) -> Rect {
+    let middle = at + vec2(16.0, 0.0);
+    write(
+        p,
+        middle,
+        Align2::CENTER_CENTER,
+        icon.0,
+        plain(14.0),
+        icon.1,
+    );
+    let start = at + vec2(32.0, 0.0);
+    write(p, start, Align2::LEFT_CENTER, words.0, caps(15.0), words.1)
+}
+
 pub(super) fn well_at(p: &Painter, r: Rect, hot: bool) {
     let edge = brass();
     p.rect_filled(r, 0.0, Color32::from_rgb(0x12, 0x0e, 0x09));
@@ -773,6 +787,29 @@ pub(super) fn well_at(p: &Painter, r: Rect, hot: bool) {
 pub(super) fn place<R>(ui: &mut Ui, r: Rect, salt: Id, add: impl FnOnce(&mut Ui) -> R) -> R {
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt(salt));
     add(&mut child)
+}
+
+// Its bar shows without the pointer over it, so what is below is not missed.
+pub(super) fn scrolled<R>(
+    ui: &mut Ui,
+    salt: impl std::hash::Hash + std::fmt::Debug,
+    most: f32,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let usual = ui.spacing().scroll;
+    ui.spacing_mut().scroll.dormant_handle_opacity = 0.6;
+    let shown = egui::ScrollArea::vertical()
+        .id_salt(salt)
+        .scroll_source(dropdown::NO_DRAG)
+        .max_height(most)
+        .min_scrolled_height(most)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            ui.spacing_mut().scroll = usual;
+            add(ui)
+        });
+    ui.spacing_mut().scroll = usual;
+    shown.inner
 }
 
 pub(super) struct Entry<'a> {

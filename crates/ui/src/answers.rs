@@ -8,6 +8,7 @@ use crate::QuickModeApp;
 
 const REUSED_FOR: Duration = Duration::from_mins(10);
 const MOST_KEPT: usize = 16;
+const KEPT_BESIDE_A_SCAN: usize = 6;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Search {
@@ -17,7 +18,7 @@ pub(crate) struct Search {
 
 #[derive(Clone)]
 pub(crate) struct Answer {
-    search: Search,
+    pub(crate) search: Search,
     pub(crate) found: PriceCheck,
     pages: HashMap<usize, Vec<ResultEntry>>,
     anonymous: Option<&'static str>,
@@ -33,6 +34,13 @@ impl Answer {
     pub(crate) fn outdated(&self) -> bool {
         self.age() > REUSED_FOR
     }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Asked {
+    pub(crate) anonymous: Option<&'static str>,
+    pub(crate) check_covers: bool,
+    pub(crate) at: Instant,
 }
 
 #[derive(Default)]
@@ -70,10 +78,16 @@ impl Answers {
         }
     }
 
-    fn keep(&mut self, answer: Answer, spare: Option<&Search>) {
-        self.known.retain(|a| a.search != answer.search);
-        if self.known.len() >= MOST_KEPT {
-            let oldest = self.known.iter().position(|a| Some(&a.search) != spare);
+    pub(crate) fn forget(&mut self, search: &Search) {
+        self.known.retain(|a| a.search != *search);
+    }
+
+    fn keep(&mut self, answer: Answer, spared: &[&Search]) {
+        self.forget(&answer.search);
+        let most = MOST_KEPT.max(spared.len() + KEPT_BESIDE_A_SCAN);
+        while self.known.len() >= most {
+            let spare = |a: &Answer| !spared.contains(&&a.search);
+            let oldest = self.known.iter().position(spare);
             self.known.remove(oldest.unwrap_or_default());
         }
         self.known.push(answer);
@@ -106,17 +120,27 @@ impl QuickModeApp {
         let (Some(search), Some(at)) = (self.answers.asked.clone(), self.last_query_at) else {
             return;
         };
+        let asked = Asked {
+            anonymous: self.results_anonymous,
+            check_covers: self.check_covers_results,
+            at,
+        };
+        self.keep_answer(search, found.clone(), asked);
+    }
+
+    pub(crate) fn keep_answer(&mut self, search: Search, found: PriceCheck, asked: Asked) {
         let checking = matches!(self.session_status, SessionCheck::Checking);
         let answer = Answer {
             search,
-            found: found.clone(),
+            found,
             pages: HashMap::new(),
-            anonymous: self.results_anonymous,
-            awaits_verdict: checking && self.check_covers_results,
-            at,
+            anonymous: asked.anonymous,
+            awaits_verdict: checking && asked.check_covers,
+            at: asked.at,
         };
         let real = self.real_search();
-        self.answers.keep(answer, real.as_ref());
+        let spared: Vec<&Search> = real.iter().chain(self.advisor.searches()).collect();
+        self.answers.keep(answer, &spared);
     }
 
     pub(crate) fn recall_answer(&mut self, at_any_age: bool, ctx: &egui::Context) -> bool {

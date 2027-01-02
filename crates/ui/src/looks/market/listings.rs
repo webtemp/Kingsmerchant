@@ -21,7 +21,7 @@ use super::kit::{
 use super::origin::capitalised;
 use super::theme::online_dot as online_color;
 
-const ROW_H: f32 = 27.0;
+pub(super) const ROW_H: f32 = 27.0;
 const RESULTS: &str = "Search Results";
 
 /// One results row (an item listing or an exchange offer).

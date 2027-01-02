@@ -118,7 +118,7 @@ pub(super) fn without_roll_ranges(line: &str) -> String {
     out
 }
 
-type Origins = HashMap<String, ModOrigin>;
+pub(super) type Origins = HashMap<String, ModOrigin>;
 type Key = (Option<u64>, u64);
 
 impl Screens<'_> {
@@ -143,7 +143,7 @@ pub(super) fn untraced(row: &StatFilterRow) -> ModOrigin {
     ModOrigin::plain(capitalised(row.label.trim_start_matches("# ")))
 }
 
-fn trace_mods(stats: &StatDefinitions, item: &Item) -> Origins {
+pub(super) fn trace_mods(stats: &StatDefinitions, item: &Item) -> Origins {
     let sources = mod_sources(stats, item);
     let mut out: Origins = stats
         .map_item(item)

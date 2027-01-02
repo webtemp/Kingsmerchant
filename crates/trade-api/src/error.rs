@@ -41,6 +41,13 @@ impl Error {
 }
 
 impl Error {
+    pub fn is_lockout(&self) -> bool {
+        matches!(
+            self,
+            Error::Cloudflare { .. } | Error::RateLimited { .. } | Error::Api { status: 429, .. }
+        )
+    }
+
     pub(crate) fn is_too_complex(&self) -> bool {
         matches!(self, Error::Api { status: 400, body } if body.contains("too complex"))
     }

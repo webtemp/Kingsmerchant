@@ -16,6 +16,12 @@ mount() {
     file=$(realpath "$1")
     files+=(--ro-bind "$file" "$file")
 }
+case "$scene" in
+    *:*)
+        mount "${scene#*:}"
+        scene=${scene%%:*}:$file
+        ;;
+esac
 while [ $# -gt 0 ]; do
     case "$1" in
         --theme | --config)

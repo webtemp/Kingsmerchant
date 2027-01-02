@@ -82,6 +82,7 @@ fn asked(entries: &[trade_api::ResultEntry], pricing: Pricing) -> Option<(f64, S
         ids: Vec::new(),
         total: 0,
         listings: entries.to_vec(),
+        simplified: false,
     };
     let worth = |id: &str| match id {
         "exalted" => Some(1.0),

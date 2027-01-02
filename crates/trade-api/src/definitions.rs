@@ -615,15 +615,15 @@ impl ItemDefinitions {
         self.split_magic_base(raw)
     }
 
-    /// Split a magic item's fused name into its base type via the longest known whole-word run.
+    /// Split a magic item's fused name into its base type, preferring the run just before " of ".
     pub fn split_magic_base(&self, magic_name: &str) -> Option<String> {
         let words: Vec<&str> = magic_name.split_whitespace().collect();
-        for base in &self.bases {
-            if contains_word_run(&words, base) {
-                return Some(base.clone());
-            }
-        }
-        None
+        let head = words.split(|w| *w == "of").next().unwrap_or_default();
+        let mut contained = self.bases.iter().filter(|b| contains_word_run(&words, b));
+        (0..head.len())
+            .map(|from| head[from..].join(" "))
+            .find(|run| self.bases.contains(run))
+            .or_else(|| contained.next().cloned())
     }
 }
 
